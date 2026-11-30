@@ -18,7 +18,7 @@ import {
   Shield, Key, UserCheck, ChevronDown, ChevronUp, X, Check,
   Clock, MapPin, CheckCircle2, XCircle, ChevronLeft, ChevronRight,
   Download, Calculator, Settings, AlertCircle, Timer, TrendingUp,
-  UserX, Laptop, RefreshCcw
+  UserX, Laptop, RefreshCcw, Coffee
 } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
@@ -1490,9 +1490,26 @@ export default function HRPortal() {
 }
 
 // ==================== ATTENDANCE TAB ====================
+const localISODate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const shiftISODate = (iso, days) => { const [y, m, d] = iso.split('-').map(Number); return localISODate(new Date(y, m - 1, d + days)); };
+const fmtMins = (m) => { const v = Math.max(0, Math.round(m || 0)); return v >= 60 ? `${Math.floor(v / 60)}h ${v % 60}m` : `${v}m`; };
+
+// GPS punch location → Google Maps link (accuracy shown so HR can judge it)
+function PunchLocation({ loc, label }) {
+  if (!loc || loc.latitude == null) return null;
+  const href = `https://www.google.com/maps?q=${loc.latitude},${loc.longitude}`;
+  const acc = loc.accuracy != null ? ` ±${Math.round(loc.accuracy)}m` : '';
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" title={`${label}: ${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}${acc}`}
+      className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-600 hover:underline" data-testid="att-location-link">
+      <MapPin className="h-3 w-3" />Map{acc}
+    </a>
+  );
+}
+
 function AttendanceTab({ monthlyAtt, attMonth, attYear, setAttMonth, setAttYear, onMarkClick, lateReport }) {
   const [viewMode, setViewMode] = useState('daily');
-  const [dailyDate, setDailyDate] = useState(new Date().toISOString().split('T')[0]);
+  const [dailyDate, setDailyDate] = useState(localISODate());
   const [dailyData, setDailyData] = useState(null);
   const [dailyLoading, setDailyLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -1554,10 +1571,10 @@ function AttendanceTab({ monthlyAtt, attMonth, attYear, setAttMonth, setAttYear,
         </div>
         {viewMode === 'daily' && (
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => { const d = new Date(dailyDate); d.setDate(d.getDate() - 1); setDailyDate(d.toISOString().split('T')[0]); }}><ChevronLeft className="h-4 w-4" /></Button>
+            <Button variant="outline" size="sm" onClick={() => setDailyDate(shiftISODate(dailyDate, -1))}><ChevronLeft className="h-4 w-4" /></Button>
             <Input type="date" value={dailyDate} onChange={(e) => setDailyDate(e.target.value)} className="h-8 w-[160px] text-sm" data-testid="att-daily-date" />
-            <Button variant="outline" size="sm" onClick={() => { const d = new Date(dailyDate); d.setDate(d.getDate() + 1); setDailyDate(d.toISOString().split('T')[0]); }}><ChevronRight className="h-4 w-4" /></Button>
-            <Button variant="outline" size="sm" onClick={() => setDailyDate(new Date().toISOString().split('T')[0])} className="text-xs">Today</Button>
+            <Button variant="outline" size="sm" onClick={() => setDailyDate(shiftISODate(dailyDate, 1))}><ChevronRight className="h-4 w-4" /></Button>
+            <Button variant="outline" size="sm" onClick={() => setDailyDate(localISODate())} className="text-xs">Today</Button>
             <Button variant="outline" size="sm" onClick={() => fetchDaily(dailyDate)} data-testid="att-refresh"><RefreshCcw className="h-3.5 w-3.5" /></Button>
             <label className="cursor-pointer">
               <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" data-testid="att-csv-input" />
@@ -1580,7 +1597,7 @@ function AttendanceTab({ monthlyAtt, attMonth, attYear, setAttMonth, setAttYear,
       {viewMode === 'daily' && (
         <>
           {/* Summary Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-8 gap-3">
             {[
               { label: 'Total Employees', value: sum.total || 0, tone: 'neutral', icon: Users },
               { label: 'Present', value: sum.present || 0, tone: 'positive', icon: UserCheck },
@@ -1588,6 +1605,8 @@ function AttendanceTab({ monthlyAtt, attMonth, attYear, setAttMonth, setAttYear,
               { label: 'Yet to Login', value: sum.yet_to_login || 0, tone: 'warning', icon: Clock },
               { label: 'Absent / Leave', value: (sum.absent || 0) + (sum.on_leave || 0), tone: 'negative', icon: UserX },
               { label: 'Late Arrivals', value: sum.late || 0, tone: 'warning', icon: Timer },
+              { label: 'Working Now', value: sum.working || 0, tone: 'positive', icon: MapPin },
+              { label: 'On Break', value: sum.on_break || 0, tone: 'warning', icon: Coffee },
             ].map(c => (
               <SummaryCard key={c.label} compact label={c.label} value={c.value} icon={c.icon} tone={c.tone} />
             ))}
@@ -1611,14 +1630,15 @@ function AttendanceTab({ monthlyAtt, attMonth, attYear, setAttMonth, setAttYear,
           {dailyLoading ? (
             <Card><CardContent className="p-8 text-center text-gray-400">Loading attendance...</CardContent></Card>
           ) : (
-            <Card><CardContent className="p-0">
-              <table className="w-full text-sm">
+            <Card><CardContent className="p-0 overflow-x-auto">
+              <table className="w-full min-w-[860px] text-sm">
                 <thead className="bg-gray-50 border-b">
                   <tr>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">Employee</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">Designation</th>
                     <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600">Status</th>
                     <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600">Check In</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600">Break</th>
                     <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600">Check Out</th>
                     <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600">Worked Hrs</th>
                     <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600">Source</th>
@@ -1626,7 +1646,7 @@ function AttendanceTab({ monthlyAtt, attMonth, attYear, setAttMonth, setAttYear,
                 </thead>
                 <tbody className="divide-y">
                   {filteredEmployees.length === 0 ? (
-                    <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">No records for this date</td></tr>
+                    <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-400">No records for this date</td></tr>
                   ) : filteredEmployees.map(emp => (
                     <tr key={emp.staff_id} className="hover:bg-gray-50/50" data-testid={`att-daily-row-${emp.staff_id}`}>
                       <td className="px-4 py-2.5">
@@ -1639,9 +1659,29 @@ function AttendanceTab({ monthlyAtt, attMonth, attYear, setAttMonth, setAttYear,
                           {emp.is_late && <Timer className="h-3 w-3 text-orange-500" />}
                           {getStatusLabel(emp.status)}
                         </span>
+                        {emp.live === 'working' && <p className="mt-1 text-[10px] font-semibold text-[#067647]">● Working</p>}
+                        {emp.live === 'on_break' && <p className="mt-1 text-[10px] font-semibold text-amber-600">● On break</p>}
+                        {emp.is_late && emp.late_minutes > 0 && <p className="mt-0.5 text-[10px] text-orange-600">Late {fmtMins(emp.late_minutes)}</p>}
                       </td>
-                      <td className="px-4 py-2.5 text-center text-xs font-mono">{emp.check_in || '-'}</td>
-                      <td className="px-4 py-2.5 text-center text-xs font-mono">{emp.check_out || '-'}</td>
+                      <td className="px-4 py-2.5 text-center text-xs font-mono">
+                        <div>{emp.check_in || '-'}</div>
+                        <PunchLocation loc={emp.check_in_location} label="Check-in location" />
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-xs">
+                        {emp.breaks?.length ? (
+                          <div title={emp.breaks.map(b => `${b.start} – ${b.end || 'ongoing'}`).join(', ')}>
+                            <span className="font-semibold text-amber-700">{fmtMins(emp.break_minutes)}</span>
+                            <p className="text-[10px] text-gray-400">{emp.breaks.length} break{emp.breaks.length > 1 ? 's' : ''}</p>
+                            {emp.breaks.map((b, i) => (
+                              <p key={i} className="text-[10px] font-mono text-gray-500">{b.start}–{b.end || 'now'}</p>
+                            ))}
+                          </div>
+                        ) : <span className="text-gray-300">-</span>}
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-xs font-mono">
+                        <div>{emp.check_out || '-'}</div>
+                        <PunchLocation loc={emp.check_out_location} label="Check-out location" />
+                      </td>
                       <td className="px-4 py-2.5 text-center">
                         {emp.work_hours > 0 ? (
                           <span className={`text-xs font-bold ${emp.work_hours >= 8 ? 'text-green-600' : emp.work_hours >= 4 ? 'text-amber-600' : 'text-red-600'}`}>{emp.work_hours}h</span>

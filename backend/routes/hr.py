@@ -31,12 +31,12 @@ class HRSettingsUpdate(BaseModel):
 class CheckInRequest(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    accuracy: Optional[float] = None  # metres, from the browser's Geolocation API
     address: Optional[str] = None
 
-class CheckOutRequest(BaseModel):
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    address: Optional[str] = None
+# Check-out and break start/end carry the same GPS payload.
+CheckOutRequest = CheckInRequest
+BreakRequest = CheckInRequest
 
 class LeaveRequest(BaseModel):
     leave_type: str  # PL, SL, CL, WFH
@@ -152,116 +152,263 @@ async def update_hr_settings(data: HRSettingsUpdate, user: User = Depends(get_cu
     return {"status": "updated"}
 
 
-# ==================== EMPLOYEE CHECK-IN/CHECK-OUT ====================
+# ==================== EMPLOYEE CHECK-IN / BREAK / CHECK-OUT ====================
+# Every employee board shows a clock widget (AppHeader) that calls these.
+# GPS is mandatory for each punch so HR can see where it happened.
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _now_ist() -> datetime:
+    return datetime.now(IST)
+
+
+def _today_ist() -> str:
+    return _now_ist().strftime("%Y-%m-%d")
+
+
+def _parse_dt(value):
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=IST)
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    # Naive times (CSV / eSSL imports) are already local office time.
+    return dt if dt.tzinfo else dt.replace(tzinfo=IST)
+
+
+def _fmt_time_ist(value) -> str:
+    dt = _parse_dt(value)
+    if not dt:
+        return value or ""
+    return dt.astimezone(IST).strftime("%I:%M %p")
+
+
+def _location_payload(data: CheckInRequest, user_agent: str = "") -> dict:
+    if data.latitude is None or data.longitude is None:
+        raise HTTPException(status_code=400, detail="GPS location is required. Allow location access and try again.")
+    if not (-90 <= data.latitude <= 90 and -180 <= data.longitude <= 180):
+        raise HTTPException(status_code=400, detail="Invalid GPS coordinates")
+    return {
+        "latitude": data.latitude,
+        "longitude": data.longitude,
+        "accuracy": round(data.accuracy, 1) if data.accuracy is not None else None,
+        "address": data.address,
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "user_agent": (user_agent or "")[:300],
+    }
+
+
+async def _get_my_staff(user: User):
+    """Staff record linked to this login; auto-creates it for internal employees
+    who have never been synced into HR yet (same rules as the HR Employees list)."""
+    staff = await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
+    if staff:
+        return staff
+    try:
+        from routes.operations import _sync_staff_from_users
+        await _sync_staff_from_users(user.user_id)
+    except Exception:
+        return None
+    return await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
+
+
+def _break_minutes(breaks, now: datetime) -> int:
+    total = 0.0
+    for b in breaks or []:
+        start = _parse_dt(b.get("start"))
+        end = _parse_dt(b.get("end")) or now
+        if start:
+            total += max(0.0, (end - start).total_seconds() / 60)
+    return int(round(total))
+
+
+def _status_payload(staff, att) -> dict:
+    now = datetime.now(timezone.utc)
+    breaks = (att or {}).get("breaks") or []
+    on_break = bool(breaks and not breaks[-1].get("end")) and not (att or {}).get("check_out")
+    check_in = _parse_dt((att or {}).get("check_in"))
+    check_out = _parse_dt((att or {}).get("check_out"))
+    break_mins = _break_minutes(breaks, check_out or now)
+    worked_mins = 0
+    if check_in:
+        worked_mins = max(0, int(((check_out or now) - check_in).total_seconds() / 60) - break_mins)
+    return {
+        "has_staff_profile": bool(staff),
+        "staff_id": staff.get("staff_id") if staff else None,
+        "staff_name": staff.get("name") if staff else None,
+        "date": _today_ist(),
+        "checked_in": bool(check_in),
+        "checked_out": bool(check_out),
+        "on_break": on_break,
+        "check_in_time": (att or {}).get("check_in"),
+        "check_out_time": (att or {}).get("check_out"),
+        "current_break_start": breaks[-1].get("start") if on_break else None,
+        "breaks": breaks,
+        "break_minutes": break_mins,
+        "worked_minutes": worked_mins,
+        "is_late": (att or {}).get("is_late", False),
+        "late_minutes": (att or {}).get("late_minutes", 0),
+        "work_hours": (att or {}).get("work_hours", 0),
+        "server_time": now.isoformat(),
+    }
+
+
+async def _require_staff(user: User):
+    staff = await _get_my_staff(user)
+    if not staff:
+        raise HTTPException(status_code=404, detail="No employee profile linked to your account. Contact HR.")
+    return staff
+
 
 @router.post("/hr/check-in")
-async def employee_check_in(data: CheckInRequest, user: User = Depends(get_current_user)):
-    """Employee self check-in with GPS location"""
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    staff = await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
-    if not staff:
-        raise HTTPException(status_code=404, detail="No staff profile linked to your account. Contact HR.")
+async def employee_check_in(data: CheckInRequest, request: Request, user: User = Depends(get_current_user)):
+    """Employee self check-in with mandatory GPS location"""
+    loc = _location_payload(data, request.headers.get("user-agent", ""))
+    staff = await _require_staff(user)
+    today = _today_ist()
 
-    existing = await db.attendance.find_one({
-        "staff_id": staff["staff_id"],
-        "date": today
-    }, {"_id": 0})
+    existing = await db.attendance.find_one({"staff_id": staff["staff_id"], "date": today}, {"_id": 0})
     if existing and existing.get("check_in"):
         raise HTTPException(status_code=400, detail="Already checked in today")
 
     now = datetime.now(timezone.utc)
-    dept = staff.get("department", "default")
+    now_local = now.astimezone(IST)
+    dept = staff.get("department") or "default"
     settings = await db.hr_settings.find_one({"settings_id": "hr_global"}, {"_id": 0})
-    dept_timing = {}
-    if settings:
-        timings = settings.get("department_timings", {})
-        dept_timing = timings.get(dept, timings.get("default", {"start": "09:00", "grace_minutes": 15}))
-
+    timings = (settings or {}).get("department_timings", {}) or {}
+    dept_timing = timings.get(dept) or timings.get("default") or {}
     expected_start = dept_timing.get("start", "09:00")
-    grace = dept_timing.get("grace_minutes", 15)
-    h, m = map(int, expected_start.split(":"))
-    expected_time = now.replace(hour=h, minute=m, second=0, microsecond=0)
-    grace_time = expected_time + timedelta(minutes=grace)
-    late_minutes = 0
-    is_late = False
-    if now > grace_time:
-        late_minutes = int((now - expected_time).total_seconds() / 60)
-        is_late = True
+    grace = int(dept_timing.get("grace_minutes", 15) or 0)
+    try:
+        h, m = map(int, expected_start.split(":"))
+    except ValueError:
+        h, m = 9, 0
+    expected_time = now_local.replace(hour=h, minute=m, second=0, microsecond=0)
+    is_late = now_local > expected_time + timedelta(minutes=grace)
+    late_minutes = int((now_local - expected_time).total_seconds() / 60) if is_late else 0
 
-    att_data = {
-        "attendance_id": f"att_{uuid.uuid4().hex[:12]}",
+    fields = {
         "staff_id": staff["staff_id"],
         "staff_name": staff.get("name"),
+        "department": staff.get("department", ""),
         "date": today,
         "check_in": now.isoformat(),
-        "check_in_location": {
-            "latitude": data.latitude,
-            "longitude": data.longitude,
-            "address": data.address
-        } if data.latitude else None,
+        "check_in_location": loc,
         "check_out": None,
+        "check_out_location": None,
+        "breaks": [],
+        "break_minutes": 0,
         "status": "present",
         "is_late": is_late,
         "late_minutes": late_minutes,
         "work_hours": 0,
+        "source": "gps",
         "recorded_by": user.user_id,
-        "created_at": now.isoformat()
+        "updated_at": now.isoformat(),
     }
-
     if existing:
-        await db.attendance.update_one(
-            {"staff_id": staff["staff_id"], "date": today},
-            {"$set": {"check_in": now.isoformat(), "check_in_location": att_data["check_in_location"],
-                       "is_late": is_late, "late_minutes": late_minutes, "status": "present"}}
-        )
+        await db.attendance.update_one({"staff_id": staff["staff_id"], "date": today}, {"$set": fields})
     else:
-        await db.attendance.insert_one(att_data)
+        fields["attendance_id"] = f"att_{uuid.uuid4().hex[:12]}"
+        fields["created_at"] = now.isoformat()
+        await db.attendance.insert_one(fields)
 
-    att_data.pop("_id", None)
-    return {"status": "checked_in", "time": now.isoformat(), "is_late": is_late, "late_minutes": late_minutes}
+    att = await db.attendance.find_one({"staff_id": staff["staff_id"], "date": today}, {"_id": 0})
+    return {"status": "checked_in", "time": now.isoformat(), "is_late": is_late,
+            "late_minutes": late_minutes, "attendance": _status_payload(staff, att)}
+
+
+async def _open_day(staff):
+    today = _today_ist()
+    att = await db.attendance.find_one({"staff_id": staff["staff_id"], "date": today}, {"_id": 0})
+    if not att or not att.get("check_in"):
+        raise HTTPException(status_code=400, detail="You haven't checked in today")
+    if att.get("check_out"):
+        raise HTTPException(status_code=400, detail="Already checked out today")
+    return today, att
+
+
+@router.post("/hr/break-start")
+async def employee_break_start(data: BreakRequest, request: Request, user: User = Depends(get_current_user)):
+    """Start a break (Break Out) with GPS location"""
+    loc = _location_payload(data, request.headers.get("user-agent", ""))
+    staff = await _require_staff(user)
+    today, att = await _open_day(staff)
+    breaks = att.get("breaks") or []
+    if breaks and not breaks[-1].get("end"):
+        raise HTTPException(status_code=400, detail="You are already on a break")
+    now = datetime.now(timezone.utc).isoformat()
+    breaks.append({"start": now, "start_location": loc, "end": None, "end_location": None, "minutes": 0})
+    await db.attendance.update_one({"staff_id": staff["staff_id"], "date": today},
+                                   {"$set": {"breaks": breaks, "updated_at": now}})
+    att["breaks"] = breaks
+    return {"status": "on_break", "time": now, "attendance": _status_payload(staff, att)}
+
+
+def _close_break(b: dict, now: datetime, loc: dict):
+    start = _parse_dt(b.get("start"))
+    b["end"] = now.isoformat()
+    b["end_location"] = loc
+    b["minutes"] = int(round((now - start).total_seconds() / 60)) if start else 0
+
+
+@router.post("/hr/break-end")
+async def employee_break_end(data: BreakRequest, request: Request, user: User = Depends(get_current_user)):
+    """End the current break (Break In) with GPS location"""
+    loc = _location_payload(data, request.headers.get("user-agent", ""))
+    staff = await _require_staff(user)
+    today, att = await _open_day(staff)
+    breaks = att.get("breaks") or []
+    if not breaks or breaks[-1].get("end"):
+        raise HTTPException(status_code=400, detail="You are not on a break")
+    now = datetime.now(timezone.utc)
+    _close_break(breaks[-1], now, loc)
+    break_mins = _break_minutes(breaks, now)
+    await db.attendance.update_one({"staff_id": staff["staff_id"], "date": today},
+                                   {"$set": {"breaks": breaks, "break_minutes": break_mins, "updated_at": now.isoformat()}})
+    att["breaks"] = breaks
+    return {"status": "working", "time": now.isoformat(), "attendance": _status_payload(staff, att)}
 
 
 @router.post("/hr/check-out")
-async def employee_check_out(data: CheckOutRequest, user: User = Depends(get_current_user)):
-    """Employee self check-out with GPS location"""
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    staff = await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
-    if not staff:
-        raise HTTPException(status_code=404, detail="No staff profile linked to your account.")
-
-    existing = await db.attendance.find_one({
-        "staff_id": staff["staff_id"],
-        "date": today
-    }, {"_id": 0})
-    if not existing or not existing.get("check_in"):
-        raise HTTPException(status_code=400, detail="You haven't checked in today")
-    if existing.get("check_out"):
-        raise HTTPException(status_code=400, detail="Already checked out today")
+async def employee_check_out(data: CheckOutRequest, request: Request, user: User = Depends(get_current_user)):
+    """Employee self check-out with mandatory GPS location. Ends any open break."""
+    loc = _location_payload(data, request.headers.get("user-agent", ""))
+    staff = await _require_staff(user)
+    today, att = await _open_day(staff)
 
     now = datetime.now(timezone.utc)
-    check_in_time = datetime.fromisoformat(existing["check_in"].replace("Z", "+00:00")) if isinstance(existing["check_in"], str) else existing["check_in"]
-    work_hours = round((now - check_in_time).total_seconds() / 3600, 2)
+    breaks = att.get("breaks") or []
+    if breaks and not breaks[-1].get("end"):
+        _close_break(breaks[-1], now, loc)
+    break_mins = _break_minutes(breaks, now)
+    check_in_time = _parse_dt(att["check_in"])
+    gross_hours = (now - check_in_time).total_seconds() / 3600 if check_in_time else 0
+    work_hours = round(max(0.0, gross_hours - break_mins / 60), 2)
 
     update_data = {
         "check_out": now.isoformat(),
-        "check_out_location": {
-            "latitude": data.latitude,
-            "longitude": data.longitude,
-            "address": data.address
-        } if data.latitude else None,
-        "work_hours": work_hours
+        "check_out_location": loc,
+        "breaks": breaks,
+        "break_minutes": break_mins,
+        "gross_hours": round(gross_hours, 2),
+        "work_hours": work_hours,
+        "updated_at": now.isoformat(),
     }
-    await db.attendance.update_one(
-        {"staff_id": staff["staff_id"], "date": today},
-        {"$set": update_data}
-    )
-    return {"status": "checked_out", "time": now.isoformat(), "work_hours": work_hours}
+    await db.attendance.update_one({"staff_id": staff["staff_id"], "date": today}, {"$set": update_data})
+    att.update(update_data)
+    return {"status": "checked_out", "time": now.isoformat(), "work_hours": work_hours,
+            "break_minutes": break_mins, "attendance": _status_payload(staff, att)}
 
 
 @router.get("/hr/my-attendance")
 async def get_my_attendance(month: Optional[int] = None, year: Optional[int] = None, user: User = Depends(get_current_user)):
     """Get current user's attendance"""
-    staff = await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
+    staff = await _get_my_staff(user)
     if not staff:
         return []
     query = {"staff_id": staff["staff_id"]}
@@ -277,24 +424,12 @@ async def get_my_attendance(month: Optional[int] = None, year: Optional[int] = N
 
 @router.get("/hr/my-status")
 async def get_my_checkin_status(user: User = Depends(get_current_user)):
-    """Get today's check-in status for current user"""
-    staff = await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
+    """Today's check-in / break / check-out status for the header clock widget"""
+    staff = await _get_my_staff(user)
     if not staff:
-        return {"has_staff_profile": False, "checked_in": False, "checked_out": False}
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    att = await db.attendance.find_one({"staff_id": staff["staff_id"], "date": today}, {"_id": 0})
-    return {
-        "has_staff_profile": True,
-        "staff_id": staff["staff_id"],
-        "staff_name": staff.get("name"),
-        "checked_in": bool(att and att.get("check_in")),
-        "checked_out": bool(att and att.get("check_out")),
-        "check_in_time": att.get("check_in") if att else None,
-        "check_out_time": att.get("check_out") if att else None,
-        "is_late": att.get("is_late", False) if att else False,
-        "late_minutes": att.get("late_minutes", 0) if att else 0,
-        "work_hours": att.get("work_hours", 0) if att else 0
-    }
+        return _status_payload(None, None)
+    att = await db.attendance.find_one({"staff_id": staff["staff_id"], "date": _today_ist()}, {"_id": 0})
+    return _status_payload(staff, att)
 
 
 # ==================== ADMIN ATTENDANCE MANAGEMENT ====================
@@ -436,7 +571,7 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
         raise HTTPException(status_code=403, detail="Permission denied")
 
     if not date:
-        date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        date = _today_ist()
 
     staff_list = await db.staff.find(
         {"status": "active"},
@@ -484,21 +619,18 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
             if is_late:
                 late += 1
 
-            # Format check_in/check_out for display
-            check_in_display = ""
-            check_out_display = ""
-            if check_in:
-                try:
-                    dt = datetime.fromisoformat(check_in.replace('Z', '+00:00'))
-                    check_in_display = dt.strftime("%I:%M %p")
-                except:
-                    check_in_display = check_in
-            if check_out:
-                try:
-                    dt = datetime.fromisoformat(check_out.replace('Z', '+00:00'))
-                    check_out_display = dt.strftime("%I:%M %p")
-                except:
-                    check_out_display = check_out
+            # Format check_in/check_out for display in office time (IST)
+            check_in_display = _fmt_time_ist(check_in)
+            check_out_display = _fmt_time_ist(check_out)
+            breaks = att.get("breaks") or []
+            on_break = bool(breaks and not breaks[-1].get("end")) and not check_out
+            if check_in and not check_out:
+                ref = _parse_dt(check_in)
+                break_mins = _break_minutes(breaks, datetime.now(timezone.utc))
+                if ref:
+                    work_hours = max(0.0, ((datetime.now(timezone.utc) - ref).total_seconds() / 60 - break_mins) / 60)
+            else:
+                break_mins = att.get("break_minutes") or _break_minutes(breaks, _parse_dt(check_out) or datetime.now(timezone.utc))
 
             employees.append({
                 "staff_id": s["staff_id"],
@@ -516,6 +648,17 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
                 "late_minutes": late_mins,
                 "source": source,
                 "remarks": att.get("remarks", ""),
+                "live": "on_break" if on_break else ("working" if check_in and not check_out else ("done" if check_out else "")),
+                "break_minutes": break_mins,
+                "breaks": [{
+                    "start": _fmt_time_ist(b.get("start")),
+                    "end": _fmt_time_ist(b.get("end")) if b.get("end") else "",
+                    "minutes": b.get("minutes") or (_break_minutes([b], datetime.now(timezone.utc)) if not b.get("end") else 0),
+                    "start_location": b.get("start_location"),
+                    "end_location": b.get("end_location"),
+                } for b in breaks],
+                "check_in_location": att.get("check_in_location"),
+                "check_out_location": att.get("check_out_location"),
             })
         else:
             yet_to_login += 1
@@ -535,6 +678,11 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
                 "late_minutes": 0,
                 "source": "",
                 "remarks": "",
+                "live": "",
+                "break_minutes": 0,
+                "breaks": [],
+                "check_in_location": None,
+                "check_out_location": None,
             })
 
     return {
@@ -547,6 +695,8 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
             "absent": absent,
             "on_leave": on_leave,
             "late": late,
+            "on_break": sum(1 for e in employees if e.get("live") == "on_break"),
+            "working": sum(1 for e in employees if e.get("live") == "working"),
         },
         "employees": employees,
     }

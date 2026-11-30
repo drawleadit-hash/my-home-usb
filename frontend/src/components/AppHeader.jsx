@@ -16,6 +16,7 @@ import { tabChipClass } from '@/components/ui/tabs';
 import axios from 'axios';
 import { useTheme } from '../hooks/useTheme';
 import USBLookupBar from './USBLookupBar';
+import AttendanceClock from './AttendanceClock';
 import { AppMark } from './BrandMark';
 import { useBranding } from '../hooks/useBranding';
 
@@ -696,6 +697,7 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
               {role === 'super_admin' && <USBLookupBar />}
               {headerActions}
               {(headerActions || role === 'super_admin') && <div className="mx-1 hidden h-6 w-px bg-border sm:block" />}
+              <AttendanceClock role={role} />
               <Button
                 variant="ghost"
                 size="icon"
