@@ -8,6 +8,7 @@ import '@/hooks/useTheme';
 import { loadBranding, useBranding } from '@/hooks/useBranding';
 
 import Login from '@/pages/Login';
+import DemoAdmin from '@/pages/DemoAdmin';
 import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
 import SetupPassword from '@/pages/SetupPassword';
@@ -130,6 +131,7 @@ function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/demo-admin" element={<DemoAdmin />} />
       <Route path="/setup" element={<SetupWizard />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />

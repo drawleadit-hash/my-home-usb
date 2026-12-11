@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Eye, EyeOff, Mail, Lock, Shield } from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff, Mail, Lock, Shield, User, LogOut, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { AuthLayout } from '@/components/AuthLayout';
@@ -70,7 +69,6 @@ export default function Login() {
   const nextUrl = sp.get('next');
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [loginTab, setLoginTab] = useState('password');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -85,11 +83,23 @@ export default function Login() {
     try { document.title = branding.app_name; } catch { /* ignore */ }
   }, [branding.app_name]);
   const [demoMode, setDemoMode] = useState(false);
+  const [statusLoaded, setStatusLoaded] = useState(false);
   const [serverDown, setServerDown] = useState(false);
 
+  // Demo Access gate: on a demo deployment the page shows only Demo Access,
+  // behind its own username + password. Admins manage those at /demo-admin.
+  const [gate, setGate] = useState(null); // { authenticated, role, username }
+  const [gateUsername, setGateUsername] = useState('');
+  const [gatePassword, setGatePassword] = useState('');
+
+  const loadGate = () =>
+    axios.get(`${API}/demo-gate/status`, { withCredentials: true })
+      .then(res => setGate(res.data))
+      .catch(() => setGate({ authenticated: false }));
+
   // Check if setup is needed. demo_mode only arrives with this response, so if
-  // the backend is unreachable, say so and keep retrying — otherwise the Demo
-  // Access tab stays hidden until a manual refresh after the backend recovers.
+  // the backend is unreachable, say so and keep retrying — otherwise the page
+  // stays on the wrong login screen until a manual refresh.
   useEffect(() => {
     let cancelled = false;
     let retry;
@@ -100,7 +110,10 @@ export default function Login() {
         if (!res.data.setup_complete) {
           navigate('/setup', { replace: true });
         }
-        setDemoMode(res.data.demo_mode && !window.location.hostname.includes('myhomeusb.com'));
+        const isDemo = res.data.demo_mode && !window.location.hostname.includes('myhomeusb.com');
+        setDemoMode(isDemo);
+        if (isDemo) loadGate();
+        setStatusLoaded(true);
       }).catch(() => {
         if (cancelled) return;
         setServerDown(true);
@@ -110,6 +123,31 @@ export default function Login() {
     check();
     return () => { cancelled = true; clearTimeout(retry); };
   }, [navigate]);
+
+  const handleGateLogin = async (e) => {
+    e.preventDefault();
+    if (!gateUsername || !gatePassword) {
+      toast.error('Please enter username and password');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const res = await axios.post(`${API}/demo-gate/login`,
+        { username: gateUsername, password: gatePassword }, { withCredentials: true });
+      setGate(res.data);
+      setGatePassword('');
+    } catch (error) {
+      toast.error(loginErrorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGateLogout = async () => {
+    try { await axios.post(`${API}/demo-gate/logout`, {}, { withCredentials: true }); } catch { /* ignore */ }
+    setGate({ authenticated: false });
+    setGateUsername('');
+  };
 
   const handlePasswordLogin = async (e) => {
     e.preventDefault();
@@ -168,11 +206,20 @@ export default function Login() {
       const target = getRoleRedirect(user.role);
       navigate(target, { replace: true });
     } catch (error) {
+      // Gate session expired or was revoked: back to the Demo Access sign-in.
+      if (error.response?.status === 401) setGate({ authenticated: false });
       toast.error(loginErrorMessage(error));
     } finally {
       setIsLoading(false);
     }
   };
+
+  const gateOn = demoMode;
+  const subtitle = !gateOn
+    ? 'Welcome back. Sign in to continue to your workspace.'
+    : gate?.authenticated
+      ? 'Pick a role to explore the demo workspace.'
+      : 'Sign in to open Demo Access.';
 
   return (
     <AuthLayout>
@@ -191,7 +238,7 @@ export default function Login() {
             className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary-strong ring-1 ring-inset ring-brand-200/70 dark:bg-brand-950/40 dark:ring-brand-800/60"
             data-testid="login-subtitle"
           >
-            Powered by Drawlead
+            {gateOn ? 'Demo Access' : 'Powered by Drawlead'}
           </p>
           <h1
             className="text-[28px] font-semibold leading-tight tracking-tight text-foreground"
@@ -199,7 +246,7 @@ export default function Login() {
           >
             {branding.app_name || 'Drawlead Construction ERP'}
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">Welcome back. Sign in to continue to your workspace.</p>
+          <p className="mt-2 text-sm text-muted-foreground">{subtitle}</p>
         </div>
 
         {serverDown && (
@@ -208,18 +255,141 @@ export default function Login() {
             data-testid="server-down-notice"
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>Can't reach the server right now. Login and Demo Access will come back automatically once it's up.</p>
+            <p>Can't reach the server right now. Sign-in will come back automatically once it's up.</p>
           </div>
         )}
 
-        <Tabs value={loginTab} onValueChange={setLoginTab}>
-          <TabsList className={`grid w-full ${demoMode ? 'grid-cols-2' : 'grid-cols-1'}`} data-testid="login-tabs">
-            <TabsTrigger value="password" className="h-9" data-testid="tab-password">Login</TabsTrigger>
-            {demoMode && <TabsTrigger value="demo" className="h-9" data-testid="tab-demo">Demo Access</TabsTrigger>}
-          </TabsList>
+        {/* Until setup-status answers we don't know which screen this site uses. */}
+        {statusLoaded && gateOn && gate === null && (
+          <p className="text-sm text-muted-foreground" data-testid="gate-loading">Loading…</p>
+        )}
 
-          {/* Password Login Tab */}
-          <TabsContent value="password" className="mt-6 space-y-5">
+        {/* Demo Access sign-in (gate) */}
+        {statusLoaded && gateOn && gate && !gate.authenticated && (
+          <form onSubmit={handleGateLogin} className="space-y-5" data-testid="gate-login-form">
+            <div className="space-y-2">
+              <Label htmlFor="gate-username">Username</Label>
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="gate-username"
+                  data-testid="gate-username-input"
+                  autoComplete="username"
+                  placeholder="Enter your username"
+                  value={gateUsername}
+                  onChange={(e) => setGateUsername(e.target.value)}
+                  className="h-11 rounded-xl pl-10"
+                  required
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="gate-password">Password</Label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="gate-password"
+                  data-testid="gate-password-input"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  value={gatePassword}
+                  onChange={(e) => setGatePassword(e.target.value)}
+                  className="h-11 rounded-xl pl-10 pr-11"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+            <Button type="submit" data-testid="gate-login-btn" disabled={isLoading} className="h-11 w-full rounded-xl text-[15px]">
+              {isLoading ? 'Signing in...' : 'Continue to Demo Access'}
+            </Button>
+            <p className="text-center text-xs text-muted-foreground">
+              Ask Drawlead for your Demo Access username and password.
+            </p>
+          </form>
+        )}
+
+        {/* Demo Access (after the gate) */}
+        {statusLoaded && gateOn && gate?.authenticated && (
+          <div data-testid="demo-access-panel">
+            <div className="rounded-2xl border border-border bg-muted/40 p-4">
+              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Demo Mode</p>
+
+              <div className="space-y-3">
+                <Select value={selectedEmail} onValueChange={setSelectedEmail}>
+                  <SelectTrigger data-testid="demo-user-select" className="h-11 rounded-xl">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DEMO_USERS.map((user) => (
+                      <SelectItem key={user.email} value={user.email}>
+                        <span className="font-semibold">{user.name}</span>
+                        <span className="ml-2 text-xs text-muted-foreground">{user.email}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Button
+                  data-testid="demo-login-btn"
+                  onClick={() => handleDemoLogin()}
+                  disabled={isLoading}
+                  className="h-11 w-full rounded-xl text-[15px]"
+                >
+                  {isLoading ? 'Logging in...' : 'Login as Demo User'}
+                </Button>
+              </div>
+
+              <div className="mt-4 border-t border-border pt-4">
+                <p className="mb-2.5 text-xs font-medium text-muted-foreground">Quick Access:</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {DEMO_USERS.map((quick) => (
+                    <Button
+                      key={quick.email}
+                      data-testid={`quick-${quick.name.toLowerCase().replace(/\s/g, '-')}`}
+                      variant="outline"
+                      size="sm"
+                      className="h-9 justify-start gap-2 rounded-lg px-2.5 text-xs font-medium hover:border-brand-300 hover:bg-brand-50 dark:hover:bg-brand-950/40"
+                      onClick={() => handleDemoLogin(quick.email)}
+                      disabled={isLoading}
+                    >
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-100 text-[9px] font-bold text-brand-800 dark:bg-brand-900/60 dark:text-brand-200">
+                        {quick.name.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                      </span>
+                      <span className="truncate">{quick.name}</span>
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground" data-testid="gate-footer">
+              <span>Signed in as <span className="font-medium text-foreground">{gate.username}</span></span>
+              <div className="flex items-center gap-3">
+                {gate.role === 'admin' && (
+                  <Link to="/demo-admin" className="inline-flex items-center gap-1 font-medium text-primary-strong hover:underline" data-testid="manage-access-link">
+                    <Settings2 className="h-3.5 w-3.5" /> Manage access
+                  </Link>
+                )}
+                <button type="button" onClick={handleGateLogout} className="inline-flex items-center gap-1 font-medium hover:text-foreground" data-testid="gate-logout-btn">
+                  <LogOut className="h-3.5 w-3.5" /> Sign out
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Regular password login — only where Demo Access is off */}
+        {statusLoaded && !gateOn && (
+          <div className="space-y-5">
             <form onSubmit={handlePasswordLogin} className="space-y-5">
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
@@ -302,62 +472,8 @@ export default function Login() {
             <p className="text-center text-xs text-muted-foreground">
               Only invited users can login. Contact your admin for access.
             </p>
-          </TabsContent>
-
-          {/* Demo Tab */}
-          <TabsContent value="demo" className="mt-6">
-            <div className="rounded-2xl border border-border bg-muted/40 p-4">
-              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Demo Mode</p>
-
-              <div className="space-y-3">
-                <Select value={selectedEmail} onValueChange={setSelectedEmail}>
-                  <SelectTrigger data-testid="demo-user-select" className="h-11 rounded-xl">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {DEMO_USERS.map((user) => (
-                      <SelectItem key={user.email} value={user.email}>
-                        <span className="font-semibold">{user.name}</span>
-                        <span className="ml-2 text-xs text-muted-foreground">{user.email}</span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                <Button
-                  data-testid="demo-login-btn"
-                  onClick={() => handleDemoLogin()}
-                  disabled={isLoading}
-                  className="h-11 w-full rounded-xl text-[15px]"
-                >
-                  {isLoading ? 'Logging in...' : 'Login as Demo User'}
-                </Button>
-              </div>
-
-              <div className="mt-4 border-t border-border pt-4">
-                <p className="mb-2.5 text-xs font-medium text-muted-foreground">Quick Access:</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {DEMO_USERS.map((quick) => (
-                    <Button
-                      key={quick.email}
-                      data-testid={`quick-${quick.name.toLowerCase().replace(/\s/g, '-')}`}
-                      variant="outline"
-                      size="sm"
-                      className="h-9 justify-start gap-2 rounded-lg px-2.5 text-xs font-medium hover:border-brand-300 hover:bg-brand-50 dark:hover:bg-brand-950/40"
-                      onClick={() => handleDemoLogin(quick.email)}
-                      disabled={isLoading}
-                    >
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-100 text-[9px] font-bold text-brand-800 dark:bg-brand-900/60 dark:text-brand-200">
-                        {quick.name.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-                      </span>
-                      <span className="truncate">{quick.name}</span>
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </TabsContent>
-        </Tabs>
+          </div>
+        )}
       </div>
     </AuthLayout>
   );

@@ -279,6 +279,12 @@ async def login(login_request: LoginRequest, request: Request, response: Respons
     if not InputValidator.check_nosql_injection(email):
         raise HTTPException(status_code=400, detail="Invalid input detected")
 
+    # The seeded demo accounts share a known password, so on a demo deployment
+    # they must not be a way around the Demo Access gate.
+    if DEMO_MODE and email.lower() in DEMO_LOGIN_EMAILS:
+        from routes.demo_gate import require_gate_session
+        await require_gate_session(request)
+
     user_doc = await db.users.find_one({"email": email}, {"_id": 0})
 
     if not user_doc:
@@ -346,6 +352,10 @@ async def demo_login(login_request: DemoLoginRequest, request: Request, response
     """Demo login - email only, no password. Disabled when DEMO_MODE=false."""
     if not DEMO_MODE:
         raise HTTPException(status_code=403, detail="Demo login is disabled in production.")
+
+    # Demo Access sits behind its own username + password (see routes/demo_gate.py).
+    from routes.demo_gate import require_gate_session
+    await require_gate_session(request)
 
     client_ip = _real_client_ip(request)
     email_key = (login_request.email or "").strip().lower()[:200]
