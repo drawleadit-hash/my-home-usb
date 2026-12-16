@@ -16,6 +16,8 @@ from fastapi.responses import FileResponse
 
 from core.deps import get_current_user
 from core.models import User, UserRole
+from core.storage import local_root
+from core.tenancy import SAAS_MODE
 
 router = APIRouter(tags=["uploads"])
 
@@ -35,7 +37,17 @@ def _resolve_upload_dir() -> Path:
     _DEV_DIR.mkdir(parents=True, exist_ok=True)
     return _DEV_DIR
 
-UPLOAD_DIR = _resolve_upload_dir()
+UPLOAD_DIR = None if SAAS_MODE else _resolve_upload_dir()
+
+
+def _folder() -> Path:
+    """SAAS_MODE gives each company its own folder, so a file name from one company
+    is never found on another company's address."""
+    if not SAAS_MODE:
+        return UPLOAD_DIR
+    folder = Path(local_root()) / "userapp"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def _can_upload(user: User) -> bool:
@@ -68,7 +80,7 @@ async def upload_image(
         raise HTTPException(status_code=400, detail="File appears empty.")
 
     filename = f"{uuid.uuid4().hex}{ext}"
-    dest = UPLOAD_DIR / filename
+    dest = _folder() / filename
     with open(dest, "wb") as f:
         f.write(contents)
 
@@ -85,9 +97,9 @@ async def upload_image(
 @router.get("/uploads/file/{filename}")
 async def get_uploaded_file(filename: str):
     # Basic traversal protection
-    if "/" in filename or ".." in filename or not filename:
+    if "/" in filename or "\\" in filename or ".." in filename or not filename:
         raise HTTPException(status_code=400, detail="Invalid filename")
-    path = UPLOAD_DIR / filename
+    path = _folder() / filename
     if not path.exists() or not path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(
@@ -122,7 +134,7 @@ async def upload_pdf(
         raise HTTPException(status_code=400, detail="File does not look like a valid PDF.")
 
     filename = f"{uuid.uuid4().hex}.pdf"
-    dest = UPLOAD_DIR / filename
+    dest = _folder() / filename
     with open(dest, "wb") as f:
         f.write(contents)
 

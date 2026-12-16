@@ -9,33 +9,30 @@ Replaces the older prospect-login flow:
 """
 import hmac
 import hashlib
-import os
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 
+from core.database import db
 from core.deps import get_current_user
 from core.models import User, UserRole
+from core.tenancy import link_signing_key
 
-MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ["DB_NAME"]
-client = AsyncIOMotorClient(MONGO_URL)
-db = client[DB_NAME]
 
 router = APIRouter(tags=["quote-links"])
 
 # Re-uses the JWT secret already in env, stable across restarts.
-_QUOTE_SECRET = (os.environ.get("JWT_SECRET") or os.environ.get("SECRET_KEY") or "myhomeusb-rough-estimate-2026").encode()
+# Used only while SAAS_MODE is off; a SaaS company always gets its own key.
+_LEGACY_LINK_KEY = "myhomeusb-rough-estimate-2026"
 QUOTE_TTL_DAYS = 30
 
 
 def _sign(payload: str) -> str:
-    return hmac.new(_QUOTE_SECRET, payload.encode(), hashlib.sha256).hexdigest()[:24]
+    return hmac.new(link_signing_key(_LEGACY_LINK_KEY), payload.encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def _make_token(quote_id: str) -> str:

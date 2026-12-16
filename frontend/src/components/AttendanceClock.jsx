@@ -35,7 +35,7 @@ function breakMinutes(breaks, untilMs) {
   }, 0);
 }
 
-function getPosition() {
+export function getPosition() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error('This browser does not support GPS location.'));
@@ -88,12 +88,13 @@ export default function AttendanceClock({ role }) {
   const punch = async (action, okMsg) => {
     setBusy(action);
     try {
-      const loc = await getPosition();
+      // Some companies do not ask for the location (require_gps is only sent for them).
+      const loc = status?.require_gps === false ? {} : await getPosition();
       const res = await axios.post(`${API}/hr/${action}`, loc, { withCredentials: true });
-      if (res.data?.attendance) setStatus(res.data.attendance); else await load();
+      if (res.data?.attendance) setStatus({ ...res.data.attendance, require_gps: status?.require_gps }); else await load();
       setNow(Date.now());
       const late = action === 'check-in' && res.data?.is_late ? ` (late by ${fmtDur(res.data.late_minutes)})` : '';
-      toast.success(`${okMsg}${late}`, { description: `GPS location recorded (±${Math.round(loc.accuracy || 0)} m)` });
+      toast.success(`${okMsg}${late}`, loc.latitude == null ? undefined : { description: `GPS location recorded (±${Math.round(loc.accuracy || 0)} m)` });
     } catch (err) {
       toast.error(err.response?.data?.detail || err.message || 'Something went wrong');
       load();
@@ -117,11 +118,11 @@ export default function AttendanceClock({ role }) {
         disabled={!!busy}
         className={`${BTN} border-[#067647] bg-[#079455] text-white shadow-sm hover:bg-[#067647]`}
         data-testid="attendance-check-in"
-        title="Check in — your GPS location will be recorded"
+        title={status.require_gps === false ? 'Check in' : 'Check in — your GPS location will be recorded'}
       >
         {busy ? spin : <LogIn className="h-4 w-4" />}
-        <span className="hidden sm:inline">{busy ? 'Locating…' : 'Check In'}</span>
-        <MapPin className="hidden h-3.5 w-3.5 opacity-80 md:inline" />
+        <span className="hidden sm:inline">{busy && status.require_gps !== false ? 'Locating…' : 'Check In'}</span>
+        {status.require_gps !== false && <MapPin className="hidden h-3.5 w-3.5 opacity-80 md:inline" />}
       </button>
     );
   }
@@ -203,7 +204,7 @@ export default function AttendanceClock({ role }) {
                   <div><p className="text-[11px] uppercase tracking-wide text-muted-foreground">Breaks</p><p className="text-sm font-semibold text-foreground">{fmtDur(brkMins)}</p></div>
                   <div><p className="text-[11px] uppercase tracking-wide text-muted-foreground">Worked</p><p className="text-sm font-semibold text-foreground">{fmtDur(workedMins)}</p></div>
                 </div>
-                <p className="flex items-center gap-1.5 text-xs"><MapPin className="h-3.5 w-3.5" /> Your current GPS location will be recorded with the check-out.{status.on_break ? ' Your open break will be ended.' : ''}</p>
+                <p className="flex items-center gap-1.5 text-xs">{status.require_gps !== false && <><MapPin className="h-3.5 w-3.5" /> Your current GPS location will be recorded with the check-out.</>}{status.on_break ? ' Your open break will be ended.' : ''}</p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>

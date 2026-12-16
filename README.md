@@ -1,5 +1,7 @@
 # ConstructionOS - Construction Accounting CRM & Project Operations System
 
+For the new Drawlead HR SaaS product, see [local setup and verification](docs/HR_SAAS_LOCAL.md).
+
 A comprehensive, role-based construction project management system built with FastAPI, React, and MongoDB.
 
 ## 🎯 Overview

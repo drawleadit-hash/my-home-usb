@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
 from enum import Enum
+from html import escape
 import uuid
 import hashlib
 import secrets
@@ -20,7 +21,10 @@ from passlib.context import CryptContext
 
 from core.database import db
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
+from core.mailer import clean_email, email_ready, send_email
 from core.models import UserRole, User, UserSession
+from core.modules import check_assignable_role
+from core.tenancy import SAAS_MODE, app_url, brand_name, cookie_options, require_tenant
 from security import (
     SecurityConfig, rate_limiter, InputValidator, SessionManager,
     AuditAction, AuditLogger, DataMasker
@@ -34,7 +38,6 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 resend.api_key = os.environ.get('RESEND_API_KEY', '')
 SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
-FRONTEND_URL = os.environ.get("FRONTEND_URL", "https://crm-onboard-flow.preview.emergentagent.com")
 
 
 def hash_password(password: str) -> str:
@@ -61,7 +64,7 @@ async def get_setup_status():
     admin_count = await db.users.count_documents({"role": "super_admin"})
     settings = await db.app_settings.find_one({"setting_key": "company_info"}, {"_id": 0})
     return {
-        "setup_needed": admin_count == 0,
+        "setup_needed": admin_count == 0 and not SAAS_MODE,
         "setup_complete": admin_count > 0,
         "company_name": settings.get("company_name", "") if settings else "",
         "demo_mode": DEMO_MODE,
@@ -70,7 +73,7 @@ async def get_setup_status():
 
 async def _create_session_and_respond(user_doc: dict, request: Request, response: Response, login_method: str):
     """Shared session creation logic for all login methods"""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _real_client_ip(request) if SAAS_MODE else (request.client.host if request.client else "unknown")
 
     session_token = SessionManager.generate_session_token()
     expires_at = SessionManager.get_session_expiry()
@@ -102,10 +105,7 @@ async def _create_session_and_respond(user_doc: dict, request: Request, response
     response.set_cookie(
         key="session_token",
         value=session_token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        path="/",
+        **cookie_options(),
         max_age=SecurityConfig.SESSION_EXPIRY_HOURS * 60 * 60
     )
 
@@ -117,6 +117,8 @@ async def _create_session_and_respond(user_doc: dict, request: Request, response
 @router.post("/auth/initial-setup")
 async def initial_setup(data: InitialSetupRequest, request: Request, response: Response):
     """Setup to create a Super Admin and company settings. One-time only."""
+    if SAAS_MODE:  # companies are created by sign-up, which checks the email first
+        raise HTTPException(status_code=403, detail="Please sign up on the main website.")
     # Block if any super admin already exists
     admin_count = await db.users.count_documents({"role": "super_admin"})
     if admin_count > 0:
@@ -242,6 +244,9 @@ class LoginRequest(BaseModel):
 def _real_client_ip(request: Request) -> str:
     """Resolve real client IP, honouring Cloudflare's CF-Connecting-IP first,
     then X-Forwarded-For from nginx, then direct request.client.host."""
+    if SAAS_MODE:
+        # Only our own nginx can set this one; visitors can fake the others.
+        return request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
     cf = request.headers.get("cf-connecting-ip") or request.headers.get("CF-Connecting-IP")
     if cf:
         return cf.strip()
@@ -256,6 +261,11 @@ async def login(login_request: LoginRequest, request: Request, response: Respons
     """Real login with email + password + optional 2FA"""
     client_ip = _real_client_ip(request)
     email_key = (login_request.email or "").strip().lower()[:200]
+    if SAAS_MODE:
+        # The same email can exist in two companies; each gets its own count.
+        email_key = f"{require_tenant().company_id}|{email_key}"
+        if not rate_limiter.check_rate_limit(f"login-any-ip:{email_key}", 30, 900):
+            raise HTTPException(status_code=429, detail="Too many login attempts. Please wait 15 minutes.")
 
     # Per-IP+email: prevents brute-forcing one user's password while letting other
     # users from the same office IP log in normally.
@@ -426,9 +436,13 @@ class SetupPasswordRequest(BaseModel):
 
 
 @router.post("/auth/forgot-password")
-async def forgot_password(req: ForgotPasswordRequest):
+async def forgot_password(req: ForgotPasswordRequest, request: Request):
     """Send password reset email"""
     email = req.email.lower().strip()
+    if SAAS_MODE:
+        ok = rate_limiter.check_rate_limit(f"forgot:{_real_client_ip(request)}", 10, 3600)
+        if not ok or not rate_limiter.check_rate_limit(f"forgot:{require_tenant().company_id}|{email[:200]}", 5, 3600):
+            raise HTTPException(status_code=429, detail="Too many tries. Please wait and try again.")
 
     user_doc = await db.users.find_one({"email": email}, {"_id": 0})
     # Always return success to prevent email enumeration
@@ -447,19 +461,12 @@ async def forgot_password(req: ForgotPasswordRequest):
         "created_at": datetime.now(timezone.utc).isoformat()
     })
 
-    reset_link = f"{FRONTEND_URL}/reset-password?token={reset_token}"
+    reset_link = f"{app_url()}/reset-password?token={reset_token}"
 
-    email_sent = False
-    if resend.api_key:
-        try:
-            params = {
-                "from": SENDER_EMAIL,
-                "to": [email],
-                "subject": "ConstructionOS - Reset Your Password",
-                "html": f"""
+    await send_email(email, f"{brand_name()} - Reset Your Password", f"""
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
                     <div style="background: #1F2937; padding: 20px; text-align: center;">
-                        <h1 style="margin: 0; color: #FBBF24;">ConstructionOS</h1>
+                        <h1 style="margin: 0; color: #FBBF24;">{escape(brand_name())}</h1>
                     </div>
                     <div style="padding: 30px; background: #ffffff; border: 1px solid #E5E7EB;">
                         <h2 style="color: #1F2937;">Reset Your Password</h2>
@@ -477,13 +484,7 @@ async def forgot_password(req: ForgotPasswordRequest):
                         </p>
                     </div>
                 </div>
-                """
-            }
-            await asyncio.to_thread(resend.Emails.send, params)
-            email_sent = True
-            logger.info(f"Password reset email sent to {email}")
-        except Exception as e:
-            logger.error(f"Failed to send reset email: {e}")
+                """)
 
     return {"message": "If an account exists with this email, a reset link has been sent."}
 
@@ -553,8 +554,9 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
     """Super Admin invites a new user by email"""
     if user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="Only Super Admin can invite users")
+    check_assignable_role(invite.role)
 
-    email = invite.email.lower().strip()
+    email = clean_email(invite.email) if SAAS_MODE else invite.email.lower().strip()
 
     existing_user = await db.users.find_one({"email": email}, {"_id": 0})
     if existing_user:
@@ -594,24 +596,16 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
     await db.users.insert_one(new_user)
 
     # Send invitation email
-    setup_link = f"{FRONTEND_URL}/setup-password?token={invitation.invitation_token}"
-    email_sent = False
-
-    if resend.api_key:
-        try:
-            params = {
-                "from": SENDER_EMAIL,
-                "to": [email],
-                "subject": "You've been invited to ConstructionOS",
-                "html": f"""
+    setup_link = f"{app_url()}/setup-password?token={invitation.invitation_token}"
+    email_sent = await send_email(email, f"You've been invited to {brand_name()}", f"""
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
                     <div style="background: #1F2937; padding: 20px; text-align: center;">
-                        <h1 style="margin: 0; color: #FBBF24;">ConstructionOS</h1>
+                        <h1 style="margin: 0; color: #FBBF24;">{escape(brand_name())}</h1>
                     </div>
                     <div style="padding: 30px; background: #ffffff; border: 1px solid #E5E7EB;">
                         <h2 style="color: #1F2937;">You've been invited!</h2>
                         <p style="color: #4B5563;">
-                            <strong>{user.name}</strong> has invited you to join ConstructionOS as a <strong>{invite.role.value.replace('_', ' ').title()}</strong>.
+                            <strong>{escape(user.name)}</strong> has invited you to join {escape(brand_name())} as a <strong>{invite.role.value.replace('_', ' ').title()}</strong>.
                         </p>
                         <p style="color: #4B5563;">Click below to set up your password and get started:</p>
                         <div style="text-align: center; margin: 30px 0;">
@@ -623,12 +617,7 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
                         <p style="color: #9CA3AF; font-size: 13px;">This invitation expires in 7 days.</p>
                     </div>
                 </div>
-                """
-            }
-            await asyncio.to_thread(resend.Emails.send, params)
-            email_sent = True
-        except Exception as e:
-            logger.error(f"Failed to send invitation email: {e}")
+                """)
 
     return {
         "message": "User invited successfully",
@@ -753,23 +742,19 @@ async def resend_invitation(email: str, user: User = Depends(get_current_user)):
         }}
     )
 
-    setup_link = f"{FRONTEND_URL}/setup-password?token={new_token}"
+    setup_link = f"{app_url()}/setup-password?token={new_token}"
 
-    if not resend.api_key:
+    if not email_ready():
         return {"message": "Email service not configured. Contact system administrator.", "email_sent": False}
 
     try:
         user_doc = await db.users.find_one({"email": email}, {"_id": 0})
         role_name = user_doc.get("role", "user").replace("_", " ").title() if user_doc else "User"
 
-        params = {
-            "from": SENDER_EMAIL,
-            "to": [email],
-            "subject": "Reminder: You're invited to ConstructionOS",
-            "html": f"""
+        sent = await send_email(email, f"Reminder: You're invited to {brand_name()}", f"""
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
                 <div style="background: #1F2937; padding: 20px; text-align: center;">
-                    <h1 style="margin: 0; color: #FBBF24;">ConstructionOS</h1>
+                    <h1 style="margin: 0; color: #FBBF24;">{escape(brand_name())}</h1>
                 </div>
                 <div style="padding: 30px; background: #ffffff; border: 1px solid #E5E7EB;">
                     <h2 style="color: #1F2937;">Reminder: You're invited!</h2>
@@ -782,9 +767,9 @@ async def resend_invitation(email: str, user: User = Depends(get_current_user)):
                     </div>
                 </div>
             </div>
-            """
-        }
-        await asyncio.to_thread(resend.Emails.send, params)
+            """)
+        if not sent:
+            return {"message": "Failed to send email. Please try again.", "email_sent": False}
         return {"message": "Invitation email resent", "email_sent": True}
     except Exception as e:
         logger.error(f"Failed to resend invitation: {e}")
@@ -884,7 +869,7 @@ async def setup_2fa(data: TwoFactorSetupRequest, user: User = Depends(get_curren
     secret = pyotp.random_base32()
     totp = pyotp.TOTP(secret)
     email = user_doc.get("email", "user")
-    provisioning_uri = totp.provisioning_uri(name=email, issuer_name="Drawlead Construction ERP")
+    provisioning_uri = totp.provisioning_uri(name=email, issuer_name=brand_name() if SAAS_MODE else "Drawlead Construction ERP")
 
     # Generate QR code as base64
     qr = qrcode.QRCode(version=1, box_size=6, border=2)
@@ -979,7 +964,7 @@ class ChangePasswordRequest(BaseModel):
 
 
 @router.post("/auth/change-password")
-async def change_password(data: ChangePasswordRequest, user: User = Depends(get_current_user)):
+async def change_password(data: ChangePasswordRequest, request: Request, user: User = Depends(get_current_user)):
     """Change password for logged-in user"""
     user_doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
     if not user_doc:
@@ -989,6 +974,9 @@ async def change_password(data: ChangePasswordRequest, user: User = Depends(get_
     if not stored_hash or not verify_password(data.current_password, stored_hash):
         raise HTTPException(status_code=401, detail="Current password is incorrect")
 
+    if SAAS_MODE and (len(data.new_password) < 8 or not any(c.isalpha() for c in data.new_password)
+                      or not any(c.isdigit() for c in data.new_password)):
+        raise HTTPException(status_code=400, detail="Use 8 or more characters with letters and numbers")
     if len(data.new_password) < 6:
         raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
 
@@ -1004,12 +992,17 @@ async def change_password(data: ChangePasswordRequest, user: User = Depends(get_
         }}
     )
 
+    if SAAS_MODE:
+        await db.user_sessions.delete_many({"user_id": user.user_id, "session_token": {"$ne": request.cookies.get("session_token")}})
+
     return {"message": "Password changed successfully"}
 
 
 @router.post("/auth/send-password-otp")
 async def send_password_otp(user: User = Depends(get_current_user)):
     """Send OTP to user's email for password change"""
+    if SAAS_MODE:  # companies use "change password" or "forgot password"
+        raise HTTPException(status_code=404, detail="Not found")
     user_doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0})
     if not user_doc:
         raise HTTPException(status_code=404, detail="User not found")
@@ -1066,6 +1059,8 @@ class VerifyOTPResetRequest(BaseModel):
 @router.post("/auth/verify-otp-reset-password")
 async def verify_otp_reset_password(data: VerifyOTPResetRequest, user: User = Depends(get_current_user)):
     """Verify OTP and set new password"""
+    if SAAS_MODE:  # companies use "change password" or "forgot password"
+        raise HTTPException(status_code=404, detail="Not found")
     if len(data.new_password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
 

@@ -4,24 +4,19 @@ Prospect (pre-purchase mobile user) routes.
 - Prospect can view ONLY their GM-approved rough estimate, salesperson contact,
   and curated content (testimonial videos, completed/ongoing project showcases).
 """
-import os
 import re
 import uuid
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 
+from core.database import db
 from core.deps import get_current_user
 from core.models import User, UserRole
 from routes.auth import hash_password
 
-MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ["DB_NAME"]
-client = AsyncIOMotorClient(MONGO_URL)
-db = client[DB_NAME]
 
 router = APIRouter(tags=["prospect"])
 

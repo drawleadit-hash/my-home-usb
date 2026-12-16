@@ -14,6 +14,8 @@ import uuid
 import logging
 import requests
 
+from core.tenancy import SAAS_MODE, require_tenant
+
 logger = logging.getLogger(__name__)
 
 STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
@@ -42,6 +44,23 @@ def _ensure_local_dir():
     os.makedirs(LOCAL_UPLOAD_DIR, exist_ok=True)
 
 
+def local_root() -> str:
+    """Folder the current request may use. Each company has its own."""
+    if SAAS_MODE:
+        return os.path.join(LOCAL_UPLOAD_DIR, "companies", require_tenant().company_id)
+    return LOCAL_UPLOAD_DIR
+
+
+def _local_path(path: str) -> str:
+    """Full path of a stored file. Refuses names such as '../x' that would leave
+    the folder (parts of `path` come from the browser, e.g. a file category)."""
+    root = os.path.realpath(local_root())
+    full = os.path.realpath(os.path.join(root, path))
+    if os.path.commonpath([root, full]) != root or full == root:
+        raise ValueError("Invalid file path")
+    return full
+
+
 def init_storage():
     """Initialize storage on first use. Returns a truthy marker so callers
     can detect availability. Falls back to local disk if Emergent storage
@@ -52,8 +71,8 @@ def init_storage():
     if storage_key:
         return storage_key
 
-    # Explicit override -> local disk.
-    if os.environ.get("LOCAL_UPLOAD_DIR") or not EMERGENT_KEY:
+    # Explicit override -> local disk. SaaS mode always uses per-company folders.
+    if SAAS_MODE or os.environ.get("LOCAL_UPLOAD_DIR") or not EMERGENT_KEY:
         _use_local = True
         _ensure_local_dir()
         logger.info(f"Object storage: using LOCAL disk at {LOCAL_UPLOAD_DIR}")
@@ -81,7 +100,7 @@ def put_object(path: str, data: bytes, content_type: str) -> dict:
     """
     init_storage()
     if _use_local:
-        full_path = os.path.join(LOCAL_UPLOAD_DIR, path)
+        full_path = _local_path(path)
         os.makedirs(os.path.dirname(full_path), exist_ok=True)
         with open(full_path, "wb") as f:
             f.write(data)
@@ -100,7 +119,7 @@ def get_object(path: str) -> tuple:
     """Download file. Returns (content_bytes, content_type)."""
     init_storage()
     if _use_local:
-        full_path = os.path.join(LOCAL_UPLOAD_DIR, path)
+        full_path = _local_path(path)
         if not os.path.exists(full_path):
             raise FileNotFoundError(f"Object not found: {path}")
         ext = full_path.rsplit(".", 1)[-1].lower() if "." in full_path else ""
@@ -123,3 +142,13 @@ MIME_TYPES = {
     "xls": "application/vnd.ms-excel", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "csv": "text/csv", "txt": "text/plain", "json": "application/json",
 }
+
+
+def delete_object(path: str) -> None:
+    """Remove a stored file. Local disk only (always the case in SaaS mode)."""
+    init_storage()
+    if _use_local:
+        try:
+            os.remove(_local_path(path))
+        except FileNotFoundError:
+            pass

@@ -4,6 +4,11 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, ".env.local") });
 require("dotenv").config();
 
+// The SaaS web app (scripts/saas.js) has its own page template and its own output
+// folder. Each company has its own address, so it calls the API on the same address.
+const isSaas = process.env.REACT_APP_SAAS === "true";
+if (isSaas) process.env.REACT_APP_BACKEND_URL = "";
+
 // Check if we're in development/preview mode (not production build)
 // Craco sets NODE_ENV=development for start, NODE_ENV=production for build
 const isDevServer = process.env.NODE_ENV !== "production";
@@ -11,7 +16,7 @@ const isDevServer = process.env.NODE_ENV !== "production";
 // Environment variable overrides
 const config = {
   enableHealthCheck: process.env.ENABLE_HEALTH_CHECK === "true",
-  enableVisualEdits: isDevServer, // Only enable during dev server
+  enableVisualEdits: isDevServer && !isSaas, // Only enable during dev server
 };
 
 // Conditionally load visual edits modules only in dev mode
@@ -35,6 +40,14 @@ if (config.enableHealthCheck) {
 }
 
 const webpackConfig = {
+  ...(isSaas && {
+    paths: (paths) => ({
+      ...paths,
+      appPublic: path.resolve(__dirname, "public-saas"),
+      appHtml: path.resolve(__dirname, "public-saas/index.html"),
+      appBuild: path.resolve(__dirname, "build-saas"),
+    }),
+  }),
   eslint: {
     configure: {
       extends: ["plugin:react-hooks/recommended"],

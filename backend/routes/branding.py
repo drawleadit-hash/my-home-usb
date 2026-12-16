@@ -31,11 +31,13 @@ from core.database import db
 from core.deps import get_current_user
 from core.models import User, UserRole
 from core.storage import put_object, get_object, APP_NAME
+from core.tenancy import SAAS_MODE
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+DEFAULT_NAME = "Drawlead" if SAAS_MODE else "Drawlead Construction ERP"
 BRANDING_DOC_ID = "branding_settings_singleton"
 MAX_BYTES = 2 * 1024 * 1024  # 2 MB
 SLOTS = ("logo", "favicon")
@@ -58,13 +60,13 @@ async def _get_or_init_doc():
     if doc is None:
         doc = {
             "_id": BRANDING_DOC_ID,
-            "app_name": "Drawlead Construction ERP",
+            "app_name": DEFAULT_NAME,
             "logo_version": 0,
             "favicon_version": 0,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         await db.branding_settings.insert_one(doc)
-    elif doc.get("app_name") == "My Home USB":
+    elif doc.get("app_name") == "My Home USB" and not SAAS_MODE:
         # Sep 2026 rebrand: migrate the old stored default in place.
         doc["app_name"] = "Drawlead Construction ERP"
         await db.branding_settings.update_one(
@@ -84,7 +86,7 @@ def _shape(doc: dict) -> dict:
     has_logo = bool(doc.get("logo_path"))
     has_favicon = bool(doc.get("favicon_path"))
     return {
-        "app_name": doc.get("app_name") or "Drawlead Construction ERP",
+        "app_name": doc.get("app_name") or DEFAULT_NAME,
         "logo_url": f"/api/branding/asset/logo?v={lv}" if has_logo else None,
         "favicon_url": f"/api/branding/asset/favicon?v={fv}" if has_favicon else f"/icon-192.png?v={fv}",
         "favicon_512_url": f"/api/branding/asset/favicon?v={fv}" if has_favicon else f"/icon-512.png?v={fv}",

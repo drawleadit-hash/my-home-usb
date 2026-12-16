@@ -9,7 +9,7 @@ import axios from 'axios';
  */
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
-export const DEFAULT_APP_NAME = 'Drawlead Construction ERP';
+export const DEFAULT_APP_NAME = process.env.REACT_APP_SAAS === 'true' ? 'Drawlead' : 'Drawlead Construction ERP';
 
 const DEFAULT_BRANDING = {
   app_name: DEFAULT_APP_NAME,

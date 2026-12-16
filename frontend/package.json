@@ -66,6 +66,7 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
+    "build:saas": "node scripts/saas.js build",
     "test": "craco test"
   },
   "browserslist": {
