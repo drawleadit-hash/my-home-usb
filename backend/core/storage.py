@@ -54,6 +54,8 @@ def local_root() -> str:
 def _local_path(path: str) -> str:
     """Full path of a stored file. Refuses names such as '../x' that would leave
     the folder (parts of `path` come from the browser, e.g. a file category)."""
+    if SAAS_MODE and "\\" in path:  # a separator on Windows, a plain letter on Linux
+        raise ValueError("Invalid file path")
     root = os.path.realpath(local_root())
     full = os.path.realpath(os.path.join(root, path))
     if os.path.commonpath([root, full]) != root or full == root:
