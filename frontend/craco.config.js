@@ -8,6 +8,7 @@ require("dotenv").config();
 // folder. Each company has its own address, so it calls the API on the same address.
 const isSaas = process.env.REACT_APP_SAAS === "true";
 if (isSaas) process.env.REACT_APP_BACKEND_URL = "";
+else process.env.REACT_APP_SAAS = "false"; // so the SaaS code is left out of the normal build
 
 // Check if we're in development/preview mode (not production build)
 // Craco sets NODE_ENV=development for start, NODE_ENV=production for build

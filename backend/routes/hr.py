@@ -745,7 +745,7 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
             "yet_to_login": yet_to_login,
             "absent": absent,
             "on_leave": on_leave,
-            "day_off": sum(1 for e in employees if e["status"] in ("weekly_off", "holiday")),
+            **({"day_off": sum(1 for e in employees if e["status"] in ("weekly_off", "holiday"))} if rules else {}),
             "late": late,
             "on_break": sum(1 for e in employees if e.get("live") == "on_break"),
             "working": sum(1 for e in employees if e.get("live") == "working"),
