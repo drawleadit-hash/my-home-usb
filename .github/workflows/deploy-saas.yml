@@ -1,4 +1,4 @@
-name: Verify and deploy HR SaaS
+name: Verify HR SaaS (deploy by hand)
 
 on:
   push:
@@ -63,8 +63,10 @@ jobs:
           retention-days: 14
 
   deploy:
-    # Feature-branch pushes run verification only. Deployment follows main.
-    if: github.ref == 'refs/heads/main'
+    # Pushes only test and build. The SaaS site is released by hand ("Run workflow"
+    # on main), and only to its own address. The ERP at construction.drawlead.com is
+    # deployed by deploy-production.yml and is never touched from here.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
     environment: production
@@ -114,5 +116,5 @@ jobs:
           EXPECTED_RELEASE: ${{ github.sha }}
         run: |
           curl --fail --silent --show-error --retry 5 --retry-delay 3 \
-            https://construction.drawlead.com/api/health > health.json
+            https://app.drawlead.com/api/health > health.json
           python -c 'import json,os; d=json.load(open("health.json")); assert d.get("status")=="ok" and d.get("release")==os.environ["EXPECTED_RELEASE"], "Public site is not serving the new release"'

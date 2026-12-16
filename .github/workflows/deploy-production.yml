@@ -1,7 +1,9 @@
 # VPS_APP_PATH secret corrected to /var/www/myhomeusb/app
-name: Legacy ERP deployment (manual rollback only)
+name: Deploy to Hostinger VPS (Production)
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:

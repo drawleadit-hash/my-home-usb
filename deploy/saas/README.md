@@ -1,31 +1,35 @@
-# Production release: construction.drawlead.com
+# Production release: app.drawlead.com
 
-The user selected replacement of the construction site with Drawlead HR SaaS.
-The platform will be at `https://construction.drawlead.com`; each company will use
-`https://<slug>.construction.drawlead.com`.
+The SaaS site has its own address. The construction ERP stays at
+`https://construction.drawlead.com`, with its own service, database and deployment
+(`deploy-production.yml`). Nothing here may change them.
+The platform will be at `https://app.drawlead.com`; each company will use
+`https://<slug>.app.drawlead.com`.
 
 ## Required infrastructure
 
+- The accepted plan is a separate server in India for the SaaS. Sharing the ERP's server
+  also works, because the service, port, database and nginx site are separate.
 - The current A record resolves to `76.13.189.72` (checked 16 December 2026).
   Older repository notes point to a different VPS. Confirm SSH access to the
   current server before changing anything.
-- Add an A record for `*.construction.drawlead.com` to the same server.
-- Obtain a certificate for `construction.drawlead.com` and
-  `*.construction.drawlead.com`, using the DNS provider's DNS-01 integration.
+- Add an A record for `*.app.drawlead.com` to the same server.
+- Obtain a certificate for `app.drawlead.com` and
+  `*.app.drawlead.com`, using the DNS provider's DNS-01 integration.
   A certificate for `*.drawlead.com` does not cover company hostnames.
 - Configure Resend and a verified sender. Signup and password recovery require it.
 - Online renewal can remain disabled (`PAYMENT_PROVIDER=`); for Razorpay configure
   the three keys and the webhook endpoint
-  `https://construction.drawlead.com/api/platform/webhooks/razorpay`.
+  `https://app.drawlead.com/api/platform/webhooks/razorpay`.
   Enable live payments only with the intended live account.
 
 ## First server setup
 
 Use Ubuntu with Python 3.12, python3-venv, nginx, MongoDB and curl installed.
-Builds run on GitHub, not on the VPS. Before cutover, back up the current MongoDB
-databases, uploads, nginx vhost and service configuration. Confirm that the backup
-can be read. Keep the old ERP directory and PM2 service for rollback; do not reset
-or delete its database.
+Builds run on GitHub, not on the VPS. The server also runs the construction ERP, so
+first back up its MongoDB databases, uploads and nginx configuration and confirm that
+the backup can be read. Leave the ERP directory, PM2 service, nginx site and database
+as they are.
 
 From a checkout containing this directory, as root:
 
@@ -45,9 +49,9 @@ company URLs in production. Keep secrets out of Git and build artifacts.
 
 ## GitHub release
 
-`deploy-saas.yml` tests and builds on pushes to `saas-platform` and `main`. Only
-`main` deploys. The old ERP workflow is manual-only, so both jobs cannot publish
-different frontends on the same push.
+`deploy-saas.yml` tests and builds on pushes to `saas-platform` and `main`. It deploys
+only when someone presses "Run workflow" on `main`. A push to `main` still updates the
+construction ERP through `deploy-production.yml`.
 
 Configure the `production` environment and repository secrets:
 
@@ -65,12 +69,11 @@ configuration and MongoDB, changes the `current` symlink and restarts only the n
 `drawlead-saas` service on port 8016. A failed readiness check restores the previous
 service target. It never alters the construction database or nginx configuration.
 
-For the first cutover, inspect `nginx -T`, identify the vhost containing the exact
-construction hostname, and preserve it outside nginx's enabled configuration.
-Install `nginx.conf` as the replacement only after the new service passes its local
-checks and wildcard DNS/TLS are ready. Avoid duplicate vhosts for this hostname.
-Run `nginx -t` before reloading. Revert the saved vhost if public checks fail.
-The public GitHub check intentionally fails until this one-time cutover is done.
+The first time, add `nginx.conf` as a new site next to the ERP's site, after the new
+service passes its local checks and wildcard DNS/TLS are ready. Check with `nginx -T`
+that no other site already uses `app.drawlead.com`. Run `nginx -t` before reloading,
+and remove the new site again if the public checks fail. The public GitHub check
+fails until this one-time step is done.
 
 ## Admin access
 
@@ -100,9 +103,7 @@ preserved in their original database; no automatic company migration is performe
 - Confirm an unknown company hostname cannot access another company's API.
 
 For an application rollback, point `/var/www/drawlead-saas/current` at the previously
-recorded release and restart `drawlead-saas`. For the initial ERP-to-SaaS cutover,
-restore the saved nginx vhost and reload nginx after a successful configuration
-test. Keep database and upload backups; rolling back code does not roll back data.
+recorded release and restart `drawlead-saas`. Keep database and upload backups; rolling back code does not roll back data.
 
 Nginx forwarding follows the official
 [proxy header documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header).

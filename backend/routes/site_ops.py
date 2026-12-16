@@ -478,10 +478,41 @@ async def remove_site_engineer_assignment(
     return {"message": "Assignment removed"}
 
 
+async def _all_projects_for_site_board() -> list:
+    """Every project for the Super Admin's view of the Site Engineer board, in
+    the same shape a site engineer gets. Open items are counted with one query
+    per collection because the board refreshes itself every few seconds."""
+    projects = await db.projects.find(
+        {"is_deleted": {"$ne": True}},
+        {"_id": 0, "total_value": 0, "advance_amount": 0, "income_project": 0, "income_additional": 0,
+         "agreement_value": 0, "received_amount": 0, "total_received": 0},
+    ).sort("created_at", -1).to_list(500)
+
+    async def open_counts(collection, status) -> Dict[str, int]:
+        rows = await collection.aggregate([
+            {"$match": {"status": status}},
+            {"$group": {"_id": "$project_id", "n": {"$sum": 1}}},
+        ]).to_list(None)
+        return {r["_id"]: r["n"] for r in rows}
+
+    materials = await open_counts(db.material_requests, {"$nin": ["received_completed", "rejected"]})
+    labour = await open_counts(db.labour_expenses, {"$nin": ["approved", "rejected", "accounts_approved"]})
+    petty = await open_counts(db.petty_cash, {"$in": ["requested", "issued", "partially_spent"]})
+    for project in projects:
+        pid = project.get("project_id")
+        project["active_orders"] = materials.get(pid, 0) + labour.get(pid, 0)
+        project["active_petty_cash"] = petty.get(pid, 0)
+        project["assignment_id"] = None
+    return projects
+
+
 # Site Engineer Dashboard
 @router.get("/site-engineer/my-projects")
 async def get_site_engineer_projects(user: User = Depends(get_current_user)):
-    """Get projects assigned to the current site engineer, associate PM, or Sr. site engineer"""
+    """Projects assigned to the current site engineer, associate PM or Sr. site
+    engineer. Super Admin opens the same board and sees every project."""
+    if user.role == UserRole.SUPER_ADMIN:
+        return await _all_projects_for_site_board()
     if user.role not in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
         raise HTTPException(status_code=403, detail="Only Site Engineers, Sr. Site Engineers, or Associate PMs can access this")
     
@@ -966,15 +997,18 @@ async def get_site_engineer_dlr_dpr_summary(
     today if nothing is passed). Lets a Sr SE managing several projects see
     labour activity across all of them without opening each project
     individually."""
-    if user.role not in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
+    if user.role not in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM, UserRole.SUPER_ADMIN]:
         raise HTTPException(status_code=403, detail="Only Site Engineers, Sr. Site Engineers, or Associate PMs can access this")
 
     date_from, date_to = _resolve_date_range(date, start_date, end_date)
-    assignments = await db.site_engineer_assignments.find({
-        "user_id": user.user_id,
-        "is_active": True,
-    }, {"_id": 0}).to_list(50)
-    project_name_map = await _assigned_project_name_map([a["project_id"] for a in assignments])
+    if user.role == UserRole.SUPER_ADMIN:
+        project_name_map = await _pm_project_name_map(user)  # every project
+    else:
+        assignments = await db.site_engineer_assignments.find({
+            "user_id": user.user_id,
+            "is_active": True,
+        }, {"_id": 0}).to_list(50)
+        project_name_map = await _assigned_project_name_map([a["project_id"] for a in assignments])
     rows = await _dlr_dpr_rows_for_projects(project_name_map, date_from, date_to)
     return {"date_from": date_from, "date_to": date_to, "rows": rows}
 
@@ -990,15 +1024,18 @@ async def get_site_engineer_inventory_summary(
     Associate PM is assigned to: current stock balance plus stock-in and
     stock-out over the selected date range, one row per (project, material).
     Backs the SE dashboard's DLR & DPR > Inventory sub-tab."""
-    if user.role not in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
+    if user.role not in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM, UserRole.SUPER_ADMIN]:
         raise HTTPException(status_code=403, detail="Only Site Engineers, Sr. Site Engineers, or Associate PMs can access this")
 
     date_from, date_to = _resolve_date_range(date, start_date, end_date)
-    assignments = await db.site_engineer_assignments.find({
-        "user_id": user.user_id,
-        "is_active": True,
-    }, {"_id": 0}).to_list(50)
-    project_name_map = await _assigned_project_name_map([a["project_id"] for a in assignments])
+    if user.role == UserRole.SUPER_ADMIN:
+        project_name_map = await _pm_project_name_map(user)  # every project
+    else:
+        assignments = await db.site_engineer_assignments.find({
+            "user_id": user.user_id,
+            "is_active": True,
+        }, {"_id": 0}).to_list(50)
+        project_name_map = await _assigned_project_name_map([a["project_id"] for a in assignments])
     rows = await _inventory_rows_for_projects(project_name_map, date_from, date_to)
     return {"date_from": date_from, "date_to": date_to, "rows": rows}
 

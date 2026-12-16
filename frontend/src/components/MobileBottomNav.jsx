@@ -30,7 +30,12 @@ import {
   MinusCircle,
   FileCheck,
   ListChecks,
-  Image
+  Image,
+  Briefcase,
+  UserPlus,
+  Headset,
+  ShieldCheck,
+  DraftingCompass
 } from 'lucide-react';
 import { useState } from 'react';
 import axios from 'axios';
@@ -39,7 +44,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 // Super Admin: matches header menus exactly
 // Bottom bar: Dashboard, Projects, Accounts, Planning, More
-// More drawer: Marketing Board, GM, Users, Settings, Notifications
+// More drawer: every other department, then Users, Settings, Notifications
 const SA_BOTTOM = [
   { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
   { label: 'Projects', icon: FolderKanban, path: '/projects' },
@@ -50,6 +55,15 @@ const SA_BOTTOM = [
 
 const SA_MORE_ITEMS = [
   { label: 'Marketing Board', icon: TrendingUp, path: '/marketing-board' },
+  { label: 'HR', icon: Briefcase, path: '/hr-portal' },
+  { label: 'Sales CRM', icon: Target, path: '/crm-sales' },
+  { label: 'Pre-Sales CRM', icon: UserPlus, path: '/crm-pre-sales' },
+  { label: 'Client Relations', icon: Headset, path: '/cre-board' },
+  { label: 'Procurement', icon: ShoppingCart, path: '/procurement-board-v2' },
+  { label: 'Project Management', icon: LayoutDashboard, path: '/pm-dashboard' },
+  { label: 'Site Engineer', icon: HardHat, path: '/site-engineer' },
+  { label: 'Quality Check', icon: ShieldCheck, path: '/qc-dashboard' },
+  { label: 'Architect', icon: DraftingCompass, path: '/architect-dashboard' },
   { label: 'GM Dashboard', icon: Shield, path: '/gm-dashboard' },
   { label: 'Users', icon: Users, path: '/users' },
   { label: 'Settings', icon: Settings, path: '/settings' },
@@ -228,7 +242,7 @@ export default function MobileBottomNav({ user }) {
                 <X className="h-4 w-4 text-gray-400" />
               </button>
             </div>
-            <div className="px-2 pb-3 space-y-0.5">
+            <div className="max-h-[65vh] overflow-y-auto px-2 pb-3 space-y-0.5">
               {moreItems.map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.path);

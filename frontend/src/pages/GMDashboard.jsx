@@ -433,8 +433,9 @@ const GMDashboard = () => {
     <div className="min-h-screen bg-gray-50">
       {/* AppHeader rendered with `hideNav` — keeps logo, role badge, notifications,
           user menu but suppresses the role-based top nav. GM users navigate via
-          the Final Estimate / Rough Estimate / Planning pill buttons below. */}
-      <AppHeader user={user} hideNav />
+          the Final Estimate / Rough Estimate / Planning pill buttons below.
+          Super Admin keeps the department menu so they can move on from here. */}
+      <AppHeader user={user} hideNav={user?.role !== 'super_admin'} />
 
       <main className="max-w-7xl mx-auto px-4 py-6">
         {/* Stats Overview — each card is clickable to drill into the underlying list */}

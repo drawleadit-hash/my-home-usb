@@ -54,9 +54,9 @@ for attempt in $(seq 1 60); do
     sleep 2
 done
 [[ "$healthy" == true ]]
-curl --fail --silent --max-time 10 -H 'Host: construction.drawlead.com' http://127.0.0.1:8016/api/company/context | \
+curl --fail --silent --max-time 10 -H 'Host: app.drawlead.com' http://127.0.0.1:8016/api/company/context | \
     "$release/backend/venv/bin/python" -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not(d.get("saas") and d.get("platform")))'
 systemctl enable drawlead-saas
 trap - ERR
 printf 'Release ready: %s\nPrevious release: %s\n' "$revision" "$previous"
-# Nginx cutover is a separate one-time step after DNS/TLS and backups are verified.
+# Adding the nginx site is a separate one-time step after DNS/TLS and backups are verified.

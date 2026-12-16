@@ -1154,7 +1154,7 @@ export default function SiteEngineerDashboard() {
     );
   }
 
-  if (!user || (user.role !== 'site_engineer' && user.role !== 'sr_site_engineer')) {
+  if (!user || !['site_engineer', 'sr_site_engineer', 'super_admin'].includes(user.role)) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50 p-4">
         <Card className="w-full max-w-sm">
@@ -1190,7 +1190,7 @@ export default function SiteEngineerDashboard() {
             exact complement — and keep it for lg+ screens, which have no
             bottom nav at all. */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-4">
-          <TabsList className={`hidden lg:grid ${user?.role === 'sr_site_engineer' || user?.role === 'super_admin' ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} w-full`} data-testid="se-dashboard-tabs">
+          <TabsList className={`${user?.role === 'super_admin' ? 'flex justify-start overflow-x-auto' : 'hidden'} lg:grid ${user?.role === 'sr_site_engineer' || user?.role === 'super_admin' ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} w-full`} data-testid="se-dashboard-tabs">
             <TabsTrigger
               value="projects"
               className="gap-2 text-base sm:text-lg"

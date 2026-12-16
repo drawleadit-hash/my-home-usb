@@ -6,7 +6,7 @@ from core.runtime_config import production_errors, validate_production
 def config():
     return {
         "SAAS_MODE": "true", "APP_ENV": "production", "SECRET_KEY": "x" * 48,
-        "SAAS_BASE_DOMAIN": "construction.drawlead.com", "SAAS_URL_SCHEME": "https",
+        "SAAS_BASE_DOMAIN": "app.drawlead.com", "SAAS_URL_SCHEME": "https",
         "MONGO_URL": "mongodb://127.0.0.1:27017", "PLATFORM_DB_NAME": "drawlead_platform",
         "DB_NAME": "legacy", "RESEND_API_KEY": "test-key", "SENDER_EMAIL": "HR <hr@example.com>",
         "LOCAL_UPLOAD_DIR": "/var/lib/drawlead-saas/uploads",

@@ -7,7 +7,7 @@ import {
   BadgeCheck, Receipt, Banknote, CalendarClock, Scale, Wallet, FolderKanban, Gauge,
   LineChart, ShoppingCart, LayoutDashboard, Store, HardHat, ListChecks, Package,
   UserPlus, Target, FolderOpen, ShieldCheck, Headset, SlidersHorizontal, FileUp,
-  ClipboardList, Boxes, PieChart, Users, Building2, Truck, FileText, Radio, CircleDot,
+  ClipboardList, Boxes, PieChart, Users, Building2, Truck, FileText, Radio, CircleDot, DraftingCompass,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
@@ -30,6 +30,13 @@ const ROLE_NAV = {
     { label: 'Planning', path: '/planning-board' },
     { label: 'Marketing Board', path: '/marketing-board' },
     { label: 'HR', path: '/hr-portal' },
+    { label: 'Sales CRM', path: '/crm-sales' },
+    { label: 'Client Relations', path: '/cre-board' },
+    { label: 'Procurement', path: '/procurement-board-v2' },
+    { label: 'Project Management', path: '/pm-dashboard' },
+    { label: 'Site Engineer', path: '/site-engineer' },
+    { label: 'Quality Check', path: '/qc-dashboard' },
+    { label: 'Architect', path: '/architect-dashboard' },
     { label: 'Users', path: '/users' },
     { label: 'User App', path: '/user-app' },
     { label: 'Settings', path: '/settings' },
@@ -117,22 +124,26 @@ const ROLE_SUB_MENUS = {
     // Planning opens straight into the Planning Board — BOQ, vendors and
     // contractors live in its own tabs, so no sidebar sub-items.
     '/planning-board': [{ label: 'Planning Board', path: '/planning-board' }],
-    '/marketing-board': [
-      { label: 'Marketing Board', path: '/marketing-board' },
-      { label: 'CRE Board', path: '/cre-board' },
-      { label: 'Pre-Sales CRM', path: '/crm-pre-sales' },
+    '/marketing-board': [{ label: 'Marketing Board', path: '/marketing-board' }],
+    '/crm-sales': [
       { label: 'Sales CRM', path: '/crm-sales' },
+      { label: 'Pre-Sales CRM', path: '/crm-pre-sales' },
       { label: 'RE Projects', path: '/crm/re-projects' },
       { label: 'Custom Fields', path: '/crm/custom-fields' },
       { label: 'CSV Import', path: '/crm/import-csv' },
     ],
-    '/gm-dashboard': [
-      { label: 'GM Command Center', path: '/gm-dashboard' },
-      { label: 'PM Dashboard', path: '/pm-dashboard' },
-      { label: 'QC Dashboard', path: '/qc-dashboard' },
+    '/cre-board': [{ label: 'Client Relations', path: '/cre-board' }],
+    '/procurement-board-v2': [
       { label: 'Procurement', path: '/procurement-board-v2' },
       { label: 'Work Orders', path: '/work-order-management' },
     ],
+    '/pm-dashboard': [
+      { label: 'PM Dashboard', path: '/pm-dashboard' },
+      { label: 'GM Command Center', path: '/gm-dashboard' },
+    ],
+    '/site-engineer': [{ label: 'Site Engineer', path: '/site-engineer' }],
+    '/qc-dashboard': [{ label: 'Quality Check', path: '/qc-dashboard' }],
+    '/architect-dashboard': [{ label: 'Architect', path: '/architect-dashboard' }],
     '/users': [{ label: 'User Management', path: '/users' }],
     '/settings': [
       { label: 'Settings', path: '/settings' },
@@ -159,6 +170,7 @@ function getModuleKey(pathname, role) {
   const pathMap = buildPathMap(subMenus);
   if (pathMap[pathname]) return pathMap[pathname];
   if (pathname.startsWith('/projects/')) return '/projects';
+  if (pathname.startsWith('/site-engineer/')) return '/site-engineer';
   if (pathname.startsWith('/boq/') || pathname === '/contractor-management') return '/planning-board';
   return null;
 }
@@ -190,6 +202,8 @@ const NAV_ICONS = {
   'CRE Board': Headset, 'RE Projects': Calculator, 'Custom Fields': SlidersHorizontal, 'CSV Import': FileUp,
   'Work Orders': ClipboardList, 'User Management': UserCog, 'Materials': Boxes, 'Expenses': Receipt,
   'Indirect Costs': PieChart,
+  'Client Relations': Headset, 'Project Management': LayoutDashboard, 'Site Engineer': HardHat,
+  'Quality Check': ShieldCheck, 'Architect': DraftingCompass,
 };
 // Pages that pass `customNav` name each item's icon as a string.
 const CUSTOM_NAV_ICONS = { Building2, Package, Truck, Users, FileText, Radio };
