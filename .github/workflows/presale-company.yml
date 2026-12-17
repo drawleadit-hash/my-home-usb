@@ -1,0 +1,44 @@
+# Opens a Pre-Sales company on the live server, by hand only: Actions > Open a Pre-Sales company.
+# The password comes from the repository secret PRESALE_FIRST_PASSWORD. This log is public,
+# so it never shows the password. Delete the secret afterwards.
+name: Open a Pre-Sales company
+
+on:
+  workflow_dispatch:
+    inputs:
+      company:
+        description: Company name
+        required: true
+      owner:
+        description: Name of the Business Owner
+        required: true
+      email:
+        description: Email to sign in with (visible in the public log)
+        required: true
+
+permissions: {}
+
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the company
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          PRESALE_FIRST_PASSWORD: ${{ secrets.PRESALE_FIRST_PASSWORD }}
+          NEW_COMPANY: ${{ inputs.company }}
+          NEW_OWNER: ${{ inputs.owner }}
+          NEW_EMAIL: ${{ inputs.email }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: PRESALE_FIRST_PASSWORD,NEW_COMPANY,NEW_OWNER,NEW_EMAIL
+          script_stop: true
+          script: |
+            set -e
+            test -n "$PRESALE_FIRST_PASSWORD"
+            cd ${{ secrets.VPS_APP_PATH }}/backend
+            export PRESALE_FIRST_PASSWORD
+            venv/bin/python -m presale.create_company "$NEW_COMPANY" "$NEW_OWNER" "$NEW_EMAIL"
