@@ -7,6 +7,7 @@ from pydantic import Field
 from presale.access import Ctx, allow, load_lead, record
 from presale.fields import Body, Day, Key, Short, Text
 from presale.leads import save_value
+from presale.pdf import number
 from presale.settings import get_settings
 from presale.stages import OPEN, STAGES, missing_step, set_stage
 from presale.store import now_iso, today
@@ -72,7 +73,7 @@ async def mark_won(lead_id: str, body: Won, ctx: Ctx = Depends(allow("deals.clos
         {"lead_id": lead_id, "quotation_id": {"$ne": quotation["quotation_id"]},
          "status": {"$in": ["draft", "submitted", "approved", "sent", "accepted"]}}, {"$set": {"status": "not_selected"}})
     await _close_open_work(ctx, lead_id)
-    await record(ctx, "deal.won", "lead", lead_id, lead_id, f"Deal won with {quotation['number']}: Rs. {total:,.0f}",
+    await record(ctx, "deal.won", "lead", lead_id, lead_id, f"Deal won with {quotation['number']}: Rs. {number(total, 0)}",
                  {"quotation_id": quotation["quotation_id"], "value": total}, body.notes)
     return {"saved": True}
 

@@ -1,0 +1,33 @@
+# Fills an empty Pre-Sales demo company on the live server with sample leads, by hand only.
+# The script refuses a company without "demo" in its name, or one that already has leads.
+name: Fill a Pre-Sales demo company
+
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: Login of the Business Owner of the demo company
+        required: true
+        default: demo@drawlead.com
+
+permissions: {}
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add the sample data
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          DEMO_EMAIL: ${{ inputs.email }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: DEMO_EMAIL
+          script_stop: true
+          script: |
+            set -e
+            cd ${{ secrets.VPS_APP_PATH }}/backend
+            venv/bin/python -m presale.fill_demo "$DEMO_EMAIL"

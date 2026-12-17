@@ -25,6 +25,15 @@ Run in `backend` on the server. It prints the first password once.
 
     venv/bin/python -m presale.create_company "Company name" "Owner name" owner@company.com
 
+Both can also be done in GitHub, under Actions: "Open a Pre-Sales company" and "Fill a Pre-Sales demo company".
+
+## Sample data for a demo company
+
+Adds about 30 sample leads with their history, and one login for each other role. It only works for a company with
+"Demo" in its name that has no leads yet. The four people use the same password as the Business Owner.
+
+    venv/bin/python -m presale.fill_demo demo@company.com
+
 ## Run on your computer
 
 Needs a local MongoDB. It does not use `backend/.env`, so it cannot reach the live database.

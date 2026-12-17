@@ -290,3 +290,51 @@ def test_list_search_filter_pages(acme, flow):
     assert len(acme.manager.ok("GET", "/leads", params={"search": "(a+b)", "size": 2, "page": 2})["rows"]) == 1
     assert acme.manager.ok("GET", "/leads", params={"source": "Exhibition", "search": "Pagetest"})["total"] == 3
     assert acme.manager.ok("GET", "/leads", params={"search": ".*"})["total"] == 0  # text, not a pattern
+
+
+def test_sample_data_for_a_demo_company(world):
+    import pytest
+    from presale import store
+    from presale.demo_data import CALLS, LEADS, NotPossible, fill
+
+    company = world.company()
+    email = company.owner.user["email"]
+    fill_now = world.client.portal.call
+    with pytest.raises(NotPossible, match="not a demo company"):
+        fill_now(fill, email)
+    world.pdb.companies.update_one({"company_id": company.record["company_id"]}, {"$set": {"name": "Demo Builders"}})
+
+    # When a step fails, nothing is left behind and the clock is right again.
+    import presale.demo_data as demo
+    good, demo.TRIPS = demo.TRIPS, [("Nobody", 1, "")]
+    with pytest.raises(KeyError):
+        fill_now(fill, email)
+    demo.TRIPS = good
+    assert company.db.leads.count_documents({}) == 0 and world.pdb.users.count_documents({"company_id": company.record["company_id"]}) == 5
+    assert abs((store.now() - datetime.now(timezone.utc)).total_seconds()) < 5
+
+    assert fill_now(fill, email)["leads"] == len(LEADS)
+    with pytest.raises(NotPossible, match="already has leads"):
+        fill_now(fill, email)
+
+    owner = company.owner
+    board = owner.ok("GET", "/dashboard?months=12")
+    wanted = [row[9] for row in LEADS]
+    assert board["kpis"]["won"] == wanted.count("won") and board["kpis"]["lost"] == sum(w.startswith("lost") for w in wanted)
+    assert all(p["count"] for p in board["pipeline"]) and all(board["ratings"].values())
+    assert {a["kind"] for a in board["approvals"]} == {"estimates", "quotations"}
+    assert board["kpis"]["overdue"] == 2 and len(board["visits"]) == 2
+    assert company.db.followups.count_documents({"status": "pending"}) == len(CALLS)
+    # Real history: in order, in the past, and the totals are the ones the app works out.
+    for lead in company.db.leads.find({}):
+        times = [h["at"] for h in lead["stage_history"]]
+        assert times == sorted(times) and times[-1] <= store.now_iso() and lead["created_at"] <= times[0]
+    won = company.db.leads.find_one({"name": "Suresh Kumar"})
+    quotation = company.db.quotations.find_one({"lead_id": won["lead_id"]})
+    assert quotation["status"] == "accepted" and won["value"] == quotation["totals"]["total"] and quotation["totals"]["discount_pct"] == 2
+    assert owner.call("GET", f"/quotations/{quotation['quotation_id']}/pdf").content[:4] == b"%PDF"
+    texts = [a["text"] for a in owner.ok("GET", f"/leads/{won['lead_id']}/timeline", params={"size": 100})["rows"]]
+    assert re.fullmatch(r"Deal won with QTN-\d{4}: Rs\. \d{1,2},\d{2},\d{3}", texts[0])
+    assert texts.index("Finished a follow-up (call)") < texts.index("Planned a follow-up for Divya Nair")  # newest first
+    # The sample people can sign in, each with their own role.
+    assert world.login(f"engineer.{email}").user["role"] == "estimation_engineer"

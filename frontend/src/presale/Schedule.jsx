@@ -18,7 +18,7 @@ const SIZE = 20;
 function ScheduleList({ title, url, tabs, empty, children }) {
   const { can, team } = useSession();
   const [tab, setTab] = useState(tabs[0][0]);
-  const [person, setPerson] = useState('me');
+  const [person, setPerson] = useState(can('leads.view_all') ? '' : 'me');
   const [page, setPage] = useState(1);
   const state = useLoad(url, { state: tab, person, page, size: SIZE });
   const pick = (set) => (value) => { set(value); setPage(1); };
