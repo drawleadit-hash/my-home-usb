@@ -20,7 +20,6 @@ from bson import ObjectId
 from core.database import db, fs
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
-from core.tenancy import SAAS_MODE
 from security import InputValidator
 
 logger = logging.getLogger(__name__)
@@ -5929,7 +5928,6 @@ async def get_all_roles(user: User = Depends(get_current_user)):
     return [
         {"value": role.value, "label": role.value.replace("_", " ").title()}
         for role in UserRole
-        if SAAS_MODE or role != UserRole.EMPLOYEE  # only SaaS companies have this role
     ]
 
 

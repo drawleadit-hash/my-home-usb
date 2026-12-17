@@ -29,7 +29,6 @@ class UserRole(str, Enum):
     ARCHITECT = "architect"  # Architect / Design Team
     SUPER_ARCHITECT = "super_architect"  # Senior Architect with elevated workspace access
     HR = "hr"  # Human Resources
-    EMPLOYEE = "employee"  # Own attendance, leave and payslips only
     QUALITY_CHECK = "quality_check"  # Quality Check / QA on site
     PROSPECT = "prospect"  # Pre-purchase mobile prospect (read-only quote viewer)
 

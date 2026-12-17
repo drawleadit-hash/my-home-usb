@@ -1,15 +1,8 @@
-import { CalendarCheck, Banknote, FolderKanban, Plane, Wallet, ShoppingCart } from 'lucide-react';
+import { FolderKanban, Wallet, ShoppingCart } from 'lucide-react';
 import { AppMark } from './BrandMark';
 import { useBranding } from '../hooks/useBranding';
 
-// The SaaS web app is for every kind of company, not only construction.
-const SAAS = process.env.REACT_APP_SAAS === 'true';
-
-const HIGHLIGHTS = SAAS ? [
-  { icon: CalendarCheck, title: 'Attendance', text: 'Check in from a phone, or from the fingerprint machine.' },
-  { icon: Plane, title: 'Leave', text: 'Ask, approve and see what is left, without paper.' },
-  { icon: Banknote, title: 'Salary', text: 'Payslips with PF, ESI and professional tax worked out.' },
-] : [
+const HIGHLIGHTS = [
   { icon: FolderKanban, title: 'Projects & planning', text: 'BOQ, stages and site progress on one timeline.' },
   { icon: Wallet, title: 'Cashbook & approvals', text: 'Every payment in and out, reconciled daily.' },
   { icon: ShoppingCart, title: 'Procurement', text: 'Orders, vendors and site receipts in sync.' },
@@ -40,18 +33,16 @@ export function AuthLayout({ children, footer = null }) {
           <AppMark branding={branding} className="h-10 w-10 shrink-0" />
           <div className="min-w-0 leading-tight">
             <p className="text-lg font-bold tracking-tight">{branding.app_name}</p>
-            {!(SAAS && branding.app_name === 'Drawlead') && <p className="text-xs text-white/50">Powered by Drawlead</p>}
+            <p className="text-xs text-white/50">Powered by Drawlead</p>
           </div>
         </div>
 
         <div className="relative max-w-md">
-          {!SAAS && (
-            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-brand-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" /> Construction operations, end to end
-            </p>
-          )}
+          <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-brand-300">
+            <span className="h-1.5 w-1.5 rounded-full bg-primary" /> Construction operations, end to end
+          </p>
           <h2 className="text-4xl font-semibold leading-[1.1] tracking-tight xl:text-[44px]">
-            {SAAS ? 'Attendance, leave and salary in one place.' : <>Every project, payment and purchase — <span className="text-brand-400">in one place.</span></>}
+            Every project, payment and purchase — <span className="text-brand-400">in one place.</span>
           </h2>
           <ul className="mt-10 space-y-5">
             {HIGHLIGHTS.map(({ icon: Icon, title, text }) => (

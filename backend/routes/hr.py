@@ -10,7 +10,6 @@ Features:
 """
 import uuid
 import calendar
-import hmac
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict
 from fastapi import APIRouter, HTTPException, Depends, Request, UploadFile, File
@@ -18,14 +17,8 @@ from pydantic import BaseModel, Field
 from core.database import db
 from core.deps import get_current_user
 from core.models import User, UserRole
-from hr_engine import attendance as std_attendance, leave as std_leave
-from hr_engine.settings import require_legacy, standard_rules
-from hr_engine.workdays import day_of
 
 router = APIRouter()
-
-# Companies on the "standard" engine (every new SaaS company) take the `rules` branch
-# at the top of an endpoint. Without it, the code below runs as it always has.
 
 # ==================== PYDANTIC MODELS ====================
 
@@ -144,8 +137,6 @@ async def update_hr_settings(data: HRSettingsUpdate, user: User = Depends(get_cu
     """Update HR settings"""
     if user.role not in HR_ROLES:
         raise HTTPException(status_code=403, detail="Permission denied")
-    if await standard_rules():
-        raise HTTPException(status_code=400, detail="Use PUT /hr/rules")
     update = {}
     if data.department_timings is not None:
         update["department_timings"] = data.department_timings
@@ -196,9 +187,7 @@ def _fmt_time_ist(value) -> str:
     return dt.astimezone(IST).strftime("%I:%M %p")
 
 
-def _location_payload(data: CheckInRequest, user_agent: str = "", required: bool = True) -> Optional[dict]:
-    if not required and (data.latitude is None or data.longitude is None):
-        return None
+def _location_payload(data: CheckInRequest, user_agent: str = "") -> dict:
     if data.latitude is None or data.longitude is None:
         raise HTTPException(status_code=400, detail="GPS location is required. Allow location access and try again.")
     if not (-90 <= data.latitude <= 90 and -180 <= data.longitude <= 180):
@@ -217,7 +206,7 @@ async def _get_my_staff(user: User):
     """Staff record linked to this login; auto-creates it for internal employees
     who have never been synced into HR yet (same rules as the HR Employees list)."""
     staff = await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
-    if staff or await standard_rules():
+    if staff:
         return staff
     try:
         from routes.operations import _sync_staff_from_users
@@ -278,13 +267,8 @@ async def _require_staff(user: User):
 @router.post("/hr/check-in")
 async def employee_check_in(data: CheckInRequest, request: Request, user: User = Depends(get_current_user)):
     """Employee self check-in with mandatory GPS location"""
-    rules = await standard_rules()
-    loc = _location_payload(data, request.headers.get("user-agent", ""), required=not rules or rules["require_gps"])
+    loc = _location_payload(data, request.headers.get("user-agent", ""))
     staff = await _require_staff(user)
-    if rules:
-        att = await std_attendance.check_in(staff, rules, loc, user.user_id)
-        return {"status": "checked_in", "time": att["check_in"], "is_late": att["is_late"],
-                "late_minutes": att["late_minutes"], "attendance": _status_payload(staff, att)}
     today = _today_ist()
 
     existing = await db.attendance.find_one({"staff_id": staff["staff_id"], "date": today}, {"_id": 0})
@@ -339,9 +323,6 @@ async def employee_check_in(data: CheckInRequest, request: Request, user: User =
 
 
 async def _open_day(staff):
-    if await standard_rules():
-        att = await std_attendance.open_record_or_error(staff)
-        return att["date"], att
     today = _today_ist()
     att = await db.attendance.find_one({"staff_id": staff["staff_id"], "date": today}, {"_id": 0})
     if not att or not att.get("check_in"):
@@ -354,8 +335,7 @@ async def _open_day(staff):
 @router.post("/hr/break-start")
 async def employee_break_start(data: BreakRequest, request: Request, user: User = Depends(get_current_user)):
     """Start a break (Break Out) with GPS location"""
-    rules = await standard_rules()
-    loc = _location_payload(data, request.headers.get("user-agent", ""), required=not rules or rules["require_gps"])
+    loc = _location_payload(data, request.headers.get("user-agent", ""))
     staff = await _require_staff(user)
     today, att = await _open_day(staff)
     breaks = att.get("breaks") or []
@@ -379,8 +359,7 @@ def _close_break(b: dict, now: datetime, loc: dict):
 @router.post("/hr/break-end")
 async def employee_break_end(data: BreakRequest, request: Request, user: User = Depends(get_current_user)):
     """End the current break (Break In) with GPS location"""
-    rules = await standard_rules()
-    loc = _location_payload(data, request.headers.get("user-agent", ""), required=not rules or rules["require_gps"])
+    loc = _location_payload(data, request.headers.get("user-agent", ""))
     staff = await _require_staff(user)
     today, att = await _open_day(staff)
     breaks = att.get("breaks") or []
@@ -398,8 +377,7 @@ async def employee_break_end(data: BreakRequest, request: Request, user: User = 
 @router.post("/hr/check-out")
 async def employee_check_out(data: CheckOutRequest, request: Request, user: User = Depends(get_current_user)):
     """Employee self check-out with mandatory GPS location. Ends any open break."""
-    rules = await standard_rules()
-    loc = _location_payload(data, request.headers.get("user-agent", ""), required=not rules or rules["require_gps"])
+    loc = _location_payload(data, request.headers.get("user-agent", ""))
     staff = await _require_staff(user)
     today, att = await _open_day(staff)
 
@@ -408,11 +386,6 @@ async def employee_check_out(data: CheckOutRequest, request: Request, user: User
     if breaks and not breaks[-1].get("end"):
         _close_break(breaks[-1], now, loc)
     break_mins = _break_minutes(breaks, now)
-    if rules:
-        att.update(breaks=breaks, break_minutes=break_mins)
-        att = await std_attendance.check_out(att, staff, rules, loc, now)
-        return {"status": "checked_out", "time": att["check_out"], "work_hours": att["work_hours"],
-                "break_minutes": break_mins, "attendance": _status_payload(staff, att)}
     check_in_time = _parse_dt(att["check_in"])
     gross_hours = (now - check_in_time).total_seconds() / 3600 if check_in_time else 0
     work_hours = round(max(0.0, gross_hours - break_mins / 60), 2)
@@ -455,11 +428,6 @@ async def get_my_checkin_status(user: User = Depends(get_current_user)):
     staff = await _get_my_staff(user)
     if not staff:
         return _status_payload(None, None)
-    rules = await standard_rules()
-    if rules:
-        att = await std_attendance.current_record(staff, rules)
-        return {**_status_payload(staff, att), "require_gps": rules["require_gps"],
-                "date": (att or {}).get("date") or _today_ist()}
     att = await db.attendance.find_one({"staff_id": staff["staff_id"], "date": _today_ist()}, {"_id": 0})
     return _status_payload(staff, att)
 
@@ -471,9 +439,6 @@ async def admin_mark_attendance(data: AdminAttendanceMarkRequest, user: User = D
     """HR Admin marks attendance for an employee"""
     if user.role not in HR_ROLES:
         raise HTTPException(status_code=403, detail="Permission denied")
-    rules = await standard_rules()
-    if rules:
-        return await std_attendance.mark(data.staff_id, data.date, data.status, data.remarks, rules, user.user_id)
 
     staff = await db.staff.find_one({"staff_id": data.staff_id}, {"_id": 0, "name": 1, "staff_id": 1})
     if not staff:
@@ -523,11 +488,6 @@ async def get_monthly_attendance(month: int, year: int, user: User = Depends(get
     """Get monthly attendance for all staff (calendar view)"""
     if user.role not in HR_ROLES:
         raise HTTPException(status_code=403, detail="Permission denied")
-    if not (1 <= month <= 12 and 2000 <= year <= 2100):
-        raise HTTPException(status_code=400, detail="Choose a month")
-    rules = await standard_rules()
-    if rules:
-        return await std_attendance.monthly(year, month, rules)
 
     start = f"{year}-{str(month).zfill(2)}-01"
     end_month = month + 1 if month < 12 else 1
@@ -613,26 +573,16 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
     if not date:
         date = _today_ist()
 
-    rules = await standard_rules()
-    day_kind = {}
-    if rules:
-        if not day_of(date):
-            raise HTTPException(status_code=400, detail="Choose a date")
-        states = await std_attendance.day_states(day_of(date), rules)
-        staff_list = [s for s, _, _ in states]
-        att_map = {s["staff_id"]: r for s, r, _ in states if r}
-        day_kind = {s["staff_id"]: info["kind"] for s, _, info in states}
-    else:
-        staff_list = await db.staff.find(
-            {"status": "active"},
-            {"_id": 0, "staff_id": 1, "name": 1, "department": 1, "designation": 1, "employee_code": 1, "phone": 1}
-        ).sort("name", 1).to_list(500)
+    staff_list = await db.staff.find(
+        {"status": "active"},
+        {"_id": 0, "staff_id": 1, "name": 1, "department": 1, "designation": 1, "employee_code": 1, "phone": 1}
+    ).sort("name", 1).to_list(500)
 
-        attendance_records = await db.attendance.find(
-            {"date": date}, {"_id": 0}
-        ).to_list(500)
+    attendance_records = await db.attendance.find(
+        {"date": date}, {"_id": 0}
+    ).to_list(500)
 
-        att_map = {a["staff_id"]: a for a in attendance_records}
+    att_map = {a["staff_id"]: a for a in attendance_records}
 
     total = len(staff_list)
     present = 0
@@ -659,7 +609,7 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
             elif status == "wfh":
                 wfh += 1
                 present += 1
-            elif status in ("paid_leave", "sick_leave", "casual_leave", "unpaid_leave"):
+            elif status in ("paid_leave", "sick_leave", "casual_leave"):
                 on_leave += 1
             elif status == "absent":
                 absent += 1
@@ -711,15 +661,14 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
                 "check_out_location": att.get("check_out_location"),
             })
         else:
-            day_off = day_kind.get(s["staff_id"]) in ("weekly_off", "holiday")
-            yet_to_login += 0 if day_off else 1
+            yet_to_login += 1
             employees.append({
                 "staff_id": s["staff_id"],
                 "name": s["name"],
                 "employee_code": s.get("employee_code", ""),
                 "department": s.get("department", ""),
                 "designation": s.get("designation", ""),
-                "status": day_kind[s["staff_id"]] if day_off else "yet_to_login",
+                "status": "yet_to_login",
                 "check_in": "",
                 "check_out": "",
                 "check_in_raw": "",
@@ -745,7 +694,6 @@ async def get_daily_attendance(date: str = None, user: User = Depends(get_curren
             "yet_to_login": yet_to_login,
             "absent": absent,
             "on_leave": on_leave,
-            **({"day_off": sum(1 for e in employees if e["status"] in ("weekly_off", "holiday"))} if rules else {}),
             "late": late,
             "on_break": sum(1 for e in employees if e.get("live") == "on_break"),
             "working": sum(1 for e in employees if e.get("live") == "working"),
@@ -781,7 +729,7 @@ async def essl_sync_with_key(data: dict, request: Request):
 
     import hashlib
     key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    if not hmac.compare_digest(key_hash, settings["sync_key_hash"]):
+    if key_hash != settings.get("sync_key_hash"):
         raise HTTPException(status_code=403, detail="Invalid sync key")
 
     records = data.get("records", [])
@@ -830,9 +778,6 @@ async def revoke_sync_key(user: User = Depends(get_current_user)):
 
 async def _process_essl_records(records, synced_by):
     """Process eSSL attendance records (shared logic)."""
-    rules = await standard_rules()
-    if rules:
-        return await std_attendance.import_records(records if isinstance(records, list) else [], "essl", synced_by, rules)
     synced = 0
     errors = []
     for rec in records:
@@ -925,10 +870,6 @@ async def csv_upload_attendance(file: UploadFile = File(...), user: User = Depen
 
     if not records:
         raise HTTPException(status_code=400, detail="No valid records found in CSV")
-
-    rules = await standard_rules()
-    if rules:
-        return await std_attendance.import_records(records, "csv", user.user_id, rules)
 
     synced = 0
     errors = []
@@ -1036,9 +977,6 @@ async def apply_leave(data: LeaveRequest, user: User = Depends(get_current_user)
     staff = await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
     if not staff:
         raise HTTPException(status_code=404, detail="No staff profile linked. Contact HR.")
-    rules = await standard_rules()
-    if rules:
-        return await std_leave.apply(staff, rules, data, user.user_id)
 
     leave = {
         "leave_id": f"lv_{uuid.uuid4().hex[:12]}",
@@ -1086,9 +1024,6 @@ async def get_my_leave_balance(user: User = Depends(get_current_user)):
     staff = await db.staff.find_one({"linked_user_id": user.user_id}, {"_id": 0})
     if not staff:
         return {}
-    rules = await standard_rules()
-    if rules:
-        return await std_leave.balance_for(staff, rules)
     settings = await db.hr_settings.find_one({"settings_id": "hr_global"}, {"_id": 0})
     limits = settings.get("leave_limits", {}) if settings else {}
 
@@ -1135,9 +1070,6 @@ async def get_all_leave_requests(status: Optional[str] = None, user: User = Depe
 @router.patch("/hr/leave/{leave_id}/action")
 async def action_leave_request(leave_id: str, data: LeaveActionRequest, user: User = Depends(get_current_user)):
     """HR Admin: Approve or reject leave"""
-    rules = await standard_rules()
-    if rules:
-        return await std_leave.decide(leave_id, data.action, data.remarks, rules, user)
     if user.role not in HR_ROLES:
         raise HTTPException(status_code=403, detail="Permission denied")
 
@@ -1192,12 +1124,6 @@ async def get_staff_leave_balance(staff_id: str, user: User = Depends(get_curren
     """HR: Get specific staff's leave balance"""
     if user.role not in HR_ROLES:
         raise HTTPException(status_code=403, detail="Permission denied")
-    rules = await standard_rules()
-    if rules:
-        staff = await db.staff.find_one({"staff_id": staff_id}, {"_id": 0})
-        if not staff:
-            raise HTTPException(status_code=404, detail="Employee not found")
-        return await std_leave.balance_for(staff, rules)
 
     settings = await db.hr_settings.find_one({"settings_id": "hr_global"}, {"_id": 0})
     limits = settings.get("leave_limits", {}) if settings else {}
@@ -1232,7 +1158,7 @@ async def get_staff_leave_balance(staff_id: str, user: User = Depends(get_curren
 
 # ==================== SALARY CALCULATION ====================
 
-@router.post("/hr/salary/calculate", dependencies=[Depends(require_legacy)])
+@router.post("/hr/salary/calculate")
 async def calculate_salary(data: SalaryCalculateRequest, user: User = Depends(get_current_user)):
     """Auto-calculate salary for all active staff for a month"""
     if user.role not in HR_ROLES:
@@ -1357,7 +1283,7 @@ async def calculate_salary(data: SalaryCalculateRequest, user: User = Depends(ge
     return {"month": month, "year": year, "working_days": working_days, "payroll": results}
 
 
-@router.get("/hr/salary/list", dependencies=[Depends(require_legacy)])
+@router.get("/hr/salary/list")
 async def get_salary_list(month: int, year: int, user: User = Depends(get_current_user)):
     """Get salary list for a month"""
     if user.role not in HR_ROLES:
@@ -1375,17 +1301,11 @@ async def get_payslip(staff_id: str, month: int, year: int, user: User = Depends
             raise HTTPException(status_code=403, detail="Permission denied")
 
     payroll = await db.payroll_v2.find_one({"staff_id": staff_id, "month": month, "year": year}, {"_id": 0})
-    if payroll and payroll.get("status") == "draft" and user.role not in HR_ROLES and await standard_rules():
-        payroll = None  # employees see a payslip only after it is approved
     if not payroll:
         raise HTTPException(status_code=404, detail="Payslip not found")
 
     staff = await db.staff.find_one({"staff_id": staff_id}, {"_id": 0})
     settings = await db.hr_settings.find_one({"settings_id": "hr_global"}, {"_id": 0})
-    if payroll.get("engine") == "standard":
-        # Only what is printed on a payslip, not the whole employee record.
-        staff = {k: (staff or {}).get(k) for k in ("staff_id", "name", "employee_code", "department", "designation",
-                                                   "date_of_joining", "pan_number", "work_location")}
 
     return {
         "payroll": payroll,
@@ -1400,8 +1320,7 @@ async def get_payslip(staff_id: str, month: int, year: int, user: User = Depends
 # ==================== STAFF EXTENDED FIELDS ====================
 
 @router.patch("/hr/staff/{staff_id}/extended")
-async def update_staff_extended(staff_id: str, data: StaffUpdateExtended, user: User = Depends(get_current_user),
-                                _: None = Depends(require_legacy)):
+async def update_staff_extended(staff_id: str, data: StaffUpdateExtended, user: User = Depends(get_current_user)):
     """Update extended employee fields (personal, financial, exit)"""
     if user.role not in HR_ROLES:
         raise HTTPException(status_code=403, detail="Permission denied")
@@ -1420,26 +1339,6 @@ async def get_hr_dashboard(user: User = Depends(get_current_user)):
     """HR Dashboard with key metrics"""
     if user.role not in HR_ROLES:
         raise HTTPException(status_code=403, detail="Permission denied")
-    rules = await standard_rules()
-    if rules:
-        today = _today_ist()
-        states = await std_attendance.day_states(today, rules)
-        kinds = [info["kind"] for _, _, info in states]
-        departments = {}
-        for s, _, _ in states:
-            name = s.get("department") or "No department"
-            departments[name] = departments.get(name, 0) + 1
-        return {
-            "total_staff": len(states),
-            "today_present": sum(1 for k in kinds if k in ("present", "wfh", "half_day")),
-            "today_absent": sum(1 for k in kinds if k in ("absent", "unmarked")),
-            "today_on_leave": sum(1 for k in kinds if k in ("leave", "unpaid_leave")),
-            "today_off": sum(1 for k in kinds if k in ("weekly_off", "holiday")),
-            "today_late": sum(1 for _, r, _ in states if r and r.get("is_late")),
-            "pending_leaves": await db.leave_requests.count_documents({"status": "pending"}),
-            "department_counts": departments,
-            "today": today,
-        }
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     now = datetime.now(timezone.utc)

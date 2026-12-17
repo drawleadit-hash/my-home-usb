@@ -10,7 +10,6 @@
 
 # production
 /build
-/build-saas
 
 # misc
 .DS_Store

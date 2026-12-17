@@ -1,7 +1,0 @@
-venv/
-dev_outbox/
-saas_uploads/
-__pycache__/
-.pytest_cache/
-*.log
-.saas-local/

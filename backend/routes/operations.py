@@ -3,9 +3,8 @@ Operations Routes - CRE Board, Planning, Construction Stages, Approvals, Project
 Migrated from server.py monolith
 """
 from fastapi import APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, Form, Query
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse, JSONResponse
-from pydantic import BaseModel, Field, EmailStr, ValidationError
+from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timezone, timedelta
 from enum import Enum
@@ -23,11 +22,6 @@ from core.database import db, fs
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
 from core.contact_visibility import strip_contact_fields, PRIVILEGED_ROLES, filter_contacts_leads
-from core.mailer import clean_email
-from core.modules import check_assignable_role
-from core.tenancy import SAAS_MODE
-from hr_engine import staff as std_staff
-from hr_engine.settings import require_legacy, standard_rules
 from security import InputValidator
 
 logger = logging.getLogger(__name__)
@@ -4250,13 +4244,6 @@ async def _sync_staff_from_users(created_by: str) -> int:
     return created
 
 
-def _standard_hr_only(user: User):
-    """Standard engine: staff records hold salary and ID numbers, so only HR and the
-    owner may open them."""
-    if user.role not in (UserRole.SUPER_ADMIN, UserRole.HR):
-        raise HTTPException(status_code=403, detail="Permission denied")
-
-
 @router.get("/hr/staff")
 async def get_staff_list(
     department: Optional[str] = None,
@@ -4266,12 +4253,6 @@ async def get_staff_list(
     """Get all staff members"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Permission denied")
-
-    rules = await standard_rules()
-    if rules:
-        _standard_hr_only(user)
-        query = {k: v for k, v in (("department", department), ("status", status)) if v}
-        return await db.staff.find(query, {"_id": 0, "loan_slips": 0}).sort("name", 1).to_list(None)
 
     # Every active internal login account should appear as an employee.
     try:
@@ -4316,18 +4297,10 @@ class StaffCreate(BaseModel):
 
 
 @router.post("/hr/staff")
-async def create_staff(body: dict, user: User = Depends(get_current_user)):
+async def create_staff(staff_data: StaffCreate, user: User = Depends(get_current_user)):
     """Create a new staff member"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Permission denied")
-    rules = await standard_rules()
-    if rules:
-        _standard_hr_only(user)
-        return await std_staff.create_staff(body, rules, user.user_id)
-    try:
-        staff_data = StaffCreate(**body)
-    except ValidationError as e:
-        raise RequestValidationError([{**err, "loc": ("body", *err["loc"])} for err in e.errors()])
     
     # Generate employee code
     count = await db.staff.count_documents({})
@@ -4398,10 +4371,6 @@ async def bulk_import_staff(request: Request, user: User = Depends(get_current_u
     
     if not employees:
         raise HTTPException(status_code=400, detail="No employee data provided")
-
-    rules = await standard_rules()
-    if rules:
-        return await std_staff.import_staff(employees, rules, user.user_id)
     
     imported = 0
     updated = 0
@@ -4694,8 +4663,6 @@ async def get_staff(staff_id: str, user: User = Depends(get_current_user)):
     """Get a specific staff member"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Permission denied")
-    if await standard_rules():
-        _standard_hr_only(user)
     
     staff = await db.staff.find_one({"staff_id": staff_id}, {"_id": 0})
     if not staff:
@@ -4709,10 +4676,6 @@ async def update_staff(staff_id: str, updates: dict, user: User = Depends(get_cu
     """Update a staff member"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Permission denied")
-    rules = await standard_rules()
-    if rules:
-        _standard_hr_only(user)
-        return await std_staff.update_staff(staff_id, updates, rules)
     
     # Recalculate gross and net if salary fields updated
     staff = await db.staff.find_one({"staff_id": staff_id}, {"_id": 0})
@@ -4761,7 +4724,6 @@ async def delete_staff(
     staff_id: str,
     exit_reason: Optional[str] = None,
     rehire_eligibility: Optional[str] = None,
-    last_working_day: Optional[str] = None,
     user: User = Depends(get_current_user),
 ):
     """Terminate a staff member (soft delete) - HR and Super Admin.
@@ -4772,8 +4734,6 @@ async def delete_staff(
     """
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Only Super Admin or HR can terminate staff")
-    if await standard_rules():
-        return await std_staff.end_employment(staff_id, user, last_working_day, exit_reason, rehire_eligibility)
 
     set_doc = {
         "status": "terminated",
@@ -4808,8 +4768,6 @@ async def permanently_delete_staff(staff_id: str, user: User = Depends(get_curre
     """Permanently delete a terminated staff member and all related records"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Only Super Admin or HR can permanently delete staff")
-    if await standard_rules():
-        return await std_staff.delete_staff(staff_id)
     
     staff = await db.staff.find_one({"staff_id": staff_id}, {"_id": 0, "status": 1, "linked_user_id": 1})
     if not staff:
@@ -4832,7 +4790,6 @@ async def update_staff_profile(staff_id: str, updates: dict, user: User = Depend
     """Update extended profile fields for a staff member"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Only Super Admin and HR can edit profiles")
-    await require_legacy()
     
     staff = await db.staff.find_one({"staff_id": staff_id}, {"_id": 0})
     if not staff:
@@ -4877,14 +4834,6 @@ async def upload_staff_document(
     
     ext = file.filename.split(".")[-1].lower() if "." in file.filename else "bin"
     content_type = file.content_type or MIME_TYPES.get(ext, "application/octet-stream")
-    if await standard_rules():
-        from routes.hr_self import DOCUMENT_TYPES
-        if ext not in DOCUMENT_TYPES:
-            raise HTTPException(status_code=400, detail="Upload a PDF, Word file or photo")
-        if not await db.staff.find_one({"staff_id": staff_id}, {"_id": 1}):
-            raise HTTPException(status_code=404, detail="Employee not found")
-        content_type = DOCUMENT_TYPES[ext]
-        doc_type = re.sub(r"[^a-z0-9_]", "", doc_type.lower().replace(" ", "_"))[:40] or "other"
     file_id = str(uuid.uuid4())
     storage_path = f"{APP_NAME}/hr/{staff_id}/{doc_type}/{file_id}.{ext}"
     
@@ -4933,57 +4882,6 @@ async def get_staff_documents(staff_id: str, user: User = Depends(get_current_us
 
 
 # ==================== HR ROLES & CREDENTIALS ENDPOINTS ====================
-
-# Extra checks for SaaS companies. MyHomeUSB (SAAS_MODE off) keeps its own rules.
-
-def _check_new_password(password: str):
-    if len(password) < 8 or not any(c.isalpha() for c in password) or not any(c.isdigit() for c in password):
-        raise HTTPException(status_code=400, detail="Use a password of 8 or more characters with letters and numbers.")
-
-
-def _check_role(user: User, role):
-    """The company must have the product for this role, and HR may not give out roles
-    as strong as, or stronger than, its own."""
-    check_assignable_role(role)
-    if user.role == UserRole.HR and role in ("super_admin", "general_manager", "hr"):
-        raise HTTPException(status_code=403, detail="Only the owner can give this role")
-
-
-async def _keep_one_owner(user_id: str):
-    if not await db.users.find_one({"role": "super_admin", "is_active": {"$ne": False}, "user_id": {"$ne": user_id}}, {"_id": 1}):
-        raise HTTPException(status_code=400, detail="The company must keep at least one owner")
-
-
-async def _check_login_change(user: User, user_id: str, target: dict, updates: dict):
-    if user.role == UserRole.HR and target.get("role") == "hr" and user_id != user.user_id:
-        raise HTTPException(status_code=403, detail="Only the owner can change another HR login")
-    if "role" in updates and updates["role"] != target.get("role"):
-        if user_id == user.user_id:
-            raise HTTPException(status_code=400, detail="You cannot change your own role")
-        _check_role(user, updates["role"])
-    if "is_active" in updates and not isinstance(updates["is_active"], bool):
-        raise HTTPException(status_code=400, detail="Choose active or not active")
-    if updates.get("is_active") is False and user_id == user.user_id:
-        raise HTTPException(status_code=400, detail="You cannot switch off your own login")
-    stops_being_owner = updates.get("is_active") is False or updates.get("role", "super_admin") != "super_admin"
-    if target.get("role") == "super_admin" and stops_being_owner:
-        await _keep_one_owner(user_id)
-
-
-async def _check_link(user: User, user_id: Optional[str], staff_id: str):
-    """One login belongs to one employee. Otherwise HR could point a login at someone
-    else's payslips."""
-    staff = await db.staff.find_one({"staff_id": staff_id}, {"_id": 0, "linked_user_id": 1, "status": 1})
-    if not staff:
-        raise HTTPException(status_code=404, detail="Employee not found")
-    if staff.get("linked_user_id") and staff["linked_user_id"] != user_id:
-        raise HTTPException(status_code=400, detail="This employee already has a login")
-    if user_id:
-        if not await db.users.find_one({"user_id": user_id}, {"_id": 1}):
-            raise HTTPException(status_code=404, detail="User not found")
-        if await db.staff.find_one({"linked_user_id": user_id, "staff_id": {"$ne": staff_id}}, {"_id": 1}):
-            raise HTTPException(status_code=400, detail="This login is already linked to another employee")
-
 
 @router.get("/hr/users")
 async def get_all_users_for_hr(role: Optional[str] = None, user: User = Depends(get_current_user)):
@@ -5043,9 +4941,6 @@ async def update_user_role(user_id: str, updates: dict, user: User = Depends(get
         if "role" in updates and updates["role"] in protected_roles:
             raise HTTPException(status_code=403, detail="HR cannot assign Super Admin / General Manager roles")
 
-    if SAAS_MODE:
-        await _check_login_change(user, user_id, target, updates)
-
     allowed = {}
     if "role" in updates:
         allowed["role"] = updates["role"]
@@ -5056,7 +4951,7 @@ async def update_user_role(user_id: str, updates: dict, user: User = Depends(get
     if "phone" in updates:
         allowed["phone"] = updates["phone"]
     if "email" in updates and updates["email"]:
-        new_email = clean_email(updates["email"]) if SAAS_MODE else updates["email"].lower().strip()
+        new_email = updates["email"].lower().strip()
         existing = await db.users.find_one({"email": new_email, "user_id": {"$ne": user_id}}, {"_id": 0, "user_id": 1})
         if existing:
             raise HTTPException(status_code=400, detail="Email already in use by another user")
@@ -5069,8 +4964,6 @@ async def update_user_role(user_id: str, updates: dict, user: User = Depends(get
     result = await db.users.update_one({"user_id": user_id}, {"$set": allowed})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="User not found")
-    if SAAS_MODE and allowed.get("is_active") is False:
-        await db.user_sessions.delete_many({"user_id": user_id})
     
     # Auto-sync email and name to linked staff record (Employee Profiles)
     sync_fields = {}
@@ -5097,14 +4990,10 @@ async def hr_reset_password(user_id: str, body: dict, user: User = Depends(get_c
     target = await db.users.find_one({"user_id": user_id}, {"_id": 0, "role": 1})
     if user.role == UserRole.HR and target and target.get("role") in (UserRole.SUPER_ADMIN.value, UserRole.GENERAL_MANAGER.value):
         raise HTTPException(status_code=403, detail="HR cannot reset the password of Super Admin / General Manager users")
-    if SAAS_MODE and user.role == UserRole.HR and target and target.get("role") == "hr" and user_id != user.user_id:
-        raise HTTPException(status_code=403, detail="Only the owner can reset another HR login")
 
     new_password = body.get("new_password")
     if not new_password or len(new_password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
-    if SAAS_MODE:
-        _check_new_password(new_password)
     
     import bcrypt
     hashed = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
@@ -5115,8 +5004,6 @@ async def hr_reset_password(user_id: str, body: dict, user: User = Depends(get_c
     )
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="User not found")
-    if SAAS_MODE and user_id != user.user_id:
-        await db.user_sessions.delete_many({"user_id": user_id})
     
     return {"message": "Password reset successful"}
 
@@ -5130,8 +5017,6 @@ async def link_user_to_staff(user_id: str, body: dict, user: User = Depends(get_
     staff_id = body.get("staff_id")
     if not staff_id:
         raise HTTPException(status_code=400, detail="staff_id required")
-    if SAAS_MODE:
-        await _check_link(user, user_id, staff_id)
     
     # Update staff record
     await db.staff.update_one(
@@ -5165,12 +5050,6 @@ async def create_user_account(body: dict, user: User = Depends(get_current_user)
         raise HTTPException(status_code=400, detail="Passwords do not match")
     if len(password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
-    if SAAS_MODE:
-        _check_new_password(password)
-        _check_role(user, role)
-        email = clean_email(email)
-        if staff_id:
-            await _check_link(user, None, staff_id)
 
     # Check if email already exists
     existing = await db.users.find_one({"email": email}, {"_id": 0})
@@ -5225,8 +5104,6 @@ async def hr_delete_user(user_id: str, user: User = Depends(get_current_user)):
     if not user_doc:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if SAAS_MODE and user_doc.get("role") == "super_admin":
-        await _keep_one_owner(user_id)
     await db.users.delete_one({"user_id": user_id})
     await db.user_sessions.delete_many({"user_id": user_id})
 
@@ -5241,7 +5118,7 @@ async def hr_delete_user(user_id: str, user: User = Depends(get_current_user)):
 
 # ==================== ATTENDANCE ENDPOINTS ====================
 
-@router.get("/hr/attendance", dependencies=[Depends(require_legacy)])
+@router.get("/hr/attendance")
 async def get_attendance(
     staff_id: Optional[str] = None,
     month: Optional[int] = None,
@@ -5279,7 +5156,7 @@ class AttendanceCreate(BaseModel):
     remarks: Optional[str] = None
 
 
-@router.post("/hr/attendance", dependencies=[Depends(require_legacy)])
+@router.post("/hr/attendance")
 async def create_attendance(att: AttendanceCreate, user: User = Depends(get_current_user)):
     """Record attendance"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
@@ -5321,7 +5198,7 @@ async def create_attendance(att: AttendanceCreate, user: User = Depends(get_curr
     return attendance
 
 
-@router.post("/hr/attendance/bulk", dependencies=[Depends(require_legacy)])
+@router.post("/hr/attendance/bulk")
 async def create_bulk_attendance(records: List[AttendanceCreate], user: User = Depends(get_current_user)):
     """Record attendance for multiple staff at once"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
@@ -5371,7 +5248,7 @@ async def create_bulk_attendance(records: List[AttendanceCreate], user: User = D
 
 # ==================== PAYROLL ENDPOINTS ====================
 
-@router.get("/hr/payroll", dependencies=[Depends(require_legacy)])
+@router.get("/hr/payroll")
 async def get_payroll_list(
     month: Optional[int] = None,
     year: Optional[int] = None,
@@ -5399,7 +5276,7 @@ class PayrollGenerate(BaseModel):
     year: int
 
 
-@router.post("/hr/payroll/generate", dependencies=[Depends(require_legacy)])
+@router.post("/hr/payroll/generate")
 async def generate_payroll(data: PayrollGenerate, user: User = Depends(get_current_user)):
     """Generate payroll for all active staff for a month"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
@@ -5519,7 +5396,7 @@ async def generate_payroll(data: PayrollGenerate, user: User = Depends(get_curre
     return {"message": f"Generated payroll for {len(payroll_docs)} staff members"}
 
 
-@router.patch("/hr/payroll/{payroll_id}/approve", dependencies=[Depends(require_legacy)])
+@router.patch("/hr/payroll/{payroll_id}/approve")
 async def approve_payroll(payroll_id: str, user: User = Depends(get_current_user)):
     """Approve payroll"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
@@ -5546,7 +5423,7 @@ class PayrollPayment(BaseModel):
     remarks: Optional[str] = None
 
 
-@router.patch("/hr/payroll/{payroll_id}/pay", dependencies=[Depends(require_legacy)])
+@router.patch("/hr/payroll/{payroll_id}/pay")
 async def process_payroll_payment(payroll_id: str, payment: PayrollPayment, user: User = Depends(get_current_user)):
     """Mark payroll as paid with OTP verification"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:
@@ -5595,7 +5472,7 @@ async def process_payroll_payment(payroll_id: str, payment: PayrollPayment, user
     return {"message": "Payroll paid"}
 
 
-@router.post("/hr/payroll/bulk-pay", dependencies=[Depends(require_legacy)])
+@router.post("/hr/payroll/bulk-pay")
 async def bulk_pay_payroll(month: int, year: int, payment: PayrollPayment, user: User = Depends(get_current_user)):
     """Pay all approved payrolls for a month"""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.HR]:

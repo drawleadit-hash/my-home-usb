@@ -14,8 +14,6 @@ import uuid
 import logging
 import requests
 
-from core.tenancy import SAAS_MODE, require_tenant
-
 logger = logging.getLogger(__name__)
 
 STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
@@ -40,27 +38,18 @@ storage_key = None
 _use_local = None  # tri-state: None=undecided, True/False once init() has run
 
 
-def _ensure_local_dir():
-    os.makedirs(LOCAL_UPLOAD_DIR, exist_ok=True)
-
-
-def local_root() -> str:
-    """Folder the current request may use. Each company has its own."""
-    if SAAS_MODE:
-        return os.path.join(LOCAL_UPLOAD_DIR, "companies", require_tenant().company_id)
-    return LOCAL_UPLOAD_DIR
-
-
 def _local_path(path: str) -> str:
     """Full path of a stored file. Refuses names such as '../x' that would leave
     the folder (parts of `path` come from the browser, e.g. a file category)."""
-    if SAAS_MODE and "\\" in path:  # a separator on Windows, a plain letter on Linux
-        raise ValueError("Invalid file path")
-    root = os.path.realpath(local_root())
+    root = os.path.realpath(LOCAL_UPLOAD_DIR)
     full = os.path.realpath(os.path.join(root, path))
     if os.path.commonpath([root, full]) != root or full == root:
         raise ValueError("Invalid file path")
     return full
+
+
+def _ensure_local_dir():
+    os.makedirs(LOCAL_UPLOAD_DIR, exist_ok=True)
 
 
 def init_storage():
@@ -73,8 +62,8 @@ def init_storage():
     if storage_key:
         return storage_key
 
-    # Explicit override -> local disk. SaaS mode always uses per-company folders.
-    if SAAS_MODE or os.environ.get("LOCAL_UPLOAD_DIR") or not EMERGENT_KEY:
+    # Explicit override -> local disk.
+    if os.environ.get("LOCAL_UPLOAD_DIR") or not EMERGENT_KEY:
         _use_local = True
         _ensure_local_dir()
         logger.info(f"Object storage: using LOCAL disk at {LOCAL_UPLOAD_DIR}")
@@ -144,13 +133,3 @@ MIME_TYPES = {
     "xls": "application/vnd.ms-excel", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "csv": "text/csv", "txt": "text/plain", "json": "application/json",
 }
-
-
-def delete_object(path: str) -> None:
-    """Remove a stored file. Local disk only (always the case in SaaS mode)."""
-    init_storage()
-    if _use_local:
-        try:
-            os.remove(_local_path(path))
-        except FileNotFoundError:
-            pass
