@@ -137,6 +137,10 @@ app.include_router(cashflow_router, prefix="/api")
 app.include_router(expense_split_router, prefix="/api")
 app.include_router(demo_gate_router, prefix="/api")
 
+# Pre-Sales SaaS at /pre-sale: its own logins and databases, not part of the ERP.
+from presale import install as install_presale
+install_presale(app)
+
 @app.get("/api/reports/api-endpoints-pdf")
 async def download_api_report_pdf(user=Depends(get_current_user)):
     pdf_path = Path(__file__).parent / "static" / "api_report.pdf"

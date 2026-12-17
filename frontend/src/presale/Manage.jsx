@@ -1,0 +1,204 @@
+/** Reports, people, the audit log, and a person's own account. */
+import { useState } from 'react';
+import { Download, KeyRound, Pencil, UserPlus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Choice, Confirm, Empty, Field, Figure, Figures, Loaded, Modal, Notice, Page, Panel, Person, Pill, Segments, Table } from './ui';
+import { Bars } from './charts';
+import { ago, api, download, plural, rupees, shortRupees, todayIst, useAction, useLoad, useSlow, when } from './lib';
+import { BusyButton, Facts, Pager, SearchBox } from './kit';
+import { PasswordForm } from './Welcome';
+import { useSession } from './session';
+
+// ==================== Reports ====================
+
+const RANGES = [['month', 'This month'], ['quarter', 'Last 3 months'], ['year', 'Last 12 months'], ['all', 'All time'], ['own', 'Own dates']];
+function rangeOf(kind) {
+  const today = todayIst();
+  const [y, m] = today.split('-').map(Number);
+  const first = (back) => new Date(Date.UTC(y, m - 1 - back, 1)).toISOString().slice(0, 10);
+  return { month: [first(0), today], quarter: [first(2), today], year: [first(11), today], all: ['', ''] }[kind];
+}
+
+export function Reports() {
+  const [kind, setKind] = useState('quarter');
+  const [dates, setDates] = useState(rangeOf('quarter'));
+  const [run, busy] = useAction();
+  const params = { start: dates[0], end: dates[1] };
+  const state = useLoad('/reports', params);
+  const pick = (next) => { setKind(next); if (next !== 'own') setDates(rangeOf(next)); };
+  return (
+    <Page title="Reports" about="About the leads that came in between these dates, and what became of them." actions={<Button variant="outline" disabled={busy} onClick={() => run(() => download('/reports/export', params))}><Download /> Download</Button>}>
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <Segments items={RANGES} value={kind} onChange={pick} />
+        {kind === 'own' && <><Input type="date" aria-label="From" className="w-40" value={dates[0]} max={dates[1] || undefined} onChange={(e) => setDates([e.target.value, dates[1]])} /><span className="text-sm text-muted-foreground">to</span><Input type="date" aria-label="To" className="w-40" value={dates[1]} min={dates[0] || undefined} onChange={(e) => setDates([dates[0], e.target.value])} /></>}
+      </div>
+      <Loaded state={state}>
+        {({ summary: s, funnel, sources, people, lost_reasons: reasons }) => (
+          <div className="space-y-6">
+            <Figures>
+              <Figure label="Leads" value={s.leads} note={`${s.won} won, ${s.lost} lost`} />
+              <Figure label="Conversion" value={s.won + s.lost ? `${s.conversion_pct}%` : '–'} note="Won, of all closed deals" />
+              <Figure label="Won value" value={shortRupees(s.won_value)} note={s.won ? `${shortRupees(s.average_deal)} on average` : 'No deals won'} />
+              <Figure label="Quotations sent" value={s.quotations_sent} note={s.quotations_sent ? `${s.average_discount_pct}% average discount` : ''} />
+              <Figure label="Days to win" value={s.days_to_win ?? '–'} note="From enquiry to won" />
+            </Figures>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Panel title="How far leads come" about="Leads that reached each stage."><Bars rows={funnel.map((f) => ({ key: f.stage, name: f.name, value: f.count, label: `${f.count} (${f.pct}%)` }))} empty="No leads in this time." /></Panel>
+              <Panel title="Why deals are lost"><Bars rows={reasons.map((r) => ({ name: r.name, value: r.count, note: rupees(r.value) }))} empty="No lost deals in this time." /></Panel>
+            </div>
+            <Split title="By source" first="Source" rows={sources} />
+            <Split title="By lead owner" first="Person" rows={people} />
+          </div>
+        )}
+      </Loaded>
+    </Page>
+  );
+}
+
+const Split = ({ title, first, rows }) => (
+  <Panel title={title} flush>
+    {rows.length ? (
+      <Table>
+        <thead><tr><th>{first}</th>{['Leads', 'Qualified', 'Won', 'Lost', 'Conversion', 'Won value', 'Still open'].map((h) => <th key={h} className="text-right">{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key || r.name}><td className="font-medium">{r.name}</td>{[r.leads, r.qualified, r.won, r.lost, r.won + r.lost ? `${r.conversion_pct}%` : '–', rupees(r.won_value), rupees(r.open_value)].map((v, i) => <td key={i} className="whitespace-nowrap text-right tabular-nums">{v}</td>)}</tr>
+          ))}
+        </tbody>
+      </Table>
+    ) : <Empty title="No leads in this time" />}
+  </Panel>
+);
+
+// ==================== People ====================
+
+export function People() {
+  const { options, user: me, refresh, isOwner } = useSession();
+  const state = useLoad('/users');
+  const [box, setBox] = useState(null); // 'new' or a person
+  const [shown, setShown] = useState(null); // a new password, shown once
+  const [reset, setReset] = useState(null);
+  const [run, busy] = useAction();
+  const changed = () => { state.reload(); refresh(); };
+  const newPassword = () => run(async () => {
+    const { data } = await api.post(`/users/${reset.user_id}/password`);
+    setShown({ name: reset.name, email: reset.email, password: data.password });
+    setReset(null);
+  });
+  return (
+    <Page title="People" about="Who can sign in, and their role. What each role may do is under Settings, Permissions." actions={<Button onClick={() => setBox('new')} data-testid="add-person"><UserPlus /> Add a person</Button>}>
+      <Panel flush>
+        <Loaded state={state}>
+          {(rows) => (
+            <Table>
+              <thead><tr><th>Person</th><th>Role</th><th>Phone</th><th>Last sign-in</th><th>Login</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {rows.map((u) => (
+                  <tr key={u.user_id} data-testid="person-row">
+                    <td><Person name={u.name} sub={u.email} /></td><td className="whitespace-nowrap">{u.role_name}</td><td className="whitespace-nowrap">{u.phone || '–'}</td>
+                    <td className="whitespace-nowrap text-muted-foreground">{u.last_login_at ? ago(u.last_login_at) : 'Never'}</td>
+                    <td><Pill tone={u.is_active ? 'good' : 'quiet'}>{u.is_active ? 'On' : 'Off'}</Pill></td>
+                    <td className="whitespace-nowrap text-right">
+                      {(isOwner || u.role !== 'business_owner') && (
+                        <>
+                          <Button variant="ghost" size="icon" onClick={() => setBox(u)} aria-label={`Change ${u.name}`}><Pencil /></Button>
+                          {u.user_id !== me.user_id && <Button variant="ghost" size="icon" onClick={() => setReset(u)} aria-label={`New password for ${u.name}`}><KeyRound /></Button>}
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </Loaded>
+      </Panel>
+      {box && <PersonForm person={box === 'new' ? null : box} self={box.user_id === me.user_id} roles={Object.entries(options.roles)} onClose={() => setBox(null)} onSaved={(made) => { setBox(null); if (made) setShown(made); changed(); }} />}
+      <Confirm open={!!reset} onClose={() => setReset(null)} busy={busy} title={`New password for ${reset?.name}?`} about="The old password stops working at once, and they are signed out." yes="Make a new password" onYes={newPassword} />
+      {shown && (
+        <Modal open onClose={() => setShown(null)} title={`First password for ${shown.name}`} about="Give it to them now. It is not shown again, and they choose their own at the first sign-in." footer={<Button onClick={() => setShown(null)}>Done</Button>}>
+          <Facts className="sm:grid-cols-1" items={[['Email', shown.email], ['Password', <code key="p" className="select-all rounded-md bg-muted px-2 py-1 text-base" data-testid="first-password">{shown.password}</code>]]} />
+        </Modal>
+      )}
+    </Page>
+  );
+}
+
+function PersonForm({ person, self, roles, onClose, onSaved }) {
+  const { isOwner } = useSession();
+  const [form, setForm] = useState({ name: person?.name || '', email: person?.email || '', phone: person?.phone || '', role: person?.role || 'presales_executive', is_active: person?.is_active ?? true });
+  const [run, busy] = useAction();
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e?.target ? e.target.value : e }));
+  const save = () => run(async () => {
+    if (person) {
+      await api.patch(`/users/${person.user_id}`, { name: form.name, phone: form.phone, ...(self ? {} : { role: form.role, is_active: form.is_active }) });
+      onSaved();
+    } else {
+      const { data } = await api.post('/users', { name: form.name, email: form.email, phone: form.phone, role: form.role });
+      onSaved({ name: data.user.name, email: data.user.email, password: data.password });
+    }
+  }, 'Saved');
+  return (
+    <Modal open onClose={onClose} title={person ? person.name : 'Add a person'} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><BusyButton type="submit" form="person-form" busy={busy} data-testid="save-person">Save</BusyButton></>}>
+      <form id="person-form" className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <Field label="Name" htmlFor="p_name" required><Input id="p_name" required minLength={2} maxLength={100} value={form.name} onChange={set('name')} /></Field>
+        <Field label="Email" htmlFor="p_email" required hint={person ? 'The email cannot be changed.' : 'They sign in with this.'}><Input id="p_email" type="email" required disabled={!!person} value={form.email} onChange={set('email')} /></Field>
+        <Field label="Phone" htmlFor="p_phone"><Input id="p_phone" type="tel" maxLength={24} value={form.phone} onChange={set('phone')} /></Field>
+        <Field label="Role" htmlFor="p_role"><Choice id="p_role" disabled={self} value={form.role} onChange={set('role')} options={roles.filter(([k]) => isOwner || k !== 'business_owner' || form.role === k)} /></Field>
+        {person && !self && <Field label="Login" htmlFor="p_active"><Choice id="p_active" value={form.is_active ? 'on' : 'off'} onChange={(v) => set('is_active')(v === 'on')} options={[['on', 'On'], ['off', 'Off: they cannot sign in']]} /></Field>}
+      </form>
+    </Modal>
+  );
+}
+
+// ==================== Audit log ====================
+
+const ENTITIES = [['lead', 'Leads'], ['visit', 'Site visits'], ['estimate', 'Estimates'], ['proposal', 'Proposals'], ['quotation', 'Quotations'], ['followup', 'Follow-ups'], ['rate', 'Rates'], ['user', 'People and logins'], ['settings', 'Settings'], ['permissions', 'Permissions'], ['report', 'Reports']];
+
+export function Audit() {
+  const [form, setForm] = useState({ search: '', entity: '', start: '', end: '' });
+  const [page, setPage] = useState(1);
+  const search = useSlow(form.search);
+  const state = useLoad('/audit', { ...form, search, page, size: 25 });
+  const set = (key) => (value) => { setForm((f) => ({ ...f, [key]: value })); setPage(1); };
+  return (
+    <Page title="Audit log" about="Who did what, and when. Nobody can change or delete these lines.">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchBox value={form.search} onChange={set('search')} placeholder="Person or action" />
+        <Choice aria-label="Part" className="w-auto" value={form.entity} onChange={set('entity')} empty="Everything" options={ENTITIES} />
+        <Input type="date" aria-label="From" className="w-40" value={form.start} onChange={(e) => set('start')(e.target.value)} /><span className="text-sm text-muted-foreground">to</span>
+        <Input type="date" aria-label="To" className="w-40" value={form.end} onChange={(e) => set('end')(e.target.value)} />
+      </div>
+      <Panel flush>
+        <Loaded state={state}>
+          {({ rows, total, size }) => (rows.length ? (
+            <>
+              <Table>
+                <thead><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr></thead>
+                <tbody>{rows.map((r) => <tr key={r.audit_id} data-testid="audit-row"><td className="whitespace-nowrap text-muted-foreground">{when(r.at)}</td><td className="whitespace-nowrap font-medium">{r.user_name}</td><td className="min-w-[16rem]">{r.text}</td><td className="whitespace-nowrap text-muted-foreground">{r.ip}</td></tr>)}</tbody>
+              </Table>
+              <Pager page={page} size={size} total={total} onChange={setPage} />
+            </>
+          ) : <Empty title="Nothing found">Try other words or dates.</Empty>)}
+        </Loaded>
+      </Panel>
+    </Page>
+  );
+}
+
+// ==================== My account ====================
+
+export function Account() {
+  const { user, company, permissions, refresh } = useSession();
+  return (
+    <Page title="My account" className="max-w-3xl">
+      <div className="space-y-5">
+        <Panel title="About me"><Facts items={[['Name', user.name], ['Email', user.email], ['Role', user.role_name], ['Company', company.name], ['Phone', user.phone], ['Access', plural(permissions.length, 'permission')]]} /></Panel>
+        <Panel title="Change my password" about="Other devices are signed out."><div className="max-w-sm"><PasswordForm onDone={refresh} /></div></Panel>
+      </div>
+    </Page>
+  );
+}
+
+export const NoAccess = () => <Page title="No access" className="max-w-2xl"><Notice tone="wait">Your role cannot open this page. Ask the Business Owner for access.</Notice></Page>;

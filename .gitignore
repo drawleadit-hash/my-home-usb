@@ -3819,3 +3819,6 @@ frontend/node_modules/.cache/default-development/396.pack
 frontend/node_modules/.cache/default-development/397.pack
 frontend/node_modules/.cache/default-development/403.pack
 frontend/node_modules/.cache/default-development/419.pack
+
+# Local data of Pre-Sales (backend/presale/run_local.py)
+/backend/.presale-local/
