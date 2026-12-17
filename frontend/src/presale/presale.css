@@ -13,3 +13,21 @@ html.dark body [data-sonner-toaster][data-sonner-theme] {
   --error-border: #7a271a;
   --error-text: #fda29b;
 }
+
+/* The frame of the product: a warm page, and a white menu whose chosen line is black. */
+.presale-frame {
+  background: linear-gradient(160deg, #f6e2da 0%, #fbf3ef 24%, transparent 50%) fixed, hsl(var(--canvas));
+}
+html.dark .presale-frame {
+  background: linear-gradient(160deg, #2d120b 0%, transparent 40%) fixed, hsl(var(--canvas));
+}
+html:not(.dark) .presale-menu {
+  --sidebar: 0 0% 100%;
+  --sidebar-foreground: 25 6% 35%;
+  --sidebar-muted: 25 5% 45%;
+  --sidebar-border: 20 6% 91%;
+  --sidebar-accent: 26 18% 8%;
+  --sidebar-accent-foreground: 0 0% 100%;
+  --sidebar-hover: 20 60% 96%;
+  --sidebar-strong: 26 18% 8%;
+}

@@ -1,5 +1,5 @@
 """The dashboard and the reports. Every number counts only leads the person may see."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -32,12 +32,43 @@ async def _group(ctx: Ctx, match: dict, key: str) -> dict:
         {"$match": match}, {"$group": {"_id": key, "count": {"$sum": 1}, "value": {"$sum": "$value"}}}])}
 
 
-@router.get("/dashboard")
-async def dashboard(ctx: Ctx = Depends(current)):
-    scope, live = lead_scope(ctx), {"archived": False}
+WEEKS = 12
+
+
+def _when(condition: dict, value) -> dict:
+    return {"$sum": {"$cond": [condition, value, 0]}}
+
+
+async def _history(ctx: Ctx, match: dict, months: int) -> dict:
+    """Pipeline value at the end of each week, and what came in and was won each month.
+    One pass over the leads. A lead counts with the value it has today."""
+    moment = datetime.now(timezone.utc)
+    weeks = [(moment - timedelta(weeks=back)).isoformat() for back in range(WEEKS, -1, -1)]
     day = date.fromisoformat(today())
-    this_month = day_start(month_start(day).isoformat())
+    # Twice the months: the earlier half is only to compare with.
+    starts = [month_start(day, back) for back in range(2 * months - 1, -2, -1)]
+    edges = [day_start(first.isoformat()) for first in starts]
+    group: dict = {"_id": None}
+    for i, at in enumerate(weeks):
+        group[f"w{i}"] = _when({"$and": [{"$lte": ["$created_at", at]}, {"$or": [{"$not": ["$closed_at"]}, {"$gt": ["$closed_at", at]}]}]}, "$value")
+    for i in range(2 * months):
+        came = {"$and": [{"$gte": ["$created_at", edges[i]]}, {"$lt": ["$created_at", edges[i + 1]]}]}
+        won = {"$and": [{"$eq": ["$stage", "won"]}, {"$gte": ["$closed_at", edges[i]]}, {"$lt": ["$closed_at", edges[i + 1]]}]}
+        group.update({f"c{i}": _when(came, 1), f"cv{i}": _when(came, "$value"), f"o{i}": _when(won, 1), f"ov{i}": _when(won, "$value")})
+    found = await ctx.db.leads.aggregate([{"$match": match}, {"$group": group}]).to_list(1)
+    row = found[0] if found else {}
+    rows = [{"month": starts[i].isoformat()[:7], "enquiries": row.get(f"c{i}", 0), "enquiry_value": row.get(f"cv{i}", 0),
+             "won": row.get(f"o{i}", 0), "won_value": row.get(f"ov{i}", 0)} for i in range(2 * months)]
+    return {"weeks": [{"at": at, "value": row.get(f"w{i}", 0)} for i, at in enumerate(weeks)],
+            "months": rows[months:], "won_value_before": sum(r["won_value"] for r in rows[:months])}
+
+
+@router.get("/dashboard")
+async def dashboard(months: int = Query(6, ge=1, le=12), ctx: Ctx = Depends(current)):
+    scope, live = lead_scope(ctx), {"archived": False}
+    this_month = day_start(month_start(date.fromisoformat(today())).isoformat())
     stages = await _group(ctx, all_of(live, scope), "$stage")
+    ratings = await _group(ctx, all_of(live, scope, {"stage": {"$in": OPEN}}), "$rating")
     closed_month = await _group(ctx, all_of(live, scope, {"closed_at": {"$gte": this_month}}), "$stage")
     new_month = await ctx.db.leads.count_documents(all_of(live, scope, {"created_at": {"$gte": this_month}}))
     won, lost = (stages.get(s, {}).get("count", 0) for s in ("won", "lost"))
@@ -46,25 +77,18 @@ async def dashboard(ctx: Ctx = Depends(current)):
     due = {s: await ctx.db.followups.count_documents(all_of(under, followup_state(s))) for s in ("overdue", "today")}
     followups = await ctx.db.followups.find(all_of(under, {"status": "pending"}), {"_id": 0}).sort("due_at", 1).limit(6).to_list(6)
     visits = await ctx.db.visits.find(all_of(under, {"status": "scheduled"}), {"_id": 0, "report": 0, "photos": 0}).sort("scheduled_at", 1).limit(5).to_list(5)
-
-    months = []
-    for back in range(5, -1, -1):
-        first, following = month_start(day, back), month_start(day, back - 1)
-        between = {"$gte": day_start(first.isoformat()), "$lt": day_start(following.isoformat())}
-        months.append({"month": first.isoformat()[:7],
-                       "enquiries": await ctx.db.leads.count_documents(all_of(live, scope, {"created_at": between})),
-                       "won": await ctx.db.leads.count_documents(all_of(live, scope, {"stage": "won", "closed_at": between}))})
     return {
         "kpis": {
             "open_leads": sum(stages.get(s, {}).get("count", 0) for s in OPEN), "new_this_month": new_month,
             "pipeline_value": sum(stages.get(s, {}).get("value", 0) for s in OPEN),
             "won_this_month": closed_month.get("won", {}).get("count", 0), "won_value_this_month": closed_month.get("won", {}).get("value", 0),
             "lost_this_month": closed_month.get("lost", {}).get("count", 0), "conversion_pct": percent(won, won + lost),
-            "closed": won + lost, "overdue": due["overdue"], "due_today": due["today"],
-            "hot_leads": await ctx.db.leads.count_documents(all_of(live, scope, {"stage": {"$in": OPEN}, "rating": "hot"})),
+            "closed": won + lost, "won": won, "lost": lost, "overdue": due["overdue"], "due_today": due["today"],
+            "hot_leads": ratings.get("hot", {}).get("count", 0),
         },
         "pipeline": [{"stage": s, "name": STAGES[s], "count": stages.get(s, {}).get("count", 0), "value": stages.get(s, {}).get("value", 0)} for s in OPEN],
-        "months": months,
+        "ratings": {key or "none": ratings.get(key, {}).get("count", 0) for key in ("hot", "warm", "cold", None)},
+        **await _history(ctx, all_of(live, scope), months),
         "followups": await add_lead_names(ctx, followups, "assigned_to"),
         "visits": await add_lead_names(ctx, visits, "assigned_to"),
         "approvals": await waiting_for_me(ctx),

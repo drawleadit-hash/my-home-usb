@@ -165,6 +165,7 @@ export const dayOnly = (moment) => stampDate(moment);
 /** A stored moment for a date-and-time box, and back. */
 export const toBox = (moment) => (moment ? new Date(moment).toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }).slice(0, 16).replace(' ', 'T') : '');
 export const fromBox = (text) => (text ? `${text.slice(0, 16)}:00+05:30` : '');
+export const hourIst = () => Number(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }).slice(0, 2));
 export const inDays = (days, hour = 10) => `${new Date(Date.now() + days * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })}T${String(hour).padStart(2, '0')}:00`;
 
 export function ago(moment) {

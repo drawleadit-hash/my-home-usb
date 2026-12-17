@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell, Calculator, CalendarClock, ChartColumn, ClipboardList, FileText, LayoutDashboard, LibraryBig, LogOut, MapPin, Menu, Moon,
   ReceiptText, Settings2, ShieldCheck, Sun, Users,
@@ -9,7 +9,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
-import { ago, api, initials, when } from './lib';
+import { ago, api, hourIst, initials, when } from './lib';
+import { SearchBox } from './kit';
 import { useSession } from './session';
 import { Mark } from './Welcome';
 
@@ -36,9 +37,9 @@ const MENU = [
 ];
 
 function SideMenu({ onGo }) {
-  const { user, company, can, signOut } = useSession();
+  const { company, can, signOut } = useSession();
   return (
-    <div className="flex h-full flex-col">
+    <div className="presale-menu flex h-full flex-col bg-sidebar">
       <Link to="/" onClick={onGo} className="flex items-center gap-3 px-5 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         <Mark className="h-9 w-9 shrink-0" />
         <span className="min-w-0 leading-tight">
@@ -60,7 +61,7 @@ function SideMenu({ onGo }) {
                   end={end}
                   onClick={onGo}
                   className={({ isActive }) => cn(
-                    'flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                    'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                     isActive ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground' : 'font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong',
                   )}
                 >
@@ -71,16 +72,9 @@ function SideMenu({ onGo }) {
           );
         })}
       </nav>
-      <div className="flex items-center gap-3 border-t border-sidebar-border px-4 py-3">
-        <Link to="/account" onClick={onGo} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{initials(user.name)}</span>
-          <span className="min-w-0 leading-tight">
-            <span className="block truncate text-sm font-medium text-sidebar-strong">{user.name}</span>
-            <span className="block truncate text-xs text-sidebar-muted" data-testid="my-role">{user.role_name}</span>
-          </span>
-        </Link>
-        <button type="button" onClick={signOut} title="Sign out" aria-label="Sign out" data-testid="sign-out" className="rounded-lg p-2 text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-          <LogOut className="h-[18px] w-[18px]" />
+      <div className="border-t border-sidebar-border p-3">
+        <button type="button" onClick={signOut} data-testid="sign-out" className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <LogOut className="h-[18px] w-[18px]" /> Sign out
         </button>
       </div>
     </div>
@@ -137,33 +131,70 @@ function Reminders() {
   );
 }
 
+function Search() {
+  const go = useNavigate();
+  const [text, setText] = useState('');
+  const find = (e) => {
+    e.preventDefault();
+    if (text.trim()) go(`/leads?search=${encodeURIComponent(text.trim())}`);
+  };
+  return <form role="search" className="hidden md:block" onSubmit={find} data-testid="top-search"><SearchBox value={text} onChange={setText} placeholder="Search leads" className="md:w-56 xl:w-72" /></form>;
+}
+
+function greeting() {
+  const hour = hourIst();
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+}
+
 export default function Shell() {
   const [open, setOpen] = useState(false);
   const { isDark, toggleTheme } = useTheme();
-  const { company } = useSession();
+  const { company, user, can } = useSession();
   const { pathname } = useLocation();
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const look = () => setScrolled(window.scrollY > 8);
+    window.addEventListener('scroll', look, { passive: true });
+    return () => window.removeEventListener('scroll', look);
+  }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
     const item = MENU.flatMap((g) => g.items).find((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to)));
     document.title = `${item?.label || 'Pre-Sales'} | ${company.name}`;
   }, [pathname, company.name]);
   return (
-    <div className="min-h-screen bg-canvas lg:pl-60">
+    <div className="presale-frame min-h-screen lg:pl-[17rem]">
       <a href="#page" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">Skip the menu</a>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r border-sidebar-border bg-sidebar lg:block"><SideMenu /></aside>
+      <aside className="fixed inset-y-4 left-4 z-30 hidden w-60 overflow-hidden rounded-3xl border border-border shadow-md lg:block"><SideMenu /></aside>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="left" className="w-72 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground sm:max-w-72">
+        <SheetContent side="left" className="presale-menu w-72 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground sm:max-w-72">
           <SheetTitle className="sr-only">Menu</SheetTitle>
           <SheetDescription className="sr-only">Pages you can open</SheetDescription>
           <SideMenu onGo={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6 lg:px-8">
-        <Button variant="ghost" size="icon" onClick={() => setOpen(true)} className="lg:hidden" aria-label="Open the menu" data-testid="open-menu"><Menu /></Button>
-        <span className="min-w-0 truncate text-sm font-semibold lg:hidden">{company.name}</span>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={isDark ? 'Use light colours' : 'Use dark colours'}>{isDark ? <Sun /> : <Moon />}</Button>
-          <Reminders />
+      <header className={cn('sticky top-0 z-20 transition-colors', scrolled && 'bg-canvas/85 shadow-sm backdrop-blur-md')}>
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-2 px-3 sm:px-6 lg:h-20 lg:px-8">
+          <Button variant="ghost" size="icon" onClick={() => setOpen(true)} className="lg:hidden" aria-label="Open the menu" data-testid="open-menu"><Menu /></Button>
+          {pathname === '/' ? (
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl" data-testid="page-title">{greeting()}, {user.name.split(' ')[0]}</h1>
+              <p className="hidden truncate text-sm text-muted-foreground sm:block">{can('leads.view_all') ? 'All leads of your company.' : 'The leads you work on.'}</p>
+            </div>
+          ) : <span className="min-w-0 truncate text-sm font-semibold lg:hidden">{company.name}</span>}
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+            {/* The Leads page has its own search. */}
+            {pathname !== '/leads' && <Search />}
+            <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={isDark ? 'Use light colours' : 'Use dark colours'}>{isDark ? <Sun /> : <Moon />}</Button>
+            <Reminders />
+            <Link to="/account" aria-label="My account" className="ml-1 flex items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{initials(user.name)}</span>
+              <span className="hidden max-w-[10rem] pr-1 leading-tight xl:block">
+                <span className="block truncate text-sm font-medium">{user.name}</span>
+                <span className="block truncate text-xs text-muted-foreground" data-testid="my-role">{user.role_name}</span>
+              </span>
+            </Link>
+          </div>
         </div>
       </header>
       <main id="page" tabIndex={-1} className="outline-none"><Outlet /></main>

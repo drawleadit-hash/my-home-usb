@@ -37,7 +37,7 @@ export function Notice({ tone = 'info', title, children, action, className, ...p
 
 export function Page({ title, about, actions, children, className }) {
   return (
-    <div className={cn('mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8', className)}>
+    <div className={cn('mx-auto w-full max-w-6xl px-4 pb-8 pt-4 sm:px-6 lg:px-8', className)}>
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground" data-testid="page-title">{title}</h1>

@@ -121,7 +121,7 @@ function Form({ data, tab, reload }) {
 }
 
 const SaveBar = ({ show, busy, onUndo, onSave }) => (show ? (
-  <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:pl-64">
+  <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:pl-[18rem]">
     <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 sm:px-6 lg:px-8">
       <span className="text-sm text-muted-foreground">Not saved yet</span>
       <span className="flex gap-2"><Button variant="outline" onClick={onUndo} disabled={busy}>Undo</Button><BusyButton type={onSave ? 'button' : 'submit'} onClick={onSave} busy={busy} data-testid="save-settings">Save</BusyButton></span>

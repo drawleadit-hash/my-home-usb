@@ -257,6 +257,16 @@ def test_dashboard_and_reports(world):
     assert board["kpis"]["open_leads"] == 1 and board["kpis"]["pipeline_value"] == 5000000
     assert board["kpis"]["conversion_pct"] == 50 and board["kpis"]["won_this_month"] == 1
     assert board["months"][-1]["enquiries"] == 3 and len(board["months"]) == 6
+    deal = company.owner.ok("GET", f"/leads/{won}")["value"]
+    assert board["months"][-1]["won"] == 1 and board["months"][-1]["won_value"] == deal > 0 and board["won_value_before"] == 0
+    assert board["weeks"][-1]["value"] == 5000000 and board["weeks"][0]["value"] == 0 and len(board["weeks"]) == 13
+    assert sum(board["ratings"].values()) == 1 and board["kpis"]["won"] == 1 and board["kpis"]["lost"] == 1
+    # Older leads land in their own month and week, also after they are closed.
+    company.db.leads.update_one({"lead_id": won}, {"$set": {"created_at": moment(days=-200), "closed_at": moment(days=-10)}})
+    year = company.owner.ok("GET", "/dashboard?months=12")
+    assert len(year["months"]) == 12 and sum(m["enquiries"] for m in year["months"]) == 3 and sum(m["won_value"] for m in year["months"]) == deal
+    assert year["weeks"][0]["value"] == deal and year["weeks"][-1]["value"] == 5000000
+    company.owner.refused(422, "GET", "/dashboard?months=13")
     assert company.executive.ok("GET", "/dashboard")["kpis"]["open_leads"] == 0  # the open one is the manager's
     report = company.owner.ok("GET", "/reports")
     assert report["summary"]["leads"] == 3 and report["summary"]["won"] == 1
