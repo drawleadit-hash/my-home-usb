@@ -157,6 +157,32 @@ def test_nobody_can_give_more_than_they_have(world):
     company.owner.refused(400, "PATCH", f"/users/{company.owner.id}", {"is_active": False})
 
 
+def test_people_can_delete_only_their_own_login(acme):
+    person = acme.executive
+    company_id = acme.record["company_id"]
+    acme.world.pdb.resets.insert_one({"user_id": person.id, "token_hash": f"reset-{person.id}"})
+
+    result = person.call("DELETE", "/auth/account")
+
+    assert result.status_code == 200 and result.json() == {"deleted": True}
+    assert acme.world.pdb.users.find_one({"user_id": person.id}) is None
+    assert acme.world.pdb.sessions.count_documents({"user_id": person.id}) == 0
+    assert acme.world.pdb.resets.count_documents({"user_id": person.id}) == 0
+    assert acme.world.pdb.companies.find_one({"company_id": company_id}) is not None
+    assert acme.db.audit.find_one({"action": "auth.account_deleted", "user_id": person.id})
+    assert person.call("GET", "/auth/me").status_code == 401
+    assert acme.owner.ok("GET", "/auth/me")["user"]["user_id"] == acme.owner.id
+
+
+def test_business_owner_cannot_delete_their_own_login(acme):
+    owner_id = acme.owner.id
+
+    detail = acme.owner.refused(403, "DELETE", "/auth/account")
+
+    assert "Business Owner" in detail
+    assert acme.world.pdb.users.find_one({"user_id": owner_id}) is not None
+
+
 # ==================== One company never sees another ====================
 
 def test_companies_are_separate(acme, zeta, flow):

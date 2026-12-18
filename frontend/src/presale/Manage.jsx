@@ -1,6 +1,6 @@
 /** Reports, people, the audit log, and a person's own account. */
 import { useState } from 'react';
-import { Download, KeyRound, Pencil, UserPlus } from 'lucide-react';
+import { Download, KeyRound, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Choice, Confirm, Empty, Field, Figure, Figures, Loaded, Modal, Notice, Page, Panel, Person, Pill, Segments, Table } from './ui';
@@ -190,13 +190,37 @@ export function Audit() {
 // ==================== My account ====================
 
 export function Account() {
-  const { user, company, permissions, refresh } = useSession();
+  const { user, company, permissions, refresh, signOut } = useSession();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [run, busy] = useAction();
+  const deleteAccount = async () => {
+    const deleted = await run(async () => {
+      await api.delete('/auth/account');
+      await signOut();
+    }, 'Your login has been deleted');
+    if (deleted) setConfirmDelete(false);
+  };
   return (
     <Page title="My account" className="max-w-3xl">
       <div className="space-y-5">
         <Panel title="About me"><Facts items={[['Name', user.name], ['Email', user.email], ['Role', user.role_name], ['Company', company.name], ['Plan', planText(company.plan)], ['Phone', user.phone], ['Access', plural(permissions.length, 'permission')]]} /></Panel>
         <Panel title="Change my password" about="Other devices are signed out."><div className="max-w-sm"><PasswordForm onDone={refresh} /></div></Panel>
+        {user.role !== 'business_owner' && (
+          <Panel title="Delete my account" about="This permanently removes your login. Your company's work and data will not be deleted.">
+            <Button variant="destructive" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete my account</Button>
+          </Panel>
+        )}
       </div>
+      <Confirm
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        onYes={deleteAccount}
+        busy={busy}
+        title="Delete your account?"
+        about="You will immediately lose access and be signed out on every device. This cannot be undone. Your company’s work and data will remain."
+        yes="Delete my account"
+        danger
+      />
     </Page>
   );
 }

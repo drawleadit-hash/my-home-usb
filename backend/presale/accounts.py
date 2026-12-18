@@ -203,6 +203,22 @@ async def logout(request: Request, response: Response):
     return {"signed_out": True}
 
 
+@router.delete("/auth/account")
+async def delete_account(response: Response, ctx: Ctx = Depends(signed_in)):
+    """Remove a person's login without removing the company's work or its owner."""
+    if ctx.is_owner:
+        raise HTTPException(status_code=403, detail="The Business Owner cannot delete their own login")
+    deleted = await platform.users.find_one_and_delete(
+        {"user_id": ctx.uid, "company_id": ctx.company["company_id"], "role": {"$ne": OWNER}})
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Account not found")
+    await platform.sessions.delete_many({"user_id": ctx.uid})
+    await platform.resets.delete_many({"user_id": ctx.uid})
+    await audit(ctx, "auth.account_deleted", "user", ctx.uid, f"Deleted their own login: {ctx.user['name']}")
+    response.delete_cookie(COOKIE, path=COOKIE_PATH)
+    return {"deleted": True}
+
+
 @router.get("/auth/me")
 async def me(ctx: Ctx = Depends(signed_in)):
     from presale.workspace import apply_sections
