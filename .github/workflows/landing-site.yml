@@ -1,0 +1,92 @@
+# Serves the public landing site at construtionlanding.drawlead.com from the same build and API
+# as construction.drawlead.com, by hand only: Actions > Set up the landing site.
+# It adds its own nginx site (the others are not touched), reloads nginx only when the test
+# passes, and asks Let's Encrypt for HTTPS once the DNS record points at this server; run it
+# again after adding the DNS record. This log is public: it prints no configuration.
+name: Set up the landing site
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  nginx:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add the nginx site and HTTPS
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script_stop: true
+          script: |
+            set -eu
+            DOMAIN=construtionlanding.drawlead.com
+            SITE=/etc/nginx/sites-available/$DOMAIN
+            SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo -n"
+
+            # The web root and API address of the main site, read from nginx itself.
+            CONF=$($SUDO nginx -T 2>/dev/null)
+            ROOT=$(printf '%s\n' "$CONF" | awk '/^[[:space:]]*server[[:space:]]*\{/ {sn=0; r=""} /server_name/ && /construction\.drawlead\.com/ {sn=1} $1=="root" {gsub(/;/,"",$2); r=$2} sn && r!="" {print r; exit}')
+            # The /api location and its proxy_pass exactly as they are, so the paths map the same way.
+            PAIR=$(printf '%s\n' "$CONF" | awk '/^[[:space:]]*server[[:space:]]*\{/ {sn=0; loc=""} /server_name/ && /construction\.drawlead\.com/ {sn=1} $1=="location" && $2 ~ /^\/api/ {loc=$2} loc!="" && $1=="proxy_pass" {gsub(/;/,"",$2); if (sn) {print loc, $2; exit}}')
+            LOC=${PAIR%% *}; API=${PAIR#* }
+            [ -n "$ROOT" ] && [ -f "$ROOT/index.html" ] || { echo "Could not find the web root of construction.drawlead.com"; exit 1; }
+            [ -n "$PAIR" ] || { echo "Could not find the /api proxy of construction.drawlead.com"; exit 1; }
+
+            if [ ! -f "$SITE" ]; then
+              $SUDO tee "$SITE" > /dev/null <<EOF
+            server {
+                listen 80;
+                listen [::]:80;
+                server_name $DOMAIN;
+                root $ROOT;
+                index index.html;
+                client_max_body_size 20M;
+
+                location $LOC {
+                    proxy_pass $API;
+                    proxy_http_version 1.1;
+                    proxy_set_header Host \$host;
+                    proxy_set_header X-Real-IP \$remote_addr;
+                    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                    proxy_set_header X-Forwarded-Proto \$scheme;
+                }
+
+                location / {
+                    try_files \$uri \$uri/ /index.html;
+                }
+            }
+            EOF
+              $SUDO ln -sf "$SITE" /etc/nginx/sites-enabled/$DOMAIN
+              if ! $SUDO nginx -t > /dev/null 2>&1; then
+                $SUDO rm -f /etc/nginx/sites-enabled/$DOMAIN "$SITE"
+                echo "nginx refused the new site; it was removed and nothing changed"; exit 1
+              fi
+              $SUDO systemctl reload nginx
+              echo "nginx now serves $DOMAIN over HTTP"
+            else
+              echo "The nginx site for $DOMAIN is already there"
+            fi
+
+            # HTTPS: only when the domain already points at this server.
+            HERE=$(curl -s --max-time 10 https://api.ipify.org || true)
+            THERE=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1 {print $1}' || true)
+            if [ -z "$THERE" ]; then
+              echo "DNS: $DOMAIN does not exist yet. Add an A record pointing to this server, then run this again for HTTPS."
+              exit 0
+            fi
+            if [ -n "$HERE" ] && [ "$THERE" != "$HERE" ]; then
+              echo "DNS: $DOMAIN points to another address than this server. Fix the A record, then run this again."
+              exit 0
+            fi
+            if $SUDO grep -q "ssl_certificate" "$SITE"; then
+              echo "HTTPS is already set up for $DOMAIN"
+              exit 0
+            fi
+            $SUDO certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect > /dev/null
+            $SUDO nginx -t > /dev/null 2>&1 && $SUDO systemctl reload nginx
+            echo "HTTPS is on: https://$DOMAIN"
