@@ -88,6 +88,7 @@ async def _row(company: dict) -> dict:
         "state": _state(company), "active": company.get("status") == "active", "source": company.get("source", "manual"),
         "created_at": company.get("created_at"), "logins": sum(1 for u in users if u.get("is_active")),
         "last_login_at": max((u.get("last_login_at") or "" for u in users), default="") or None, "leads": leads,
+        "paid_at": company.get("paid_at"), "paid_until": company.get("paid_until"),
     }
 
 
@@ -138,6 +139,8 @@ async def change_company(company_id: str, body: Change, admin: dict = Depends(cu
         if not plan:
             raise HTTPException(status_code=400, detail="Choose a plan first")
         change["plan_status"] = "paid" if body.paid else "trial"
+        if body.paid and not company.get("paid_at"):
+            change["paid_at"] = now().isoformat()  # the day it became a paying customer, for Sales
         words.append("marked as paid" if body.paid else "back on the trial")
     if body.extend_days or body.trial_ends_on:
         if not plan:

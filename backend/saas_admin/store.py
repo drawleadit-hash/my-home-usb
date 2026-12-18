@@ -28,6 +28,8 @@ async def prepare():
     await db.sessions.create_index("admin_id")
     await db.sessions.create_index("expires_at", expireAfterSeconds=0)
     await db.audit.create_index([("at", -1)])
+    await db.payments.create_index("payment_id", unique=True)
+    await db.payments.create_index([("company_id", 1), ("paid_on", 1)])
 
 
 async def audit(admin: dict, action: str, product: str, company_id: str, text: str, details: dict = None):
