@@ -128,7 +128,11 @@ function Ratings({ ratings, total, fresh }) {
   const show = (key) => ({ onPointerEnter: () => setActive(key), onPointerLeave: () => setActive(''), onFocus: () => setActive(key), onBlur: () => setActive('') });
   return (
     <Card title="Lead quality" side={<span className="text-sm text-muted-foreground">{fresh} new this month</span>} className="flex flex-col">
-      <div className="my-auto py-4"><Dial title="Open leads" value={total} active={active} parts={PARTS.map(([key, name, , stroke]) => ({ key, name, value: ratings[key], stroke }))} /></div>
+      {total ? (
+        <div className="my-auto py-4"><Dial title="Open leads" value={total} active={active} parts={PARTS.map(([key, name, , stroke]) => ({ key, name, value: ratings[key], stroke }))} /></div>
+      ) : (
+        <p className="my-auto py-8 text-center text-sm text-muted-foreground">Add leads to see the lead-quality breakdown.</p>
+      )}
       <ul className="grid grid-cols-2 gap-1 border-t border-border pt-4 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
         {PARTS.map(([key, name, Icon, , tone]) => (
           <li key={key}>

@@ -15,6 +15,7 @@ import { Mark } from './Welcome';
 // The menu follows the company's design from Creation (menu.js); the server checks every call again.
 
 const LINE = 'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+const HIDDEN_MENU_ITEM_IDS = new Set(['leads', 'followups', 'visits', 'reports', 'people', 'audit']);
 
 function MenuLink({ to, label, icon: Icon, end, onGo, inner, tid }) {
   return (
@@ -78,7 +79,10 @@ function SideMenu({ onGo }) {
         </span>
       </Link>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
-        {buildMenu(WORKSPACE.sections, can).map(({ title, items }) => {
+        {buildMenu(WORKSPACE.sections, can)
+          .map(({ title, items }) => ({ title, items: items.filter((item) => !HIDDEN_MENU_ITEM_IDS.has(item.id)) }))
+          .filter(({ items }) => items.length)
+          .map(({ title, items }) => {
           return (
             <div key={title} className="space-y-0.5">
               <p className="px-3 pb-1 text-xs font-medium text-sidebar-muted">{title}</p>

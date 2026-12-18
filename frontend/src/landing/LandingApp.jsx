@@ -21,6 +21,7 @@ import './landing.css';
 
 export const LANDING_BASE = '/landingpage';
 const server = process.env.NODE_ENV === 'production' ? '' : process.env.REACT_APP_BACKEND_URL || '';
+const PRICING_URL = '/landingpage/#pricing';
 
 const rupees = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
 const day = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -81,7 +82,7 @@ function Header() {
         </nav>
         <div className="hidden items-center gap-2 md:flex">
           <a href={LOGIN_URL} className="rounded-lg px-3 py-2 text-sm font-medium text-white/80 hover:text-white" data-testid="landing-login">Login</a>
-          <a href={signupUrl(POPULAR)} className={cn(BRICK_BTN, 'py-2.5')} data-testid="landing-trial">Start Free Trial</a>
+          <a href={PRICING_URL} className={cn(BRICK_BTN, 'py-2.5')} data-testid="landing-trial">Start Free Trial</a>
         </div>
         <button type="button" className="rounded-lg p-2 text-white md:hidden" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? 'Close menu' : 'Open menu'}>
           {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
@@ -91,7 +92,7 @@ function Header() {
         <nav className={cn(WRAP, 'space-y-1 pb-5 md:hidden')} aria-label="Main">
           {NAV.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cn(link({ isActive }), 'block text-base')}>{label}</NavLink>)}
           <a href={LOGIN_URL} className="block rounded-lg px-3 py-2 text-base font-medium text-white/80">Login</a>
-          <a href={signupUrl(POPULAR)} className={cn(BRICK_BTN, 'mt-2 w-full')}>Start Free Trial</a>
+          <a href={PRICING_URL} className={cn(BRICK_BTN, 'mt-2 w-full')}>Start Free Trial</a>
         </nav>
       )}
     </header>
@@ -116,7 +117,7 @@ function Footer() {
           <p className="text-sm font-semibold">Account</p>
           <ul className="mt-3 space-y-2 text-sm text-white/60">
             <li><a href={LOGIN_URL} className="hover:text-white">Login</a></li>
-            <li><a href={signupUrl(POPULAR)} className="hover:text-white">Start Free Trial</a></li>
+            <li><a href={PRICING_URL} className="hover:text-white">Start Free Trial</a></li>
           </ul>
         </div>
       </div>
@@ -267,7 +268,7 @@ function PlanCards() {
                 <li key={f} className="flex gap-2.5"><Check className={cn('mt-0.5 h-4 w-4 shrink-0', popular ? 'text-brand-300' : 'text-primary-strong')} aria-hidden="true" />{f}</li>
               ))}
             </ul>
-            <a href={signupUrl(plan.key)} className={cn(BRICK_BTN, 'mt-7 w-full', !popular && 'bg-ink-950 shadow-none hover:bg-ink-800')} data-testid={`landing-try-${plan.key}`}>
+            <a href={`${LOGIN_URL}?plan=${encodeURIComponent(plan.key)}`} className={cn(BRICK_BTN, 'mt-7 w-full', !popular && 'bg-ink-950 shadow-none hover:bg-ink-800')} data-testid={`landing-try-${plan.key}`}>
               Start {days}-day free trial <ArrowRight className="h-4 w-4" />
             </a>
           </section>
@@ -311,7 +312,7 @@ function TrialBand() {
             <h2 className="text-3xl font-semibold tracking-tight">Your next project is in today’s enquiries.</h2>
             <p className="mt-3 text-white/60">Try every feature free for 30 days. No card, no setup fee.</p>
           </div>
-          <a href={signupUrl(POPULAR)} className={BRICK_BTN}>Start Free Trial <ArrowRight className="h-4 w-4" /></a>
+          <a href={PRICING_URL} className={BRICK_BTN}>Start Free Trial <ArrowRight className="h-4 w-4" /></a>
         </div>
       </div>
     </section>
@@ -337,7 +338,7 @@ function Home() {
               The sales CRM made for builders. Track leads from the first call to the onboarded project, and shape the whole workspace to the way your team sells.
             </p>
             <div className="landing-rise landing-rise-3 mt-9 flex flex-wrap gap-3">
-              <a href={signupUrl(POPULAR)} className={BRICK_BTN}>Start Free Trial <ArrowRight className="h-4 w-4" /></a>
+              <a href={PRICING_URL} className={BRICK_BTN}>Start Free Trial <ArrowRight className="h-4 w-4" /></a>
               <Link to="/how-to-use" className={GHOST_BTN}>See how it works</Link>
             </div>
             <p className="mt-5 flex items-center gap-2 text-sm text-white/45"><CircleCheck className="h-4 w-4 text-brand-300" /> 30 days free · no card needed</p>
