@@ -3,9 +3,8 @@ import {
   BarChart3, CalendarClock, ClipboardList, Contact, FileSignature, Layers3, MapPin, ShieldCheck, Sparkles, Users, Wand2, Workflow,
 } from 'lucide-react';
 
-const local = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-/** The Sales product. Its own sign-up and sign-in pages are used: the site has no login of its own. */
-export const APP = process.env.REACT_APP_PRESALE_URL || (local ? '/pre-sale' : 'https://construction.drawlead.com/pre-sale');
+/** The Sales product, on the same site. Its own sign-up and sign-in pages are used: the site has no login of its own. */
+export const APP = '/pre-sale';
 export const signupUrl = (plan) => `${APP}/signup${plan ? `?plan=${encodeURIComponent(plan)}` : ''}`;
 export const LOGIN_URL = `${APP}/login`;
 

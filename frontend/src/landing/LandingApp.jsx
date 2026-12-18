@@ -1,5 +1,5 @@
 /**
- * The public site at construtionlanding.drawlead.com (on this computer: /landing).
+ * The public site at construction.drawlead.com/landingpage.
  * It has no login of its own: Login and Start Free Trial open the Sales product's own
  * pages, and the chosen plan travels in the address (?plan=growth).
  */
@@ -19,8 +19,7 @@ import {
 } from './content';
 import './landing.css';
 
-const local = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-export const LANDING_BASE = local && /^\/landing(\/|$)/.test(window.location.pathname) ? '/landing' : '';
+export const LANDING_BASE = '/landingpage';
 const server = process.env.NODE_ENV === 'production' ? '' : process.env.REACT_APP_BACKEND_URL || '';
 
 const rupees = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
