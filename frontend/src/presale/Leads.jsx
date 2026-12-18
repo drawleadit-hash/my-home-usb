@@ -5,9 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowUpDown, BadgeCheck, Building2, CalendarCheck, CalendarDays, CalendarPlus, CircleX, Download, Eye, FilePlus2, Flame, Handshake,
-  HardHat, LayoutGrid, List, MapPin, PackageCheck, PencilRuler, PhoneCall, PhoneMissed, PhoneOff, Plus, RotateCcw, Snowflake, Sun,
-  Trophy, UserCheck, UserPlus, Users,
+  ArrowUpDown, CalendarDays, Download, Eye, Flame, LayoutGrid, List, Plus, Snowflake, Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -24,12 +22,6 @@ const DATES = [['', 'Any date'], ['today', 'Today'], ['7', 'Last 7 days'], ['30'
 const FILTERS = ['stage', 'owner', 'source', 'rating'];
 const SIZE = 20;
 
-const ICONS = {
-  new_lead: UserPlus, rnr: PhoneMissed, new_rnr: PhoneOff, follow_up: PhoneCall, package_sent: PackageCheck, appointment: CalendarCheck,
-  office_visit: Building2, new_appointment: CalendarPlus, sale_office_visit: Building2, sale_follow_up: PhoneCall, re_request: FilePlus2,
-  re_planning: PencilRuler, re_client: UserCheck, land_visit: MapPin, projects_visit: HardHat, deal_close: Handshake,
-  accountant_approval: BadgeCheck, revision: RotateCcw, won: Trophy, lost: CircleX,
-};
 // Warm tones of the brand, all dark enough for white text. Lost is grey.
 const TONES = [
   'from-[#B14E2F] to-[#8A3A22]', 'from-[#9A4226] to-[#6B2D1B]', 'from-[#B54708] to-[#8A3A12]', 'from-[#7C4A2D] to-[#5C3520]',
@@ -111,7 +103,7 @@ export default function Leads({ track }) {
   const creates = can('leads.create') && (track === 'presale' || !can('presale.view'));
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 pb-10 pt-2 sm:px-6 lg:px-8" data-testid={`leads-${track}`}>
+    <div className="mx-auto w-full max-w-screen-2xl px-4 pb-10 pt-2 sm:px-6 lg:px-8" data-testid={`leads-${track}`}>
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
@@ -184,7 +176,7 @@ export default function Leads({ track }) {
 
 // ==================== The boxes ====================
 
-function Box({ label, count, note, icon: Icon, tone, active, onClick, testid }) {
+function Box({ label, count, note, tone, active, onClick, testid }) {
   return (
     <button
       type="button"
@@ -192,19 +184,18 @@ function Box({ label, count, note, icon: Icon, tone, active, onClick, testid }) 
       aria-pressed={active}
       data-testid={testid}
       className={cn(
-        'group relative flex min-h-[7.5rem] flex-col overflow-hidden rounded-2xl bg-gradient-to-br p-4 text-left text-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+        'group relative flex min-h-[6rem] flex-col overflow-hidden rounded-2xl bg-gradient-to-br p-3 text-left text-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
         tone, active && 'ring-2 ring-[#171310] ring-offset-2 ring-offset-canvas dark:ring-white',
       )}
     >
       <span className="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-white/[0.08]" aria-hidden="true" />
-      <span className="flex items-start justify-between gap-2">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15"><Icon className="h-[18px] w-[18px]" aria-hidden="true" /></span>
+      <span className="flex min-h-5 items-start justify-end gap-2">
         {active && <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-semibold">Showing</span>}
       </span>
-      <span className="mt-3 line-clamp-2 text-[13px] font-medium leading-tight text-white/90">{label}</span>
+      <span className="mt-1 line-clamp-2 text-xs font-medium leading-tight text-white/90">{label}</span>
       <span className="mt-auto flex items-end justify-between gap-2 pt-1">
-        <span className="text-2xl font-semibold tabular-nums tracking-tight">{count}</span>
-        {note && <span className="truncate pb-1 text-xs text-white/80">{note}</span>}
+        <span className="text-xl font-semibold tabular-nums tracking-tight">{count}</span>
+        {note && <span className="truncate pb-0.5 text-[11px] text-white/80">{note}</span>}
       </span>
     </button>
   );
@@ -214,15 +205,14 @@ function Boxes({ data, track, stage, rating, onStage, onRating, onAll }) {
   const share = (n) => (data.total ? `${Math.round((n * 100) / data.total)}%` : '');
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" data-testid="stage-boxes">
-        <Box label="Total leads" count={data.total} note={data.value ? shortRupees(data.value) : ''} icon={Users} tone={TOTAL_TONE} active={!stage && !rating} onClick={onAll} testid="box-total" />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" data-testid="stage-boxes">
+        <Box label="Total leads" count={data.total} note={data.value ? shortRupees(data.value) : ''} tone={TOTAL_TONE} active={!stage && !rating} onClick={onAll} testid="box-total" />
         {data.stages.map((s, i) => (
           <Box
             key={s.stage}
             label={s.name}
             count={s.count}
             note={track === 'sale' && s.value ? shortRupees(s.value) : share(s.count)}
-            icon={ICONS[s.stage] || Users}
             tone={s.stage === 'lost' ? LOST_TONE : TONES[i % TONES.length]}
             active={stage === s.stage}
             onClick={() => onStage(s.stage)}
@@ -231,9 +221,9 @@ function Boxes({ data, track, stage, rating, onStage, onRating, onAll }) {
         ))}
       </div>
       {track === 'sale' && (
-        <div className="grid grid-cols-3 gap-3 lg:max-w-2xl" aria-label="Priority of open leads">
-          {PRIORITY.map(([key, label, Icon], i) => (
-            <Box key={key} label={`${label} priority`} count={data.ratings[key].count} note={shortRupees(data.ratings[key].value)} icon={Icon} tone={TONES[(i + 2) % TONES.length]} active={rating === key} onClick={() => onRating(key)} testid={`box-${label}`} />
+        <div className="grid grid-cols-3 gap-2 lg:max-w-2xl" aria-label="Priority of open leads">
+          {PRIORITY.map(([key, label], i) => (
+            <Box key={key} label={`${label} priority`} count={data.ratings[key].count} note={shortRupees(data.ratings[key].value)} tone={TONES[(i + 2) % TONES.length]} active={rating === key} onClick={() => onRating(key)} testid={`box-${label}`} />
           ))}
         </div>
       )}
