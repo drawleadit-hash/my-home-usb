@@ -35,6 +35,22 @@ export function forgetPlan() {
   try { sessionStorage.removeItem(PLAN_KEY); } catch { /* private mode */ }
 }
 
+let startingTrial;
+export function startTrial() {
+  if (!startingTrial) {
+    startingTrial = api.post('/plan', { plan: chosenPlan() || 'growth' })
+      .then(({ data }) => {
+        forgetPlan();
+        openCompany(data.slug);
+      })
+      .catch((error) => {
+        startingTrial = null;
+        throw error;
+      });
+  }
+  return startingTrial;
+}
+
 /** Opens the same page under the company's own address (a full load: the router's base changes). */
 export function openCompany(slug, inner = '/') {
   window.location.replace(`${ROOT}/${slug}${inner === '/' ? '' : inner}`);

@@ -8,7 +8,7 @@ import { AppMark } from '@/components/BrandMark';
 import { useBranding } from '@/hooks/useBranding';
 import { cn } from '@/lib/utils';
 import { Field, Loading, Notice } from './ui';
-import { SLUG, api, chosenPlan, dayOnly, errorText, forgetPlan, openCompany, rememberPlan, rupees, showError, useAction, useLoad } from './lib';
+import { SLUG, api, chosenPlan, dayOnly, errorText, forgetPlan, openCompany, rememberPlan, rupees, showError, startTrial, useAction, useLoad } from './lib';
 import { BusyButton } from './kit';
 import { useSession } from './session';
 
@@ -155,6 +155,41 @@ export function SignUp() {
 }
 
 const PLAN_NAMES = { starter: 'Starter', growth: 'Growth', business: 'Business' };
+
+export function StartingTrial() {
+  const [attempt, setAttempt] = useState(0);
+  const [problem, setProblem] = useState('');
+  const selectedPlan = chosenPlan() || 'growth';
+
+  useEffect(() => {
+    let live = true;
+    startTrial().catch((error) => {
+      if (live) setProblem(errorText(error));
+    });
+    return () => { live = false; };
+  }, [attempt]);
+
+  return (
+    <Frame
+      title="Getting your account ready"
+      badge={`${PLAN_NAMES[selectedPlan]} plan · free trial`}
+      about="Starting your free trial. This should only take a moment."
+    >
+      {problem ? (
+        <div className="space-y-4">
+          <Notice tone="bad" role="alert">{problem}</Notice>
+          <BusyButton onClick={() => { setProblem(''); setAttempt((n) => n + 1); }} data-testid="retry-trial">
+            Try again
+          </BusyButton>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground" role="status" data-testid="starting-trial">
+          Preparing your company account…
+        </p>
+      )}
+    </Frame>
+  );
+}
 
 const FEATURES = ['Leads, scoring and follow-ups', 'Site visits and requirements', 'BOQ and estimates', 'Proposals and quotations as PDF', 'Reports and audit log'];
 

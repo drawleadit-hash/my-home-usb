@@ -9,7 +9,7 @@ import { Empty, Loading } from './ui';
 import './presale.css';
 import { BASE, sectionLabel, sectionOn } from './lib';
 import { SessionProvider, useSession } from './session';
-import { FirstPassword, Forgot, Plans, Reset, SignIn, SignUp, TrialOver } from './Welcome';
+import { FirstPassword, Forgot, Reset, SignIn, SignUp, StartingTrial, TrialOver } from './Welcome';
 import Shell from './Shell';
 import Dashboard from './Dashboard';
 import Leads, { LeadsHome } from './Leads';
@@ -33,8 +33,8 @@ function Pages() {
   if (status === 'loading') return <Loading />;
   if (status === 'offline') return <Empty title="Cannot reach the server" action={<Button onClick={refresh}>Try again</Button>}>Check your internet and try again.</Empty>;
   if (status === 'new_password') return <FirstPassword />;
-  // After sign-up the owner chooses a plan; after the trial only this page shows.
-  if (status === 'choose_plan') return <Routes><Route path="/plans" element={<Plans />} /><Route path="*" element={<Navigate to="/plans" replace />} /></Routes>;
+  // Start the selected plan automatically; use Growth when no plan was carried through.
+  if (status === 'choose_plan') return <StartingTrial />;
   if (status === 'trial_over') return <Routes><Route path="/trial-ended" element={<TrialOver />} /><Route path="*" element={<Navigate to="/trial-ended" replace />} /></Routes>;
   if (status === 'out') {
     return (
