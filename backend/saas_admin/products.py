@@ -1,7 +1,8 @@
 """
-The SaaS products and the companies of each. Today there is one product, Pre-Sales.
+The SaaS products and the companies of each. Today Pre-Sales is live; Sale and HR are planned
+and listed so the admin can see them, with no companies yet.
 
-A new product is added to PRODUCTS, with its own counts and company list, like Pre-Sales here.
+When a product opens, it gets live=True here, with its own counts and company list, like Pre-Sales.
 """
 import re
 from datetime import date, datetime, time, timedelta, timezone
@@ -19,8 +20,32 @@ from saas_admin.store import audit, db, now
 router = APIRouter()
 
 PRODUCTS = [
-    {"key": "pre-sale", "name": "Pre-Sales", "address": "/pre-sale", "signup": "/pre-sale/signup",
-     "about": "Enquiry to signed deal for construction companies: leads, site visits, BOQ, proposals and quotations."},
+    {"key": "pre-sale", "name": "Pre-Sales", "live": True, "address": "/pre-sale", "signup": "/pre-sale/signup",
+     "about": "Enquiry to signed deal for construction companies: leads, site visits, BOQ, proposals and quotations.",
+     "steps": [
+         "The owner opens the sign-up page, /pre-sale/signup.",
+         "They enter their name, a 10-digit mobile number, the business name and a password. One account per mobile number.",
+         "The company opens at once, with its own database, and the owner is signed in as its Business Owner.",
+         f"The owner chooses a plan: Starter, Growth or Business. That starts the {TRIAL_DAYS}-day free trial.",
+         "The owner adds their team under Users. The plan sets how many logins the company can have.",
+         "When they pay, Drawlead marks the company as paid here, under Manage.",
+     ]},
+    {"key": "sale", "name": "Sale", "live": False, "address": None, "signup": None,
+     "about": "Signed deal to handover: bookings, payment schedules and collections.",
+     "steps": [
+         "Not open yet: no company can create a Sale account today.",
+         "The plan is to use the same sign-up as Pre-Sales: name, mobile number, business name and password.",
+         f"The company opens with its own database, the owner chooses a plan, and the {TRIAL_DAYS}-day free trial starts.",
+     ]},
+    {"key": "hr", "name": "HR", "live": False, "address": None, "signup": None,
+     "about": "Employees, attendance, leave and payroll for construction companies.",
+     "steps": [
+         "Not open yet: no company can create an HR account today.",
+         "The plan is to use the same sign-up as Pre-Sales: the owner enters their name, mobile number, business name and password.",
+         "The company opens with its own database, and the owner is signed in as its HR admin.",
+         f"The owner chooses a plan, which starts the {TRIAL_DAYS}-day free trial.",
+         "The owner adds employees, who then sign in with their own mobile numbers.",
+     ]},
 ]
 STATUSES = ("choose", "trial", "trial_over", "paid", "none")
 
@@ -39,7 +64,10 @@ async def _presale_counts() -> dict:
 
 @router.get("/products")
 async def products(admin: dict = Depends(current_admin)):
-    return [{**PRODUCTS[0], "counts": await _presale_counts(), "plans": public_plans(), "trial_days": TRIAL_DAYS}]
+    """Every product. Only a live product has companies, counts and plans; the others are planned."""
+    presale = {"counts": await _presale_counts(), "plans": public_plans(), "trial_days": TRIAL_DAYS}
+    return [{**p, **(presale if p["key"] == "pre-sale" else {"counts": None, "plans": [], "trial_days": TRIAL_DAYS})}
+            for p in PRODUCTS]
 
 
 # ==================== Pre-Sales companies ====================

@@ -4,13 +4,17 @@
  * the ERP's Super Admin, which stays as it is. src/index.js opens it for /saas-admin.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useParams } from 'react-router-dom';
 import axios from 'axios';
-import { ArrowLeft, ArrowRight, Boxes, ExternalLink, KeyRound, LogOut, Power } from 'lucide-react';
+import {
+  ArrowRight, Boxes, BriefcaseBusiness, ClipboardList, ExternalLink, KeyRound, LayoutDashboard, LogOut, Menu, Power, Users,
+} from 'lucide-react';
 import { Toaster } from '@/components/ui/sonner';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
 import { Confirm, Empty, Field, Loading, Modal, Notice, Panel, Pill, Segments, Table } from '@/presale/ui';
 import { BusyButton, Facts, SearchBox } from '@/presale/kit';
 import '@/presale/presale.css';
@@ -111,76 +115,168 @@ function SignIn() {
   );
 }
 
-// ==================== Frame ====================
+// ==================== The products, shared by the menu and the pages ====================
 
-function Frame({ children }) {
-  const { admin, signOut } = useSession();
+const Catalog = createContext(null);
+const useCatalog = () => useContext(Catalog);
+const ICONS = { 'pre-sale': ClipboardList, sale: BriefcaseBusiness, hr: Users };
+
+function CatalogProvider({ children }) {
+  const products = useLoad('/products');
+  return <Catalog.Provider value={products}>{children}</Catalog.Provider>;
+}
+
+// ==================== Frame: the menu on the left, the page on the right ====================
+
+const LINE = 'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+
+function MenuLink({ to, label, icon: Icon, end, onGo, badge }) {
   return (
-    <div className="presale-frame min-h-screen">
-      <header className="border-b border-border bg-card/80 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8">
-          <Link to="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-foreground text-background"><Boxes className="h-5 w-5" /></span>
-            <span className="leading-tight"><span className="block font-semibold">SaaS Super Admin</span><span className="block text-xs text-muted-foreground">Drawlead</span></span>
-          </Link>
-          <div className="ml-auto flex items-center gap-3">
-            <span className="hidden text-sm text-muted-foreground sm:block">{admin.name}</span>
-            <Button variant="ghost" size="sm" onClick={signOut}><LogOut />Sign out</Button>
-          </div>
+    <NavLink
+      to={to}
+      end={end}
+      onClick={onGo}
+      data-testid={`menu-${label.toLowerCase().replace(/\W+/g, '-')}`}
+      className={({ isActive }) => cn(
+        LINE,
+        isActive ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground' : 'font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong',
+      )}
+    >
+      <Icon className="h-[18px] w-[18px] shrink-0" /><span className="flex-1 truncate">{label}</span>
+      {badge && <span className="rounded-full border border-current px-1.5 text-[10px] font-medium opacity-70">{badge}</span>}
+    </NavLink>
+  );
+}
+
+function SideMenu({ onGo }) {
+  const { signOut } = useSession();
+  const products = useCatalog();
+  return (
+    <div className="presale-menu flex h-full flex-col bg-sidebar">
+      <Link to="/" onClick={onGo} className="flex items-center gap-3 px-5 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sidebar-accent text-sidebar-accent-foreground"><Boxes className="h-5 w-5" /></span>
+        <span className="min-w-0 leading-tight">
+          <span className="block text-[15px] font-semibold text-sidebar-strong">SaaS Super Admin</span>
+          <span className="block text-xs text-sidebar-muted">Drawlead</span>
+        </span>
+      </Link>
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
+        <div className="space-y-0.5">
+          <MenuLink to="/" end label="Dashboard" icon={LayoutDashboard} onGo={onGo} />
         </div>
-      </header>
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+        <div className="space-y-0.5">
+          <p className="px-3 pb-1 text-xs font-medium text-sidebar-muted">SaaS products</p>
+          {(products.data || []).map((p) => (
+            <MenuLink key={p.key} to={`/products/${p.key}`} label={p.name} icon={ICONS[p.key] || Boxes} onGo={onGo} badge={p.live ? null : 'Soon'} />
+          ))}
+        </div>
+      </nav>
+      <div className="border-t border-sidebar-border p-3">
+        <button type="button" onClick={signOut} data-testid="sign-out" className={cn(LINE, 'w-full font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong')}>
+          <LogOut className="h-[18px] w-[18px]" /> Sign out
+        </button>
+      </div>
     </div>
   );
 }
 
-// ==================== Products ====================
+function Frame({ children }) {
+  const { admin } = useSession();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="presale-frame min-h-screen lg:pl-[17rem]">
+      <a href="#page" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">Skip the menu</a>
+      <aside className="fixed inset-y-4 left-4 z-30 hidden w-60 overflow-hidden rounded-3xl border border-border shadow-md lg:block"><SideMenu /></aside>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="left" className="presale-menu w-72 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground sm:max-w-72">
+          <SheetTitle className="sr-only">Menu</SheetTitle>
+          <SheetDescription className="sr-only">Pages you can open</SheetDescription>
+          <SideMenu onGo={() => setOpen(false)} />
+        </SheetContent>
+      </Sheet>
+      <header className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3 sm:px-6 lg:px-8">
+        <Button variant="ghost" size="icon" onClick={() => setOpen(true)} className="lg:hidden" aria-label="Open the menu" data-testid="open-menu"><Menu /></Button>
+        <span className="text-sm font-semibold lg:hidden">SaaS Super Admin</span>
+        <span className="ml-auto truncate text-sm text-muted-foreground">{admin.name}</span>
+      </header>
+      <main id="page" tabIndex={-1} className="mx-auto max-w-7xl px-4 pb-10 outline-none sm:px-6 lg:px-8">{children}</main>
+    </div>
+  );
+}
+
+// ==================== Dashboard ====================
 
 const STATES = {
   choose: ['Choosing a plan', 'info'], trial: ['On trial', 'wait'], trial_over: ['Trial ended', 'bad'],
   paid: ['Paid', 'good'], none: ['No plan (opened by hand)', 'quiet'], off: ['Switched off', 'quiet'],
 };
 
-function Products() {
-  const products = useLoad('/products');
+function Tiles({ items, className }) {
+  return (
+    <dl className={cn('grid grid-cols-2 gap-3 sm:grid-cols-3', className)}>
+      {items.map(([label, n]) => (
+        <div key={label} className="rounded-xl bg-muted/50 px-3 py-2.5">
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="text-xl font-semibold">{n}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const countTiles = (c) => [['Companies', c.companies], ['On trial', c.trial], ['Paid', c.paid],
+  ['Choosing a plan', c.choose], ['Trial ended', c.trial_over], ['Switched off', c.off]];
+
+function Dashboard() {
+  const products = useCatalog();
   const activity = useLoad('/audit');
-  useEffect(() => { document.title = 'Products | SaaS Super Admin'; }, []);
+  useEffect(() => { document.title = 'Dashboard | SaaS Super Admin'; }, []);
+  const list = products.data || [];
+  const live = list.filter((p) => p.live);
+  const sum = (key) => live.reduce((n, p) => n + (p.counts?.[key] || 0), 0);
   return (
     <Frame>
-      <h1 className="text-2xl font-semibold tracking-tight">SaaS products</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Each product, with the companies that signed up for it.</p>
+      <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Every SaaS product, and the companies that signed up for them.</p>
       {products.error && <Notice tone="bad" className="mt-4">{errorText(products.error)}</Notice>}
       {!products.data && !products.error && <Loading />}
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
-        {(products.data || []).map((p) => (
-          <section key={p.key} className="flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm" data-testid={`product-${p.key}`}>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-semibold">{p.name}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{p.about}</p>
+      {products.data && (
+        <>
+          <dl className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-5">
+            {[['Products live', `${live.length} of ${list.length}`], ['Companies', sum('companies')], ['On trial', sum('trial')],
+              ['Paid', sum('paid')], ['Trial ended', sum('trial_over')]].map(([label, n]) => (
+              <div key={label} className="rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="mt-1 text-2xl font-semibold">{n}</dd>
               </div>
-              <Pill tone="good">Live</Pill>
-            </div>
-            <dl className="mt-5 grid grid-cols-3 gap-3">
-              {[['Companies', p.counts.companies], ['On trial', p.counts.trial], ['Paid', p.counts.paid],
-                ['Choosing a plan', p.counts.choose], ['Trial ended', p.counts.trial_over], ['Switched off', p.counts.off]].map(([label, n]) => (
-                <div key={label} className="rounded-xl bg-muted/50 px-3 py-2.5">
-                  <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="text-xl font-semibold">{n}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-4 text-sm text-muted-foreground">
-              Plans: {p.plans.map((plan) => `${plan.name} ${money.format(plan.price)}/month`).join(' · ')} · {p.trial_days}-day free trial
-            </p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              <Button asChild><Link to={`/products/${p.key}`}>Companies<ArrowRight /></Link></Button>
-              <Button asChild variant="outline"><a href={p.signup} target="_blank" rel="noreferrer">Sign-up page<ExternalLink /></a></Button>
-            </div>
-          </section>
-        ))}
-      </div>
-      <Panel title="Recent changes" className="mt-6" flush>
+            ))}
+          </dl>
+          <h2 className="mt-8 text-lg font-semibold tracking-tight">SaaS products</h2>
+          <div className="mt-3 grid gap-4 lg:grid-cols-3">
+            {list.map((p) => {
+              const Icon = ICONS[p.key] || Boxes;
+              return (
+                <section key={p.key} className="flex flex-col rounded-2xl border border-border bg-card p-5 shadow-sm" data-testid={`product-${p.key}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted"><Icon className="h-5 w-5" /></span>
+                    {p.live ? <Pill tone="good">Live</Pill> : <Pill tone="quiet">Not open yet</Pill>}
+                  </div>
+                  <h3 className="mt-3 text-lg font-semibold">{p.name}</h3>
+                  <p className="mt-1 flex-1 text-sm text-muted-foreground">{p.about}</p>
+                  <p className="mt-4 text-sm">
+                    {p.live ? <><b>{p.counts.companies}</b> companies · <b>{p.counts.trial}</b> on trial · <b>{p.counts.paid}</b> paid</>
+                      : <span className="text-muted-foreground">No companies yet</span>}
+                  </p>
+                  <Button asChild variant={p.live ? 'default' : 'outline'} className="mt-4 self-start">
+                    <Link to={`/products/${p.key}`}>Open {p.name}<ArrowRight /></Link>
+                  </Button>
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <Panel title="Recent changes" className="mt-8" flush>
         {activity.data?.length ? (
           <ul className="divide-y divide-border">
             {activity.data.slice(0, 20).map((a) => (
@@ -192,6 +288,74 @@ function Products() {
           </ul>
         ) : <p className="px-5 py-4 text-sm text-muted-foreground">Nothing changed yet.</p>}
       </Panel>
+    </Frame>
+  );
+}
+
+// ==================== One product: how companies sign up, and who did ====================
+
+function Steps({ product }) {
+  return (
+    <Panel
+      title={`How companies create ${product.name} accounts`}
+      about={product.live ? 'What an owner does on the sign-up page, and what happens next.' : 'The plan for when it opens.'}
+      className="mt-6"
+      data-testid="signup-steps"
+    >
+      <ol className="space-y-3">
+        {product.steps.map((step, i) => (
+          <li key={step} className="flex gap-3 text-sm">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">{i + 1}</span>
+            <span className="pt-0.5">{step}</span>
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  );
+}
+
+function Product() {
+  const { key } = useParams();
+  const products = useCatalog();
+  const product = products.data?.find((p) => p.key === key);
+  useEffect(() => { document.title = `${product?.name || 'Product'} | SaaS Super Admin`; }, [product?.name]);
+  if (products.error) return <Frame><Notice tone="bad">{errorText(products.error)}</Notice></Frame>;
+  if (!products.data) return <Frame><Loading /></Frame>;
+  if (!product) return <Navigate to="/" replace />;
+  const Icon = ICONS[product.key] || Boxes;
+  return (
+    <Frame>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-card shadow-sm"><Icon className="h-5 w-5" /></span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">{product.name}</h1>
+              {product.live ? <Pill tone="good">Live</Pill> : <Pill tone="quiet">Not open yet</Pill>}
+            </div>
+            <p className="mt-1 max-w-[70ch] text-sm text-muted-foreground">{product.about}</p>
+          </div>
+        </div>
+        {product.signup && <Button asChild variant="outline"><a href={product.signup} target="_blank" rel="noreferrer">Sign-up page<ExternalLink /></a></Button>}
+      </div>
+      {product.live ? (
+        <>
+          <Tiles className="mt-6" items={countTiles(product.counts)} />
+          <p className="mt-3 text-sm text-muted-foreground">
+            Plans: {product.plans.map((plan) => `${plan.name} ${money.format(plan.price)}/month`).join(' · ')} · {product.trial_days}-day free trial
+          </p>
+        </>
+      ) : (
+        <Notice tone="info" className="mt-6" title={`${product.name} is not open yet`}>
+          No company can sign up for {product.name} today, so there are no accounts to show. When it opens, every company that signs up appears here, like in Pre-Sales.
+        </Notice>
+      )}
+      <Steps product={product} />
+      {product.key === 'pre-sale' ? <Companies /> : (
+        <Panel title={`${product.name} companies`} className="mt-6" flush>
+          <Empty title={`No ${product.name} accounts yet`}>Companies appear here once they sign up.</Empty>
+        </Panel>
+      )}
     </Frame>
   );
 }
@@ -214,16 +378,15 @@ function Companies() {
   const [state, setState] = useState('all');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(null);
+  const products = useCatalog();
   useEffect(() => { const t = setTimeout(() => setQuery(search), 300); return () => clearTimeout(t); }, [search]);
-  useEffect(() => { document.title = 'Pre-Sales companies | SaaS Super Admin'; }, []);
   const list = useLoad('/products/pre-sale/companies', { search: query, ...(state !== 'all' && { state }) });
   const rows = list.data?.rows || [];
   return (
-    <Frame>
-      <Link to="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" />Products</Link>
-      <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <section className="mt-8">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Pre-Sales companies</h1>
+          <h2 className="text-lg font-semibold tracking-tight">Pre-Sales companies</h2>
           <p className="mt-1 text-sm text-muted-foreground">Who signed up, their plan, and how much of the trial is left.</p>
         </div>
         <SearchBox value={search} onChange={setSearch} placeholder="Business, owner or phone" />
@@ -259,8 +422,8 @@ function Companies() {
           </Table>
         )}
       </Panel>
-      {open && <Manage row={open} plans={list.data.plans} onClose={() => setOpen(null)} onSaved={(r) => { setOpen(r); list.reload(); }} />}
-    </Frame>
+      {open && <Manage row={open} plans={list.data.plans} onClose={() => setOpen(null)} onSaved={(r) => { setOpen(r); list.reload(); products.reload(); }} />}
+    </section>
   );
 }
 
@@ -360,11 +523,13 @@ function Pages() {
   if (status === 'offline') return <Empty title="Cannot reach the server" action={<Button onClick={refresh}>Try again</Button>}>Check your internet and try again.</Empty>;
   if (status === 'out') return <SignIn />;
   return (
-    <Routes>
-      <Route index element={<Products />} />
-      <Route path="/products/pre-sale" element={<Companies />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <CatalogProvider>
+      <Routes>
+        <Route index element={<Dashboard />} />
+        <Route path="/products/:key" element={<Product />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </CatalogProvider>
   );
 }
 
