@@ -21,10 +21,11 @@ PREFIX = "/api/pre-sale"
 
 
 def build_router() -> APIRouter:
-    from presale import accounts, deals, estimates, followups, leads, proposals, quotations, reports, settings, visits
+    from presale import (accounts, deals, estimates, followups, leads, plans, proposals, quotations, reports, settings,
+                         visits)
 
     router = APIRouter(prefix=PREFIX, tags=["Pre-Sales"])
-    for part in (accounts, settings, leads, deals, followups, visits, estimates, proposals, quotations, reports):
+    for part in (accounts, plans, settings, leads, deals, followups, visits, estimates, proposals, quotations, reports):
         router.include_router(part.router)
     return router
 

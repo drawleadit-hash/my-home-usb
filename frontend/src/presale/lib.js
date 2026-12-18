@@ -2,8 +2,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 
+/**
+ * First parts of addresses the app uses itself. Any other first part is a company's own
+ * address: /pre-sale/ram-builders/leads. The same list is in backend/presale/plans.py.
+ */
+export const RESERVED = new Set([
+  'login', 'signup', 'verify', 'forgot', 'reset', 'plans', 'trial-ended', 'leads', 'follow-ups', 'visits',
+  'estimates', 'rates', 'proposals', 'quotations', 'reports', 'people', 'audit', 'settings', 'account',
+  'api', 'static', 'admin', 'saas-admin', 'pre-sale', 'company', 'help', 'app', 'www',
+]);
+const first = (window.location.pathname.split('/')[2] || '').toLowerCase();
+/** The company address in this page's URL, or ''. */
+export const SLUG = first && !RESERVED.has(first) && /^[a-z0-9-]{1,40}$/.test(first) ? first : '';
 /** Pages live under this path. The product has its own login, kept in its own cookie. */
-export const BASE = '/pre-sale';
+export const ROOT = '/pre-sale';
+export const BASE = SLUG ? `${ROOT}/${SLUG}` : ROOT;
+
+/** Opens the same page under the company's own address (a full load: the router's base changes). */
+export function openCompany(slug, inner = '/') {
+  window.location.replace(`${ROOT}/${slug}${inner === '/' ? '' : inner}`);
+}
 
 // On a real server the pages and the API have the same address.
 const server = process.env.NODE_ENV === 'production' ? '' : process.env.REACT_APP_BACKEND_URL || '';
@@ -17,7 +35,8 @@ export const onSignInAgain = (fn) => {
 };
 api.interceptors.response.use((res) => res, (error) => {
   const code = error.response?.data?.detail?.code;
-  if ((error.response?.status === 401 || code === 'must_change_password') && !error.config?.quiet) {
+  const again = ['must_change_password', 'choose_plan', 'trial_over'].includes(code);
+  if ((error.response?.status === 401 || again) && !error.config?.quiet) {
     window.dispatchEvent(new Event(SIGN_IN_AGAIN));
   }
   return Promise.reject(error);
@@ -180,6 +199,12 @@ export function ago(moment) {
 // ==================== Words and colours ====================
 
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+/** "Growth plan · free trial, 12 days left" */
+export function planText(plan) {
+  if (!plan?.key) return '';
+  if (plan.status === 'trial') return `${plan.name} plan · free trial, ${plural(plan.days_left, 'day')} left`;
+  return { paid: `${plan.name} plan`, trial_over: `${plan.name} plan · trial ended` }[plan.status] || plan.name;
+}
 export const initials = (name) => (name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
 export const STAGES = [

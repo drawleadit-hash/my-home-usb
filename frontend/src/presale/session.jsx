@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, onSignInAgain } from './lib';
+import { BASE, SLUG, api, onSignInAgain, openCompany } from './lib';
 
 const Session = createContext(null);
 export const useSession = () => useContext(Session);
@@ -13,6 +13,17 @@ export function SessionProvider({ children }) {
       const { data: me } = await api.get('/auth/me', { quiet: true });
       if (me.user.must_change_password) {
         setState({ status: 'new_password', ...me });
+        return;
+      }
+      const plan = me.company.plan?.status;
+      if (plan === 'choose' || plan === 'trial_over') {
+        setState({ status: plan === 'choose' ? 'choose_plan' : 'trial_over', ...me });
+        return;
+      }
+      // The work pages are under the company's own address: /pre-sale/<address>/...
+      if (me.company.slug && me.company.slug !== SLUG) {
+        const { pathname, search } = window.location;
+        openCompany(me.company.slug, (pathname.slice(BASE.length) || '/') + search);
         return;
       }
       const [options, team] = await Promise.all([api.get('/options', { quiet: true }), api.get('/team', { quiet: true })]);

@@ -81,15 +81,23 @@ async def prepare_platform():
     await platform.companies.create_index("company_id", unique=True)
     await platform.companies.create_index("db_name", unique=True)
     await platform.users.create_index("user_id", unique=True)
-    await platform.users.create_index("email", unique=True)
+    # An owner who signed up with a phone number may have no email: emails and sign-up
+    # phone numbers are each unique only where they are given.
+    old = (await platform.users.index_information()).get("email_1")
+    if old and "partialFilterExpression" not in old:
+        await platform.users.drop_index("email_1")
+    for key in ("email", "login_phone"):
+        await platform.users.create_index(key, unique=True, partialFilterExpression={key: {"$type": "string"}})
     await platform.users.create_index("company_id")
     await platform.sessions.create_index("token_hash", unique=True)
     await platform.sessions.create_index("user_id")
     await platform.sessions.create_index("expires_at", expireAfterSeconds=0)
-    for name in ("signups", "resets"):
-        await platform[name].create_index("token_hash", unique=True)
-        await platform[name].create_index("email")
-        await platform[name].create_index("expires_at", expireAfterSeconds=0)
+    await platform.resets.create_index("token_hash", unique=True)
+    await platform.resets.create_index("email")
+    await platform.resets.create_index("expires_at", expireAfterSeconds=0)
+    await platform.companies.create_index("slug", unique=True, partialFilterExpression={"slug": {"$type": "string"}})
+    from presale.plans import give_addresses
+    await give_addresses()
 
 
 async def prepare_company(db):

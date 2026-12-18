@@ -26,7 +26,8 @@ def set_environment(port: int, mongo_port: int) -> Path:
         key.write_text(secrets.token_urlsafe(48), encoding="utf-8")
     os.environ.update({
         "APP_ENV": "development", "DEMO_MODE": "false", "MONGO_URL": f"mongodb://127.0.0.1:{mongo_port}",
-        "DB_NAME": "presale_local_erp", "PRESALE_DB_NAME": "presale_local", "PRESALE_PUBLIC_URL": f"http://localhost:{port}/pre-sale",
+        "DB_NAME": "presale_local_erp", "PRESALE_DB_NAME": "presale_local", "SAAS_ADMIN_DB_NAME": "saas_admin_local",
+        "PRESALE_PUBLIC_URL": f"http://localhost:{port}/pre-sale",
         "SECRET_KEY": key.read_text(encoding="utf-8"), "JWT_SECRET": "", "LOCAL_UPLOAD_DIR": str(state / "uploads"),
         "MAIL_OUTBOX_DIR": str(state / "mail"), "RESEND_API_KEY": "", "EMERGENT_LLM_KEY": "", "CORS_ORIGINS": f"http://localhost:{port}"})
     return state

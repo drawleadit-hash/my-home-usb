@@ -1,11 +1,10 @@
-/** Everything before signing in: sign in, sign up, email check, and a new password. */
-import { useEffect, useRef, useState } from 'react';
+/** Everything before work: sign in, sign up, choose a plan, trial ended, and a new password. */
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ClipboardCheck, FileText, TrendingUp } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Check, ClipboardCheck, FileText, TrendingUp } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Field, Loading, Notice } from './ui';
-import { api, errorText, useAction, useLoad } from './lib';
+import { SLUG, api, dayOnly, errorText, openCompany, rupees, showError, useAction, useLoad } from './lib';
 import { BusyButton } from './kit';
 import { useSession } from './session';
 
@@ -63,8 +62,9 @@ const submit = (work) => (e) => { e.preventDefault(); work(); };
 export function SignIn() {
   const { refresh } = useSession();
   const context = useLoad('/context');
+  const company = useLoad(SLUG ? `/company/${SLUG}` : null);
   const [params] = useSearchParams();
-  const [form, setForm] = useState({ email: params.get('email') || '', password: '' });
+  const [form, setForm] = useState({ login: params.get('login') || '', password: '' });
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const go = async () => {
@@ -78,12 +78,17 @@ export function SignIn() {
       setBusy(false);
     }
   };
+  const name = company.data?.name;
   return (
-    <Frame title="Sign in" about="Use your Pre-Sales email and password." foot={context.data?.signup_open && <>New here? <Link to="/signup" className={LINK}>Open a company account</Link></>}>
+    <Frame
+      title={name ? `Sign in to ${name}` : 'Sign in'}
+      about="Use your phone number or email, and your password."
+      foot={context.data?.signup_open && <>New here? <Link to="/signup" className={LINK}>Open a company account</Link></>}
+    >
       <form onSubmit={submit(go)} className="space-y-4">
-        {params.get('ready') && <Notice tone="good">Your account is ready. Sign in to start.</Notice>}
+        {company.error && <Notice tone="wait">No company has the address <b>{SLUG}</b>. You can still sign in here.</Notice>}
         {problem && <Notice tone="bad" role="alert" data-testid="sign-in-problem">{problem}</Notice>}
-        <Field label="Email" htmlFor="email"><Input id="email" type="email" autoComplete="username" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+        <Field label="Phone number or email" htmlFor="login"><Input id="login" autoComplete="username" required value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} data-testid="sign-in-login" /></Field>
         <Field label="Password" htmlFor="password"><Input id="password" type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
         <BusyButton type="submit" size="lg" className="w-full" busy={busy} data-testid="sign-in">Sign in</BusyButton>
         <p className="text-center text-sm"><Link to="/forgot" className={LINK}>I forgot my password</Link></p>
@@ -93,47 +98,92 @@ export function SignIn() {
 }
 
 export function SignUp() {
-  const context = useLoad('/context');
-  const [form, setForm] = useState({ company_name: '', owner_name: '', email: '', phone: '', password: '' });
-  const [sent, setSent] = useState(false);
+  const { refresh } = useSession();
+  const [form, setForm] = useState({ name: '', phone: '', business_name: '', password: '' });
   const [run, busy] = useAction();
   const box = (name, props) => ({ id: name, value: form[name], onChange: (e) => setForm({ ...form, [name]: e.target.value }), ...props });
   const back = <>Already have an account? <Link to="/login" className={LINK}>Sign in</Link></>;
-  if (context.data && !context.data.signup_open) {
-    return <Frame title="Open an account" foot={back}><Notice>Sign-up is not open yet. Please contact Drawlead and we will open your account.</Notice></Frame>;
-  }
-  if (sent) {
-    return <Frame title="Check your email" foot={back}><Notice tone="good">We sent a link to <b>{form.email}</b>. Press it within 24 hours to open your account.</Notice></Frame>;
-  }
+  // The company is opened at once and its owner is signed in: next they choose a plan.
+  const go = () => run(async () => { await api.post('/signup', form); await refresh(); });
   return (
-    <Frame title="Open a company account" about="You become the Business Owner and can add your team." foot={back}>
-      <form onSubmit={submit(() => run(() => api.post('/signup', form).then(() => setSent(true))))} className="space-y-4">
-        <Field label="Company name" htmlFor="company_name" required><Input {...box('company_name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'organization' })} /></Field>
-        <Field label="Your name" htmlFor="owner_name" required><Input {...box('owner_name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'name' })} /></Field>
-        <Field label="Email" htmlFor="email" required><Input {...box('email', { required: true, type: 'email', autoComplete: 'username' })} /></Field>
-        <Field label="Phone" htmlFor="phone"><Input {...box('phone', { type: 'tel', autoComplete: 'tel' })} /></Field>
-        <Field label="Password" htmlFor="password" required hint="8 or more characters, with letters and numbers."><Input {...box('password', { required: true, type: 'password', minLength: 8, maxLength: 72, autoComplete: 'new-password' })} /></Field>
+    <Frame title="Open a company account" about="Free for 30 days. You become the Business Owner and can add your team." foot={back}>
+      <form onSubmit={submit(go)} className="space-y-4">
+        <Field label="Your name" htmlFor="name" required><Input {...box('name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'name' })} data-testid="sign-up-name" /></Field>
+        <Field label="Phone number" htmlFor="phone" required hint="You sign in with this number."><Input {...box('phone', { required: true, type: 'tel', inputMode: 'tel', minLength: 10, maxLength: 20, autoComplete: 'tel', placeholder: '98765 43210' })} data-testid="sign-up-phone" /></Field>
+        <Field label="Business name" htmlFor="business_name" required hint="Shown in your Pre-Sales and on your quotations."><Input {...box('business_name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'organization' })} data-testid="sign-up-business" /></Field>
+        <Field label="Password" htmlFor="password" required hint="8 or more characters, with letters and numbers."><Input {...box('password', { required: true, type: 'password', minLength: 8, maxLength: 72, autoComplete: 'new-password' })} data-testid="sign-up-password" /></Field>
         <BusyButton type="submit" size="lg" className="w-full" busy={busy} data-testid="sign-up">Continue</BusyButton>
       </form>
     </Frame>
   );
 }
 
-export function Verify() {
-  const [params] = useSearchParams();
-  const go = useNavigate();
-  const [problem, setProblem] = useState('');
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current) return; // React runs effects twice while developing
-    started.current = true;
-    api.post('/signup/verify', { token: params.get('token') || '' }, { quiet: true })
-      .then(({ data }) => go(`/login?ready=1&email=${encodeURIComponent(data.email)}`, { replace: true }))
-      .catch((error) => setProblem(errorText(error)));
-  }, [params, go]);
+const FEATURES = ['Leads, scoring and follow-ups', 'Site visits and requirements', 'BOQ and estimates', 'Proposals and quotations as PDF', 'Reports and audit log'];
+
+/** After sign-up: the three plans, each with a 30-day free trial. */
+export function Plans() {
+  const { company, user, signOut } = useSession();
+  const plans = useLoad('/plans');
+  const [picking, setPicking] = useState('');
+  useEffect(() => { document.title = 'Choose a plan | Drawlead Pre-Sales'; }, []);
+  const pick = async (key) => {
+    setPicking(key);
+    try {
+      const { data } = await api.post('/plan', { plan: key });
+      openCompany(data.slug); // the company's own address, where its Pre-Sales opens
+    } catch (error) {
+      showError(error);
+      setPicking('');
+    }
+  };
+  const days = plans.data?.trial_days || 30;
   return (
-    <Frame title={problem ? 'This did not work' : 'Opening your account'}>
-      {problem ? <div className="space-y-4"><Notice tone="bad">{problem}</Notice><Button asChild variant="outline"><Link to="/signup">Sign up again</Link></Button></div> : <Loading text="This takes a few seconds…" />}
+    <div className="presale-frame min-h-screen px-4 py-8 sm:px-8 lg:py-14">
+      <div className="mx-auto max-w-5xl">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3"><Mark /><span className="text-lg font-semibold">Drawlead Pre-Sales</span></div>
+          <button type="button" onClick={signOut} className={LINK}>Sign out</button>
+        </div>
+        <div className="mt-10 max-w-2xl">
+          <p className="text-sm font-medium text-muted-foreground">Welcome, {user.name.split(' ')[0]}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl" data-testid="plans-title">Choose a plan for {company.name}</h1>
+          <p className="mt-2 text-muted-foreground">Every plan has all the screens. Try it free for {days} days; no payment now.</p>
+        </div>
+        {plans.error && <Notice tone="bad" className="mt-6">{errorText(plans.error)}</Notice>}
+        {!plans.data && !plans.error && <div className="mt-10"><Loading /></div>}
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          {(plans.data?.plans || []).map((plan) => (
+            <section key={plan.key} className="flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm" data-testid={`plan-${plan.key}`}>
+              <h2 className="text-lg font-semibold">{plan.name}</h2>
+              <p className="mt-3"><span className="text-3xl font-semibold tracking-tight">{rupees(plan.price)}</span><span className="text-sm text-muted-foreground"> / month</span></p>
+              <p className="mt-1 text-sm font-medium">{plan.users ? `Up to ${plan.users} logins` : 'Unlimited logins'}</p>
+              <p className="mt-3 text-sm text-muted-foreground">{plan.about}</p>
+              <ul className="mt-5 flex-1 space-y-2 text-sm">
+                {FEATURES.map((f) => <li key={f} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary-strong" aria-hidden="true" />{f}</li>)}
+              </ul>
+              <BusyButton size="lg" className="mt-6 w-full" busy={picking === plan.key} disabled={!!picking} onClick={() => pick(plan.key)} data-testid={`try-${plan.key}`}>
+                Try {days} days free
+              </BusyButton>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The trial has ended: the data is kept, but work waits until Drawlead opens the plan. */
+export function TrialOver() {
+  const { company, isOwner, signOut } = useSession();
+  const { plan } = company;
+  return (
+    <Frame title="Your free trial has ended" foot={<button type="button" onClick={signOut} className={LINK}>Sign out</button>}>
+      <div className="space-y-4" data-testid="trial-over">
+        <Notice tone="wait" title={company.name}>
+          The free trial of the {plan.name} plan ended on {dayOnly(plan.trial_ends_at)}. All your leads, estimates and quotations are kept.
+        </Notice>
+        <p className="text-sm text-muted-foreground">{isOwner ? 'Contact Drawlead to continue with your plan.' : 'Ask your Business Owner to contact Drawlead to continue.'}</p>
+      </div>
     </Frame>
   );
 }
@@ -150,6 +200,7 @@ export function Forgot() {
           <BusyButton type="submit" size="lg" className="w-full" busy={busy}>Send the link</BusyButton>
         </form>
       )}
+      <p className="mt-4 text-sm text-muted-foreground">Signed up with your phone number? Contact Drawlead and we will give you a new password.</p>
     </Frame>
   );
 }

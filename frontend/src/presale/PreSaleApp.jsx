@@ -9,7 +9,7 @@ import { Empty, Loading } from './ui';
 import './presale.css';
 import { BASE } from './lib';
 import { SessionProvider, useSession } from './session';
-import { FirstPassword, Forgot, Reset, SignIn, SignUp, Verify } from './Welcome';
+import { FirstPassword, Forgot, Plans, Reset, SignIn, SignUp, TrialOver } from './Welcome';
 import Shell from './Shell';
 import Dashboard from './Dashboard';
 import Leads from './Leads';
@@ -32,12 +32,14 @@ function Pages() {
   if (status === 'loading') return <Loading />;
   if (status === 'offline') return <Empty title="Cannot reach the server" action={<Button onClick={refresh}>Try again</Button>}>Check your internet and try again.</Empty>;
   if (status === 'new_password') return <FirstPassword />;
+  // After sign-up the owner chooses a plan; after the trial only this page shows.
+  if (status === 'choose_plan') return <Routes><Route path="/plans" element={<Plans />} /><Route path="*" element={<Navigate to="/plans" replace />} /></Routes>;
+  if (status === 'trial_over') return <Routes><Route path="/trial-ended" element={<TrialOver />} /><Route path="*" element={<Navigate to="/trial-ended" replace />} /></Routes>;
   if (status === 'out') {
     return (
       <Routes>
         <Route path="/login" element={<SignIn />} />
         <Route path="/signup" element={<SignUp />} />
-        <Route path="/verify" element={<Verify />} />
         <Route path="/forgot" element={<Forgot />} />
         <Route path="/reset" element={<Reset />} />
         {/* The address stays, so signing in opens the page that was asked for. */}
@@ -49,9 +51,8 @@ function Pages() {
   return (
     <Routes>
       {/* Links from an email work for a signed-in person too. */}
-      <Route path="/verify" element={<Verify />} />
       <Route path="/reset" element={<Reset />} />
-      {['/login', '/signup', '/forgot'].map((path) => <Route key={path} path={path} element={<Navigate to="/" replace />} />)}
+      {['/login', '/signup', '/forgot', '/plans', '/trial-ended'].map((path) => <Route key={path} path={path} element={<Navigate to="/" replace />} />)}
       <Route element={<Shell />}>
         <Route index element={<Dashboard />} />
         <Route path="/leads" element={<Leads />} />

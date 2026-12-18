@@ -1,0 +1,40 @@
+# Makes a SaaS Super Admin login on the live server, or gives it a new password, by hand only:
+# Actions > Make a SaaS Super Admin login. The password comes from the repository secret
+# SAAS_ADMIN_PASSWORD. This log is public, so it never shows the password. Delete the secret afterwards.
+name: Make a SaaS Super Admin login
+
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: Email to sign in with at /saas-admin (visible in the public log)
+        required: true
+      name:
+        description: Your name
+        required: true
+
+permissions: {}
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the login
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          SAAS_ADMIN_PASSWORD: ${{ secrets.SAAS_ADMIN_PASSWORD }}
+          ADMIN_EMAIL: ${{ inputs.email }}
+          ADMIN_NAME: ${{ inputs.name }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: SAAS_ADMIN_PASSWORD,ADMIN_EMAIL,ADMIN_NAME
+          script_stop: true
+          script: |
+            set -e
+            test -n "$SAAS_ADMIN_PASSWORD"
+            cd ${{ secrets.VPS_APP_PATH }}/backend
+            export SAAS_ADMIN_PASSWORD
+            venv/bin/python -m saas_admin.create_admin "$ADMIN_EMAIL" "$ADMIN_NAME"

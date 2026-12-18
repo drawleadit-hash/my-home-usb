@@ -11,6 +11,7 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException, Request
 
+from presale.plans import gate
 from presale.store import company_db, new_id, now, now_iso, platform
 
 COOKIE = "presale_session"
@@ -147,6 +148,7 @@ async def current(ctx: Ctx = Depends(signed_in)) -> Ctx:
     if ctx.user.get("must_change_password"):
         raise HTTPException(status_code=403, detail={"code": "must_change_password",
                                                      "message": "Choose your own password first."})
+    gate(ctx.company)  # a plan is chosen and the trial has not ended
     return ctx
 
 

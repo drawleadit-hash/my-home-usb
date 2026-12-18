@@ -141,6 +141,10 @@ app.include_router(demo_gate_router, prefix="/api")
 from presale import install as install_presale
 install_presale(app)
 
+# SaaS Super Admin at /saas-admin: Drawlead's view of the SaaS products and their companies.
+from saas_admin import install as install_saas_admin
+install_saas_admin(app)
+
 @app.get("/api/reports/api-endpoints-pdf")
 async def download_api_report_pdf(user=Depends(get_current_user)):
     pdf_path = Path(__file__).parent / "static" / "api_report.pdf"

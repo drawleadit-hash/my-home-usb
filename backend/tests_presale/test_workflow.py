@@ -297,7 +297,7 @@ def test_sample_data_for_a_demo_company(world):
     from presale import store
     from presale.demo_data import CALLS, LEADS, NotPossible, fill
 
-    company = world.company()
+    company = world.company(manual=True)  # demo companies are opened by hand, with an email
     email = company.owner.user["email"]
     fill_now = world.client.portal.call
     with pytest.raises(NotPossible, match="not a demo company"):

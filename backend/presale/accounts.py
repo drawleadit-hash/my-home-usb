@@ -2,7 +2,6 @@
 import os
 import secrets
 from datetime import timedelta
-from html import escape
 from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -15,7 +14,8 @@ from presale.mailer import clean_email, email_page, email_ready, send_email
 from presale.access import (COOKIE, COOKIE_PATH, OWNER, ROLES, SESSION_HOURS, Ctx, allow, audit, client_ip, current,
                             hash_token, role_permissions, signed_in)
 from presale.engine import STANDARD_RATES
-from presale.fields import Body, Key, Name, Phone
+from presale.fields import Body, Key, Name, Phone, phone_key
+from presale.plans import check_room, new_slug, plan_state
 from presale.settings import default_settings
 from presale.store import company_db, new_db_name, new_id, now, now_iso, platform, prepare_company, client
 from security import rate_limiter
@@ -23,7 +23,6 @@ from security import rate_limiter
 router = APIRouter()
 
 PRODUCT = "Drawlead Pre-Sales"
-LINK_HOURS = 24
 RESET_MINUTES = 60
 
 Password = Annotated[str, Field(max_length=72)]
@@ -75,23 +74,31 @@ def easy_password() -> str:
 # ==================== A new company ====================
 
 async def create_company(name: str, owner_name: str, email: str, phone: str, password_hash: str,
-                         must_change: bool = False) -> dict:
-    """The company, its own database, and the Business Owner's login."""
-    company = {"company_id": new_id("cmp"), "name": name, "db_name": new_db_name(), "status": "active",
-               "role_permissions": {}, "created_at": now_iso()}
+                         must_change: bool = False, login_phone: str = "") -> dict:
+    """The company, its own database, and the Business Owner's login.
+
+    With login_phone the owner signed up on the website: they sign in with their phone
+    number, may have no email, and the company must choose a plan before it can work."""
+    company = {"company_id": new_id("cmp"), "name": name, "db_name": new_db_name(), "slug": await new_slug(name),
+               "status": "active", "role_permissions": {}, "created_at": now_iso(),
+               "source": "signup" if login_phone else "manual", "plan": None}
+    owner = {"user_id": new_id("usr"), "company_id": company["company_id"], "name": owner_name, "phone": phone,
+             "role": OWNER, "password_hash": password_hash, "is_active": True, "must_change_password": must_change,
+             "created_at": now_iso()}
+    if email:
+        owner["email"] = email
+    if login_phone:
+        owner["login_phone"] = login_phone
     db = company_db(company)
     try:
         await prepare_company(db)
-        await db.settings.insert_one(default_settings(name, email, phone))
+        await db.settings.insert_one(default_settings(name, email or "", phone))
         await db.rates.insert_many([{
             "rate_id": new_id("rate"), "code": code, "category": category, "description": text, "unit": unit,
             "material_rate": m, "labour_rate": lab, "equipment_rate": eq, "wastage_pct": waste, "active": True,
             "updated_at": now_iso()} for code, category, text, unit, m, lab, eq, waste in STANDARD_RATES])
         await platform.companies.insert_one(dict(company))
-        await platform.users.insert_one({
-            "user_id": new_id("usr"), "company_id": company["company_id"], "name": owner_name, "email": email,
-            "phone": phone, "role": OWNER, "password_hash": password_hash, "is_active": True,
-            "must_change_password": must_change, "created_at": now_iso()})
+        await platform.users.insert_one(owner)
     except Exception:
         # Undo only what this call made: a random, brand-new database name.
         await platform.companies.delete_one({"company_id": company["company_id"]})
@@ -100,82 +107,52 @@ async def create_company(name: str, owner_name: str, email: str, phone: str, pas
     return company
 
 
+def login_phone_of(phone: str) -> str:
+    """The number a person signs in with: its last ten digits, so +91 98765 43210 and 9876543210 match."""
+    key = phone_key(phone)
+    if len(key) != 10:
+        raise HTTPException(status_code=400, detail="Enter a 10-digit mobile number")
+    return key
+
+
 class Signup(Body):
-    company_name: Name
-    owner_name: Name
-    email: Annotated[str, Field(max_length=200)]
-    phone: Phone = ""
+    name: Name
+    phone: Phone
+    business_name: Name
     password: Password
 
 
 @router.get("/context")
 async def context():
-    return {"product": PRODUCT, "signup_open": email_ready(), "email": email_ready()}
+    return {"product": PRODUCT, "signup_open": True, "email": email_ready()}
 
 
 @router.post("/signup")
-async def signup(body: Signup, request: Request):
-    if not email_ready():
-        raise HTTPException(status_code=503, detail="Sign-up is not open yet. Please contact Drawlead for an account.")
+async def signup(body: Signup, request: Request, response: Response):
+    """Opens the company at once, with its own database, and signs its owner in. Next: choose a plan."""
     limit(f"signup:{client_ip(request)}", 10, 3600)
-    email = clean_email(body.email)
+    key = login_phone_of(body.phone)
     check_password(body.password)
-    limit(f"signup-mail:{email}", 5, 3600)
-    if await platform.users.find_one({"email": email}, {"_id": 1}):
-        # The same answer on screen as for a new email, so nobody can test who has an account.
-        await send_email(email, f"You already have a {PRODUCT} account", email_page(
-            PRODUCT, "You already have an account",
-            "<p>You can sign in with this email. If you did not ask for this, ignore this email.</p>",
-            "Sign in", f"{site_url()}/login"))
-        return {"sent": True}
-    token = secrets.token_urlsafe(32)
-    await platform.signups.delete_many({"email": email, "status": "pending"})
-    await platform.signups.insert_one({
-        "token_hash": hash_token(token), "email": email, "company_name": body.company_name, "owner_name": body.owner_name,
-        "phone": body.phone, "password_hash": await hashed(body.password), "status": "pending", "created_at": now_iso(),
-        "expires_at": now() + timedelta(hours=LINK_HOURS)})
-    sent = await send_email(email, f"Confirm your email for {PRODUCT}", email_page(
-        PRODUCT, "Confirm your email",
-        f"<p>Hello {escape(body.owner_name)},</p><p>Press the button to open {PRODUCT} for "
-        f"<b>{escape(body.company_name)}</b>. The link works for {LINK_HOURS} hours.</p>",
-        "Confirm and start", f"{site_url()}/verify?token={token}"))
-    if not sent:
-        raise HTTPException(status_code=503, detail="We could not send the email. Please try again later.")
-    return {"sent": True}
-
-
-class TokenBody(Body):
-    token: Token
-
-
-@router.post("/signup/verify")
-async def verify(body: TokenBody, request: Request):
-    limit(f"verify:{client_ip(request)}", 30, 600)
-    key = {"token_hash": hash_token(body.token)}
-    # Only one request may create the company, even when the link is pressed twice.
-    found = await platform.signups.find_one_and_update(
-        {**key, "status": "pending", "expires_at": {"$gt": now()}}, {"$set": {"status": "creating"}})
-    if not found:
-        done = await platform.signups.find_one({**key, "status": "done"})
-        if done:
-            return {"email": done["email"]}
-        raise HTTPException(status_code=400, detail="This link is not valid any more. Please sign up again.")
+    taken = HTTPException(status_code=409, detail="This phone number already has an account. Please sign in.")
+    if await platform.users.find_one({"login_phone": key}, {"_id": 1}):
+        raise taken
     try:
-        await create_company(found["company_name"], found["owner_name"], found["email"], found["phone"], found["password_hash"])
-    except DuplicateKeyError:
-        await platform.signups.delete_one(key)
-        raise HTTPException(status_code=409, detail="This email already has an account. Please sign in.")
-    except Exception:
-        await platform.signups.update_one(key, {"$set": {"status": "pending"}})
-        raise
-    await platform.signups.update_one(key, {"$set": {"status": "done"}, "$unset": {"password_hash": ""}})
-    return {"email": found["email"]}
+        company = await create_company(body.business_name, body.name, "", body.phone, await hashed(body.password),
+                                       login_phone=key)
+    except DuplicateKeyError:  # the same number, sent twice at the same moment
+        raise taken
+    user = await platform.users.find_one({"company_id": company["company_id"], "role": OWNER})
+    await _start_session(user, request, response)
+    await audit(Ctx(user=user, company=company, db=company_db(company), ip=client_ip(request)),
+                "company.opened", "company", company["company_id"], f"Signed up {company['name']}")
+    return {"slug": company["slug"], "next": "choose_plan"}
 
 
 # ==================== Sign in and out ====================
 
 class Login(Body):
-    email: Annotated[str, Field(max_length=200)]
+    login: Annotated[str, Field(max_length=200)] = ""
+    email: Annotated[str, Field(max_length=200)] = ""  # older pages and tools send this
     password: Password
 
 
@@ -195,10 +172,12 @@ async def _start_session(user: dict, request: Request, response: Response):
 
 @router.post("/auth/login")
 async def login(body: Login, request: Request, response: Response):
-    email = body.email.strip().lower()
+    given = (body.login or body.email).strip().lower()
+    # An email, or the phone number the owner signed up with
+    query = {"email": given} if "@" in given else {"login_phone": phone_key(given) or "-"}
     limit(f"login-ip:{client_ip(request)}", 200, 300)
-    limit(f"login:{email}", 10, 300)
-    user = await platform.users.find_one({"email": email})
+    limit(f"login:{next(iter(query.values()))}", 10, 300)
+    user = await platform.users.find_one(query)
     if not user:
         await _wasted_check(body.password)
     if not user or not await matches(body.password, user["password_hash"]) or not user.get("is_active"):
@@ -227,7 +206,7 @@ async def me(ctx: Ctx = Depends(signed_in)):
     return {
         "user": {k: ctx.user.get(k) for k in ("user_id", "name", "email", "phone", "role")}
         | {"role_name": ROLES[ctx.user["role"]], "must_change_password": bool(ctx.user.get("must_change_password"))},
-        "company": {"name": ctx.company["name"]},
+        "company": {"name": ctx.company["name"], "slug": ctx.company.get("slug", ""), "plan": plan_state(ctx.company)},
         "permissions": sorted(ctx.perms),
     }
 
@@ -342,6 +321,7 @@ class NewUser(Body):
 @router.post("/users")
 async def add_user(body: NewUser, ctx: Ctx = Depends(allow("users.manage"))):
     _may_give(ctx, body.role)
+    await check_room(ctx.company)
     limit(f"add-user:{ctx.company['company_id']}", 60, 3600)
     password = easy_password()
     user = {"user_id": new_id("usr"), "company_id": ctx.company["company_id"], "name": body.name, "email": clean_email(body.email),
@@ -372,6 +352,8 @@ async def change_user(user_id: str, body: UserChange, ctx: Ctx = Depends(allow("
         raise HTTPException(status_code=400, detail="You cannot change your own role or switch off your own login")
     if "role" in change:
         _may_give(ctx, change["role"])
+    if change.get("is_active") is True:
+        await check_room(ctx.company)
     saved = await platform.users.find_one_and_update(
         {"user_id": user_id, "company_id": ctx.company["company_id"]}, {"$set": change}, projection=PUBLIC,
         return_document=ReturnDocument.AFTER)

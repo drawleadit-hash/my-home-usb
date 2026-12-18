@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Choice, Confirm, Empty, Field, Figure, Figures, Loaded, Modal, Notice, Page, Panel, Person, Pill, Segments, Table } from './ui';
 import { Bars } from './charts';
-import { ago, api, download, plural, rupees, shortRupees, todayIst, useAction, useLoad, useSlow, when } from './lib';
+import { ago, api, download, planText, plural, rupees, shortRupees, todayIst, useAction, useLoad, useSlow, when } from './lib';
 import { BusyButton, Facts, Pager, SearchBox } from './kit';
 import { PasswordForm } from './Welcome';
 import { useSession } from './session';
@@ -194,7 +194,7 @@ export function Account() {
   return (
     <Page title="My account" className="max-w-3xl">
       <div className="space-y-5">
-        <Panel title="About me"><Facts items={[['Name', user.name], ['Email', user.email], ['Role', user.role_name], ['Company', company.name], ['Phone', user.phone], ['Access', plural(permissions.length, 'permission')]]} /></Panel>
+        <Panel title="About me"><Facts items={[['Name', user.name], ['Email', user.email], ['Role', user.role_name], ['Company', company.name], ['Plan', planText(company.plan)], ['Phone', user.phone], ['Access', plural(permissions.length, 'permission')]]} /></Panel>
         <Panel title="Change my password" about="Other devices are signed out."><div className="max-w-sm"><PasswordForm onDone={refresh} /></div></Panel>
       </div>
     </Page>

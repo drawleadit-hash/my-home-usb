@@ -9,15 +9,48 @@ estimate → proposal → quotation → follow-up → won or lost.
 - It never reads or writes the ERP database. Accounts are in `drawlead_presale`; each customer company has its own
   database, `ps_<16 letters and numbers>`.
 
+## Sign-up, plans and trial
+
+1. `/pre-sale/signup`: name, phone number, business name and password. The company and its own database are made at
+   once and the owner is signed in. They sign in again with that phone number (any form: `+91 98765 43210` works).
+2. `/pre-sale/plans`: Starter, Growth or Business, each with "Try 30 days free". Choosing starts the trial.
+3. The company's own address opens: `/pre-sale/<business-name>`, for example `/pre-sale/sri-ram-builders`. The sign-in
+   page there shows the business name. A second company with the same name gets `-2`.
+4. When the 30 days are over, its people see only "Your free trial has ended" until Drawlead marks it as paid. Nothing
+   is deleted.
+
+Plans, prices, login limits and the trial length are in `backend/presale/plans.py`. A login limit counts active
+logins: Starter 3, Growth 10, Business no limit. Companies opened by hand (below) have no plan and no limit.
+An owner who signed up by phone has no email, so "forgot password" cannot reach them: give them a new password in
+SaaS Super Admin.
+
+## SaaS Super Admin (`/saas-admin`)
+
+Drawlead's page for all SaaS products; today only Pre-Sales. It shows every company with its owner, phone number,
+plan, trial days left, logins and number of leads. There you can change the plan, add days to a trial or set its end
+date, mark a company as paid, switch it off or on, and make a new password for its owner. Every change is listed
+under "Recent changes".
+
+- Code: `backend/saas_admin/` (API `/api/saas-admin`) and `frontend/src/saasadmin/`
+- Its own logins and cookie, in its own database `drawlead_saas_admin` (`SAAS_ADMIN_DB_NAME`). The ERP Super Admin
+  login does not open it, and the ERP Super Admin is unchanged.
+- Make a login, or a new password for one (prints the password when `SAAS_ADMIN_PASSWORD` is not set):
+
+      venv/bin/python -m saas_admin.create_admin admin@drawlead.com "Your name"
+
+  Or in GitHub, under Actions: "Make a SaaS Super Admin login", with the password in the secret `SAAS_ADMIN_PASSWORD`.
+
 ## Settings on the server (`backend/.env`, all optional)
 
 | Name | Use |
 |---|---|
-| `RESEND_API_KEY`, `SENDER_EMAIL` | Sends the sign-up and password emails. Without the key, sign-up is closed. |
+| `RESEND_API_KEY`, `SENDER_EMAIL` | Sends the "forgot password" emails. Sign-up does not need email. |
 | `PRESALE_PUBLIC_URL` | Address in emails. Standard: `https://construction.drawlead.com/pre-sale` |
 | `PRESALE_DB_NAME` | Accounts database. Standard: `drawlead_presale` |
+| `SAAS_ADMIN_DB_NAME` | SaaS Super Admin logins. Standard: `drawlead_saas_admin` |
 
-The MongoDB user must be allowed to create databases. The backup must include `drawlead_presale` and all `ps_*` databases.
+The MongoDB user must be allowed to create databases. The backup must include `drawlead_presale`,
+`drawlead_saas_admin` and all `ps_*` databases.
 
 ## Open a company without email
 
@@ -43,7 +76,7 @@ Needs a local MongoDB. It does not use `backend/.env`, so it cannot reach the li
     cd ../backend
     venv/Scripts/python -m presale.run_local --mongo-port 27018
 
-Open http://localhost:8765/pre-sale. Emails are saved in `backend/.presale-local/mail`.
+Open http://localhost:8765/pre-sale, and http://localhost:8765/saas-admin. Emails are saved in `backend/.presale-local/mail`.
 
 ## Tests
 

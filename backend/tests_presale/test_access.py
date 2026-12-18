@@ -61,7 +61,7 @@ def test_each_role_can_do_only_its_work(acme, method, path, body, allowed):
 def test_every_address_needs_a_login(world):
     """Walks over the real list of routes, so a new one cannot be forgotten."""
     from server import app
-    public = {"/context", "/signup", "/signup/verify", "/auth/login", "/auth/logout", "/auth/forgot", "/auth/reset"}
+    public = {"/context", "/signup", "/plans", "/company/{slug}", "/auth/login", "/auth/logout", "/auth/forgot", "/auth/reset"}
     seen = 0
     for route in app.routes:
         if not getattr(route, "path", "").startswith("/api/pre-sale"):
@@ -172,8 +172,9 @@ def test_companies_are_separate(acme, zeta, flow):
     boss.refused(404, "POST", f"/users/{acme.executive.id}/password")
     for path in ("/leads", "/estimates", "/proposals", "/quotations", "/visits?state=all", "/followups?state=all"):
         assert boss.ok("GET", path)["total"] == 0, path
-    emails = {u["email"] for u in boss.ok("GET", "/users")}
-    assert len(emails) == 5 and all(e.endswith(f"@{zeta.tag}.example.com") for e in emails)
+    logins = [u.get("email") or u["phone"] for u in boss.ok("GET", "/users")]
+    assert len(logins) == 5 and logins[0] == zeta.owner.user["phone"]  # the owner signed up with a phone number
+    assert all(e.endswith(f"@{zeta.tag}.example.com") for e in logins[1:])
     assert acme.tag not in boss.call("GET", "/audit?size=100").text
     # Work cannot be given to a person of another company
     mine = boss.ok("POST", "/leads", lead_body())["lead_id"]
@@ -287,13 +288,13 @@ def test_forgotten_password(acme, world):
 
 
 def test_many_wrong_passwords_are_stopped(acme, world):
-    body = {"email": acme.owner.user["email"], "password": "wrong-pass-1"}
+    body = {"login": acme.owner.user["phone"], "password": "wrong-pass-1"}
     codes = [world.nobody.call("POST", "/auth/login", body).status_code for _ in range(12)]
     assert codes[0] == 401 and codes[-1] == 429
 
 
 def test_cookie_flags_and_other_websites(acme, world):
-    r = world.nobody.call("POST", "/auth/login", {"email": acme.owner.user["email"], "password": PASSWORD})
+    r = world.nobody.call("POST", "/auth/login", {"login": acme.owner.user["phone"], "password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
     for flag in ("httponly", "samesite=strict", "secure", "path=/api/pre-sale"):
         assert flag in cookie
@@ -301,17 +302,11 @@ def test_cookie_flags_and_other_websites(acme, world):
     assert r.status_code == 403
 
 
-def test_sign_up_twice_with_one_email(world, acme):
-    email = acme.owner.user["email"]
+def test_sign_up_twice_with_one_phone(world, acme):
     before = world.pdb.companies.count_documents({})
-    world.nobody.ok("POST", "/signup", {"company_name": "Copy", "owner_name": "Copy Cat", "email": email, "password": PASSWORD})
-    assert "already have an account" in world.mail(email) and world.pdb.companies.count_documents({}) == before
-
-
-def test_sign_up_is_closed_without_email(world, monkeypatch):
-    monkeypatch.setenv("MAIL_OUTBOX_DIR", "")
-    assert world.nobody.ok("GET", "/context")["signup_open"] is False
-    world.nobody.refused(503, "POST", "/signup", {"company_name": "No Mail", "owner_name": "No Mail", "email": "a@example.com", "password": PASSWORD})
+    detail = world.nobody.refused(409, "POST", "/signup", {"name": "Copy Cat", "phone": "+91 " + acme.owner.user["phone"],
+                                                           "business_name": "Copy", "password": PASSWORD})
+    assert "already has an account" in detail and world.pdb.companies.count_documents({}) == before
 
 
 # ==================== Bad input ====================

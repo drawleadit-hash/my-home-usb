@@ -24,10 +24,10 @@ if not re.match(r"^mongodb://(127\.0\.0\.1|localhost)(:\d+)?/?$", MONGO):
 
 WORK = Path(tempfile.mkdtemp(prefix="presale-tests-"))
 RUN = uuid.uuid4().hex[:8]
-ERP_DB, PLATFORM_DB = f"presale_test_erp_{RUN}", f"presale_test_{RUN}"
+ERP_DB, PLATFORM_DB, ADMIN_DB = f"presale_test_erp_{RUN}", f"presale_test_{RUN}", f"saas_admin_test_{RUN}"
 # Set before the app is imported. Values already set win over backend/.env.
 os.environ.update({
-    "MONGO_URL": MONGO, "DB_NAME": ERP_DB, "PRESALE_DB_NAME": PLATFORM_DB, "APP_ENV": "development",
+    "MONGO_URL": MONGO, "DB_NAME": ERP_DB, "PRESALE_DB_NAME": PLATFORM_DB, "SAAS_ADMIN_DB_NAME": ADMIN_DB, "APP_ENV": "development",
     "SECRET_KEY": "test-only-key-" + "x" * 40, "JWT_SECRET": "", "LOCAL_UPLOAD_DIR": str(WORK / "uploads"),
     "MAIL_OUTBOX_DIR": str(WORK / "mail"), "RESEND_API_KEY": "", "DEMO_MODE": "false", "CORS_ORIGINS": "http://testserver",
     "PRESALE_PUBLIC_URL": "http://testserver/pre-sale",
@@ -98,29 +98,51 @@ class World:
         files = sorted((WORK / "mail").glob(f"*_{email}.html"))
         return files[-1].read_text(encoding="utf-8") if files else ""
 
-    def login(self, email, password=PASSWORD):
+    def login(self, login, password=PASSWORD):
+        """`login` is an email, or the phone number an owner signed up with."""
         reset_limits()
-        r = self.nobody.call("POST", "/auth/login", {"email": email, "password": password})
+        r = self.nobody.call("POST", "/auth/login", {"login": login, "password": password})
         assert r.status_code == 200, r.text
         person = Person(self.client, r.cookies["presale_session"])
         person.user = person.ok("GET", "/auth/me")["user"]
         return person
 
-    def company(self):
-        """A new company through the real sign-up, with one person in each role."""
+    def signup(self, business=None, phone=None, plan="business"):
+        """A company through the real sign-up page: (owner signed in, business name, phone)."""
+        reset_limits()
+        business = business or f"Company {uuid.uuid4().hex[:8]}"
+        phone = phone or str(next(_owner_phone))
+        r = self.nobody.call("POST", "/signup", {"name": "Olivia Owner", "phone": phone, "business_name": business,
+                                                 "password": PASSWORD})
+        assert r.status_code == 200, r.text
+        owner = Person(self.client, r.cookies["presale_session"])
+        if plan:
+            owner.ok("POST", "/plan", {"plan": plan})
+        owner.user = owner.ok("GET", "/auth/me")["user"]
+        return owner, business, phone
+
+    def company(self, manual=False):
+        """A new company with one person in each role. Through the real sign-up (Business
+        plan, in its trial), or `manual`: opened by hand with an email, as create_company.py does."""
         reset_limits()
         tag = uuid.uuid4().hex[:8]
-        email = f"owner@{tag}.example.com"
-        self.nobody.ok("POST", "/signup", {"company_name": f"Company {tag}", "owner_name": "Olivia Owner", "email": email, "password": PASSWORD})
-        token = re.search(r"verify\?token=([\w-]+)", self.mail(email)).group(1)
-        self.nobody.ok("POST", "/signup/verify", {"token": token})
-        return Company(self, tag, email)
+        if manual:
+            from presale.accounts import create_company, hashed
+            email = f"owner@{tag}.example.com"
+            portal = self.client.portal
+            portal.call(create_company, f"Company {tag}", "Olivia Owner", email, "", portal.call(hashed, PASSWORD))
+            return Company(self, tag, self.login(email))
+        owner, _, _ = self.signup(f"Company {tag}")
+        return Company(self, tag, owner)
+
+
+_owner_phone = iter(range(8000000001, 8999999999))
 
 
 class Company:
-    def __init__(self, world, tag, email):
+    def __init__(self, world, tag, owner):
         self.world, self.tag = world, tag
-        self.owner = world.login(email)
+        self.owner = owner
         self.record = world.pdb.companies.find_one({"name": f"Company {tag}"})
         self.db = world.mongo[self.record["db_name"]]
         self.executive = self.add("presales_executive", "Esha Executive")
@@ -214,6 +236,7 @@ def world():
             if re.fullmatch(r"ps_[0-9a-f]{16}", company["db_name"]):
                 w.mongo.drop_database(company["db_name"])
         w.mongo.drop_database(PLATFORM_DB)
+        w.mongo.drop_database(ADMIN_DB)
         w.mongo.drop_database(ERP_DB)
 
 

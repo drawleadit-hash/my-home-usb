@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
-import { ago, api, hourIst, initials, when } from './lib';
+import { ago, api, hourIst, initials, planText, when } from './lib';
 import { SearchBox } from './kit';
 import { useSession } from './session';
 import { Mark } from './Welcome';
@@ -45,6 +45,9 @@ function SideMenu({ onGo }) {
         <span className="min-w-0 leading-tight">
           <span className="line-clamp-2 text-[15px] font-semibold text-sidebar-strong" data-testid="company-name">{company.name}</span>
           <span className="block text-xs text-sidebar-muted">Pre-Sales</span>
+          {company.plan?.status === 'trial' && (
+            <span className="mt-1 block text-xs font-medium text-primary-strong" data-testid="trial-days">{planText(company.plan)}</span>
+          )}
         </span>
       </Link>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
