@@ -21,7 +21,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          script_stop: true
+          # No script_stop: it adds a line after every line, also inside the nginx file below. set -e stops on errors.
           script: |
             set -eu
             DOMAIN=construtionlanding.drawlead.com
