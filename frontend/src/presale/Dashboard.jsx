@@ -70,8 +70,8 @@ function Pipeline({ data }) {
   const [title, text, yes, to] = attention(data, can);
   const actions = [
     can('leads.create') && ['New lead', '/leads?new=1', Plus, 'new-enquiry'],
-    can('presale.view') && ['Pre-sale', TRACKS.presale.path, Headset],
-    can('sale.view') && ['Sale', TRACKS.sale.path, BriefcaseBusiness],
+    can('presale.view') && [TRACKS.presale.name, TRACKS.presale.path, Headset],
+    can('sale.view') && [TRACKS.sale.name, TRACKS.sale.path, BriefcaseBusiness],
   ].filter(Boolean);
   return (
     <section className="relative flex min-w-0 flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-[#B14E2F] via-[#A3472A] to-[#6B2D1B] p-5 text-white shadow-brand-lg sm:p-6" data-testid="hero">

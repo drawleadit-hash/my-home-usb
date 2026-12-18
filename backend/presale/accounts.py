@@ -205,6 +205,9 @@ async def logout(request: Request, response: Response):
 
 @router.get("/auth/me")
 async def me(ctx: Ctx = Depends(signed_in)):
+    from presale.workspace import apply_sections
+    if not ctx.user.get("must_change_password"):
+        await apply_sections(ctx, "")  # no permissions of sections switched off in Creation
     return {
         "user": {k: ctx.user.get(k) for k in ("user_id", "name", "email", "phone", "role")}
         | {"role_name": ROLES[ctx.user["role"]], "must_change_password": bool(ctx.user.get("must_change_password"))},

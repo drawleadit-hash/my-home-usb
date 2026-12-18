@@ -96,8 +96,8 @@ export default function LeadForm({ lead, track = '', onClose, onSaved }) {
               {manages && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setBox('manage')} data-testid="manage-fields"><Pencil /> Manage</Button>}
             </div>
           )}
-          {fields.map((field) => (
-            <Field key={field.field_id} label={field.label} htmlFor={`field-${field.field_id}`} className={field.field_type === 'textarea' ? 'sm:col-span-2' : ''}>
+          {fields.filter((field) => !field.hidden).map((field) => (
+            <Field key={field.field_id} label={field.label} required={!!field.required} htmlFor={`field-${field.field_id}`} className={field.field_type === 'textarea' ? 'sm:col-span-2' : ''}>
               <CustomFieldBox field={field} form={form} setForm={setForm} />
             </Field>
           ))}

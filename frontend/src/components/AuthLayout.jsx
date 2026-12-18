@@ -8,6 +8,26 @@ const HIGHLIGHTS = [
   { icon: ShoppingCart, title: 'Procurement', text: 'Orders, vendors and site receipts in sync.' },
 ];
 
+// The brick glow and faint grid behind the dark brand panel. Its parent needs
+// `relative overflow-hidden bg-ink-950`. Also used by Pre-Sales and the public site.
+export function AuthBackdrop() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+      <div className="absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-[#B14E2F]/30 blur-[120px]" />
+      <div className="absolute -bottom-48 right-[-120px] h-[480px] w-[480px] rounded-full bg-[#B14E2F]/12 blur-[110px]" />
+      <div
+        className="absolute inset-0 opacity-[0.07]"
+        style={{
+          backgroundImage: 'linear-gradient(to right, #fff 1px, transparent 1px), linear-gradient(to bottom, #fff 1px, transparent 1px)',
+          backgroundSize: '56px 56px',
+          maskImage: 'radial-gradient(ellipse at 30% 40%, black 20%, transparent 75%)',
+          WebkitMaskImage: 'radial-gradient(ellipse at 30% 40%, black 20%, transparent 75%)',
+        }}
+      />
+    </div>
+  );
+}
+
 // Split-screen shell for the signed-out screens: brand panel on the left
 // (desktop only), the form column on the right.
 export function AuthLayout({ children, footer = null }) {
@@ -15,19 +35,7 @@ export function AuthLayout({ children, footer = null }) {
   return (
     <div className="min-h-screen bg-background lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
       <aside className="relative hidden overflow-hidden bg-ink-950 p-12 text-white lg:flex lg:flex-col lg:justify-between xl:p-16">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-          <div className="absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-[#B14E2F]/30 blur-[120px]" />
-          <div className="absolute -bottom-48 right-[-120px] h-[480px] w-[480px] rounded-full bg-[#B14E2F]/12 blur-[110px]" />
-          <div
-            className="absolute inset-0 opacity-[0.07]"
-            style={{
-              backgroundImage: 'linear-gradient(to right, #fff 1px, transparent 1px), linear-gradient(to bottom, #fff 1px, transparent 1px)',
-              backgroundSize: '56px 56px',
-              maskImage: 'radial-gradient(ellipse at 30% 40%, black 20%, transparent 75%)',
-              WebkitMaskImage: 'radial-gradient(ellipse at 30% 40%, black 20%, transparent 75%)',
-            }}
-          />
-        </div>
+        <AuthBackdrop />
 
         <div className="relative flex items-center gap-3">
           <AppMark branding={branding} className="h-10 w-10 shrink-0" />

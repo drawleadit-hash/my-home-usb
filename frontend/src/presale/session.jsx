@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { BASE, SLUG, api, onSignInAgain, openCompany } from './lib';
+import { BASE, SLUG, api, applyWorkspace, forgetPlan, onSignInAgain, openCompany } from './lib';
 
 const Session = createContext(null);
 export const useSession = () => useContext(Session);
@@ -16,6 +16,8 @@ export function SessionProvider({ children }) {
         return;
       }
       const plan = me.company.plan?.status;
+      // A plan chosen on the public site matters only until this company has one.
+      if (plan !== 'choose') forgetPlan();
       if (plan === 'choose' || plan === 'trial_over') {
         setState({ status: plan === 'choose' ? 'choose_plan' : 'trial_over', ...me });
         return;
@@ -27,6 +29,7 @@ export function SessionProvider({ children }) {
         return;
       }
       const [options, team] = await Promise.all([api.get('/options', { quiet: true }), api.get('/team', { quiet: true })]);
+      applyWorkspace(options.data.workspace);
       setState({ status: 'in', ...me, options: options.data, team: team.data });
     } catch (error) {
       // Only a clear "no" signs a person out. A network problem keeps the page.

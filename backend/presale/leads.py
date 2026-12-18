@@ -12,7 +12,7 @@ from presale.engine import lead_score
 from presale.lead_fields import clean_values, get_fields
 from presale.fields import Amount, Body, Day, Email, Key, Name, Phone, Short, Size, Text, page_of, phone_key, search_filter
 from presale.settings import date_range, get_settings
-from presale.stages import CLOSED, OPEN, ORDER, STAGES, TRACKS, track_of
+from presale.stages import CLOSED, ORDER, book, track_of
 from presale.store import new_id, next_number, now_iso, today
 
 router = APIRouter()
@@ -33,7 +33,7 @@ async def lead_query(ctx: Ctx, search="", stage="", owner="", source="", rating=
     parts = [{"archived": archived}, lead_scope(ctx), {"track": track} if track else None,
              search_filter(search, ["name", "company_name", "phone", "email", "number", "location", "city"])]
     if stage == "open":
-        parts.append({"stage": {"$in": OPEN}})
+        parts.append({"stage": {"$nin": list(CLOSED)}})  # also the company's own stages
     elif stage:
         parts.append({"stage": stage})
     for key, value in (("owner_id", owner), ("source", source), ("rating", rating), ("project_type", project_type)):
@@ -72,13 +72,15 @@ async def with_next_followup(ctx: Ctx, rows: List[dict]) -> List[dict]:
     return rows
 
 
-def stages_of(track: str) -> dict:
-    """The stages of one part, with how it ends: Sale ends onboarded or lost, Pre-sale lost."""
+def stages_of(ctx: Ctx, track: str) -> dict:
+    """The company's stages of one part, with how it ends: Sale ends onboarded or lost, Pre-sale lost."""
+    stages = book(ctx)
+    ends = {k: stages.name(k) for k in CLOSED}
     if track == "presale":
-        return {**TRACKS["presale"], "lost": CLOSED["lost"]}
+        return {**stages.track("presale"), "lost": ends["lost"]}
     if track == "sale":
-        return {**TRACKS["sale"], **CLOSED}
-    return STAGES
+        return {**stages.track("sale"), **ends}
+    return {**stages.track("presale"), **stages.track("sale"), **ends}
 
 
 @router.get("/leads")
@@ -98,12 +100,12 @@ async def summary(filters: dict = Depends(lead_filters), ctx: Ctx = Depends(curr
     sums = {s["_id"]: s async for s in ctx.db.leads.aggregate([
         {"$match": query}, {"$group": {"_id": "$stage", "count": {"$sum": 1}, "value": {"$sum": "$value"}}}])}
     ratings = {s["_id"]: s async for s in ctx.db.leads.aggregate([
-        {"$match": {"$and": [query, {"stage": {"$in": OPEN}}]}},
+        {"$match": {"$and": [query, {"stage": {"$nin": list(CLOSED)}}]}},
         {"$group": {"_id": "$rating", "count": {"$sum": 1}, "value": {"$sum": "$value"}}}])}
     return {
         "total": sum(s["count"] for s in sums.values()), "value": sum(s["value"] for s in sums.values()),
         "stages": [{"stage": k, "name": n, "count": sums.get(k, {}).get("count", 0), "value": sums.get(k, {}).get("value", 0)}
-                   for k, n in stages_of(filters["track"]).items()],
+                   for k, n in stages_of(ctx, filters["track"]).items()],
         "ratings": {k: {"count": ratings.get(k, {}).get("count", 0), "value": ratings.get(k, {}).get("value", 0)}
                     for k in ("hot", "warm", "cold")},
     }
@@ -116,7 +118,7 @@ async def board(filters: dict = Depends(lead_filters), ctx: Ctx = Depends(curren
     sums = {s["_id"]: s async for s in ctx.db.leads.aggregate([
         {"$match": query}, {"$group": {"_id": "$stage", "count": {"$sum": 1}, "value": {"$sum": "$value"}}}])}
     columns = []
-    for stage, name in stages_of(filters["track"]).items():
+    for stage, name in stages_of(ctx, filters["track"]).items():
         rows = await ctx.db.leads.find({"$and": [query, {"stage": stage}]}, {"_id": 0, **ROW}).sort("stage_at", -1).limit(30).to_list(30)
         columns.append({"stage": stage, "name": name, "count": sums.get(stage, {}).get("count", 0),
                         "value": sums.get(stage, {}).get("value", 0), "rows": await with_names(ctx, rows)})
@@ -145,7 +147,7 @@ async def export_leads(filters: dict = Depends(lead_filters), ctx: Ctx = Depends
          "Budget from", "Budget to", "Stage", "Rating", "Score", "Value", "Owner", "Estimator", "Created", "Lost reason"],
         [[r["number"], r["name"], r["company_name"], r["phone"], r["email"], r["source"], r["project_type"], r.get("address", ""),
           r.get("city", ""), r.get("state", ""), r["location"],
-          r["area_sqft"], r["budget_min"], r["budget_max"], STAGES[r["stage"]], r.get("rating") or "", r.get("score"), r["value"],
+          r["area_sqft"], r["budget_min"], r["budget_max"], book(ctx).name(r["stage"]), r.get("rating") or "", r.get("score"), r["value"],
           r["owner_name"], r["estimator_name"], r["created_at"][:10], (r.get("lost") or {}).get("reason", "")] for r in rows])
 
 
@@ -180,6 +182,7 @@ class NewLead(LeadBody):
 
 async def check_lead(ctx: Ctx, body: LeadBody, old: Optional[dict] = None) -> dict:
     """Checks the form and gives the fields as they are saved."""
+    new = old is None
     old = old or {}
     old_source = old.get("source", "")
     if not body.phone:
@@ -189,7 +192,7 @@ async def check_lead(ctx: Ctx, body: LeadBody, old: Optional[dict] = None) -> di
     if body.source != old_source and body.source not in (await get_settings(ctx))["sources"]:
         raise HTTPException(status_code=400, detail="Choose a source from the list")
     data = body.model_dump(include=set(LeadBody.model_fields))
-    data["custom_fields"] = clean_values(await get_fields(ctx), body.custom_fields, old.get("custom_fields") or {})
+    data["custom_fields"] = clean_values(await get_fields(ctx), body.custom_fields, old.get("custom_fields") or {}, new=new)
     # The place shown in lists and searched: city and state, or what was typed as the place.
     data["location"] = ", ".join(x for x in (body.city, body.state) if x) or body.location
     return data

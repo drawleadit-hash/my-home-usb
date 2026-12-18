@@ -63,6 +63,7 @@ PERMISSIONS = [
     ("settings.manage", "Management", "Change Pre-Sales settings"),
     ("users.manage", "Management", "Add people and change their roles"),
     ("audit.view", "Management", "See the audit log"),
+    ("workspace.design", "Management", "Design the workspace in Creation"),
 ]
 ALL = frozenset(p[0] for p in PERMISSIONS)
 
@@ -124,6 +125,7 @@ class Ctx:
     db: object
     perms: frozenset = field(default_factory=frozenset)
     ip: str = ""
+    workspace: Optional[dict] = None  # the applied design from Creation; None: the standard
 
     @property
     def uid(self) -> str:
@@ -168,11 +170,13 @@ async def signed_in(request: Request) -> Ctx:
                ip=client_ip(request))
 
 
-async def current(ctx: Ctx = Depends(signed_in)) -> Ctx:
+async def current(request: Request, ctx: Ctx = Depends(signed_in)) -> Ctx:
     if ctx.user.get("must_change_password"):
         raise HTTPException(status_code=403, detail={"code": "must_change_password",
                                                      "message": "Choose your own password first."})
     gate(ctx.company)  # a plan is chosen and the trial has not ended
+    from presale.workspace import apply_sections
+    await apply_sections(ctx, request.url.path)  # sections switched off in Creation
     return ctx
 
 

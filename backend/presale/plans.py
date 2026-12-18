@@ -36,7 +36,7 @@ PlanKey = Literal["starter", "growth", "business"]
 RESERVED = frozenset({
     "login", "signup", "verify", "forgot", "reset", "plans", "trial-ended", "leads", "follow-ups", "visits",
     "estimates", "rates", "proposals", "quotations", "reports", "people", "audit", "settings", "account",
-    "api", "static", "admin", "saas-admin", "pre-sale", "company", "help", "app", "www",
+    "api", "static", "admin", "saas-admin", "pre-sale", "company", "help", "app", "www", "creation",
 })
 SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
 

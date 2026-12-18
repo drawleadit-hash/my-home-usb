@@ -6,11 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Choice, Empty, Field, Loaded, Modal, Panel, Pill } from './ui';
-import { FOLLOW_KINDS, ago, api, fromBox, inDays, nameOf, toBox, useAction, useLoad, when } from './lib';
+import { FOLLOW_KINDS, FOLLOW_KINDS_ON, ago, api, fromBox, inDays, nameOf, toBox, useAction, useLoad, when } from './lib';
 import { BusyButton, Check, Pager } from './kit';
 import { usePeople, useSession } from './session';
 
-const Kind = ({ value, onChange, id = 'kind' }) => <Field label="How" htmlFor={id}><Choice id={id} value={value} onChange={onChange} options={FOLLOW_KINDS} /></Field>;
+const Kind = ({ value, onChange, id = 'kind' }) => <Field label="How" htmlFor={id}><Choice id={id} value={value} onChange={onChange} options={FOLLOW_KINDS_ON.some(([k]) => k === value) ? FOLLOW_KINDS_ON : [...FOLLOW_KINDS_ON, ...FOLLOW_KINDS.filter(([k]) => k === value)]} /></Field>;
 const Due = ({ value, onChange, id = 'due' }) => <Field label="When" htmlFor={id} required><Input id={id} type="datetime-local" required value={value} onChange={(e) => onChange(e.target.value)} /></Field>;
 
 /** Plan a follow-up, or change one when `followup` is given. */

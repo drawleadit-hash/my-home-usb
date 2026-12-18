@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 export const RESERVED = new Set([
   'login', 'signup', 'verify', 'forgot', 'reset', 'plans', 'trial-ended', 'leads', 'follow-ups', 'visits',
   'estimates', 'rates', 'proposals', 'quotations', 'reports', 'people', 'audit', 'settings', 'account',
-  'api', 'static', 'admin', 'saas-admin', 'pre-sale', 'company', 'help', 'app', 'www',
+  'api', 'static', 'admin', 'saas-admin', 'pre-sale', 'company', 'help', 'app', 'www', 'creation',
 ]);
 const first = (window.location.pathname.split('/')[2] || '').toLowerCase();
 /** The company address in this page's URL, or ''. */
@@ -17,6 +17,23 @@ export const SLUG = first && !RESERVED.has(first) && /^[a-z0-9-]{1,40}$/.test(fi
 /** Pages live under this path. The product has its own login, kept in its own cookie. */
 export const ROOT = '/pre-sale';
 export const BASE = SLUG ? `${ROOT}/${SLUG}` : ROOT;
+
+/**
+ * The plan chosen on the public site (?plan=growth on the sign-up or sign-in address). It is
+ * kept for this tab through sign-up, sign-in and the move to the company's address, and the
+ * Plans page offers it first. The server still decides: a trial starts only once.
+ */
+const PLAN_KEY = 'presale:plan';
+const PLAN_KEYS = ['starter', 'growth', 'business'];
+export function rememberPlan(key) {
+  if (PLAN_KEYS.includes(key)) { try { sessionStorage.setItem(PLAN_KEY, key); } catch { /* private mode */ } }
+}
+export function chosenPlan() {
+  try { const key = sessionStorage.getItem(PLAN_KEY); return PLAN_KEYS.includes(key) ? key : ''; } catch { return ''; }
+}
+export function forgetPlan() {
+  try { sessionStorage.removeItem(PLAN_KEY); } catch { /* private mode */ }
+}
 
 /** Opens the same page under the company's own address (a full load: the router's base changes). */
 export function openCompany(slug, inner = '/') {
@@ -240,5 +257,41 @@ export const PROJECT_TYPES = {
 };
 export const QUALITIES = [['basic', 'Basic'], ['standard', 'Standard'], ['premium', 'Premium'], ['luxury', 'Luxury']];
 export const FOLLOW_KINDS = [['call', 'Call'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['meeting', 'Meeting'], ['other', 'Other']];
+/** The kinds a new follow-up can have (Creation can switch some off; old follow-ups keep theirs). */
+export const FOLLOW_KINDS_ON = [...FOLLOW_KINDS];
+
+// ==================== The company's own workspace (designed in Creation) ====================
+
+/** The applied design: sections of the menu, stage colours. Filled by applyWorkspace. */
+export const WORKSPACE = { version: 0, sections: [] };
+export const STAGE_COLORS = {};
+export const sectionOf = (key) => WORKSPACE.sections.find((s) => s.key === key);
+/** Is the section on? Unknown sections (or no design yet) count as on, except the ones that start off. */
+export const sectionOn = (key) => sectionOf(key)?.enabled ?? true;
+export const sectionLabel = (key, fallback) => sectionOf(key)?.label || fallback;
+
+/**
+ * Puts the company's design into the shared lists above, so every page that already reads
+ * them (lists, the board, the lead, the dashboard) shows the company's own names, order and
+ * stages without changes of its own. Called by the session, and by Creation's preview.
+ */
+export function applyWorkspace(ws) {
+  if (!ws) return;
+  const fill = (list, rows) => list.splice(0, list.length, ...rows);
+  const on = (rows) => rows.filter((r) => r.enabled).map((r) => [r.key, r.label]);
+  fill(PRESALE_STAGES, on(ws.stages.presale));
+  fill(SALE_STAGES, on(ws.stages.sale));
+  fill(STAGES, [...PRESALE_STAGES, ...SALE_STAGES]);
+  [...ws.stages.presale, ...ws.stages.sale, ...ws.stages.closed].forEach((r) => {
+    STAGE_NAMES[r.key] = r.label;
+    STAGE_COLORS[r.key] = r.color;
+  });
+  WORKSPACE.version = ws.version;
+  fill(WORKSPACE.sections, ws.sections);
+  TRACKS.presale.name = sectionLabel('presale', 'Pre-sale');
+  TRACKS.sale.name = sectionLabel('sale', 'Sale');
+  fill(FOLLOW_KINDS, ws.followup_kinds.map((k) => [k.key, k.label]));
+  fill(FOLLOW_KINDS_ON, ws.followup_kinds.filter((k) => k.enabled).map((k) => [k.key, k.label]));
+}
 export const UNITS = ['sqft', 'sqm', 'cft', 'cum', 'rft', 'rmt', 'kg', 'ton', 'nos', 'set', 'ls', 'bag', 'litre', 'day', 'month'].map((u) => [u, u]);
 export const nameOf = (pairs, key) => pairs.find(([k]) => k === key)?.[1] || key || '';

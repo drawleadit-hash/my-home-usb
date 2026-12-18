@@ -45,16 +45,19 @@ async def _save(ctx: Ctx, fields: List[dict]):
     await ctx.db.settings.update_one({"_id": "lead_fields"}, {"$set": {"fields": fields}}, upsert=True)
 
 
-def clean_values(fields: List[dict], values: Dict[str, Any], old: Dict[str, Any]) -> Dict[str, Any]:
+def clean_values(fields: List[dict], values: Dict[str, Any], old: Dict[str, Any], new: bool = False) -> Dict[str, Any]:
     """The values of the custom fields as they are saved. Unknown and empty ones are left out.
-    A choice that was taken out of a list stays on the leads that already have it."""
+    A choice that was taken out of a list stays on the leads that already have it. A field marked
+    required in Creation must be filled on a new lead (older leads are not blocked by it)."""
     found = {}
     for field in fields:
         key = field["field_id"]
-        if field.get("builtin") or key not in values:
+        if field.get("builtin"):
             continue
-        value = values[key]
+        value = values.get(key)
         if value is None or (isinstance(value, str) and not value.strip()):
+            if field.get("required") and new and not field.get("hidden"):
+                raise HTTPException(status_code=400, detail=f"Fill in {field['label']}")
             continue
         kind, label = field["field_type"], field["label"]
         if kind == "number":

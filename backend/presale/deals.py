@@ -13,7 +13,7 @@ from presale.fields import Amount, Body, Day, Key, Short, Text
 from presale.leads import save_value
 from presale.pdf import number
 from presale.settings import get_settings
-from presale.stages import FREE, PRESALE, SALE, STAGES, set_stage, track_of
+from presale.stages import CLOSED, book, set_stage, track_of
 from presale.store import now_iso, today
 
 router = APIRouter()
@@ -42,7 +42,8 @@ async def move_stage(lead_id: str, body: StageBody, ctx: Ctx = Depends(allow("le
     """Any stage of the lead's own part, forward or back."""
     lead = await load_lead(ctx, lead_id, change=True)
     before, track = lead["stage"], track_of(lead)
-    if body.stage not in FREE[track]:
+    stages = book(ctx)
+    if body.stage not in stages.free(track):
         raise HTTPException(status_code=400, detail="This stage is not one you can choose here")
     if before == "accountant_approval":
         raise WAITING
@@ -50,7 +51,7 @@ async def move_stage(lead_id: str, body: StageBody, ctx: Ctx = Depends(allow("le
         return {"saved": True}
     if not await set_stage(ctx, lead, body.stage):
         raise CHANGED
-    await record(ctx, "lead.stage", "lead", lead_id, lead_id, f"Moved from {STAGES[before]} to {STAGES[body.stage]}")
+    await record(ctx, "lead.stage", "lead", lead_id, lead_id, f"Moved from {stages.name(before)} to {stages.name(body.stage)}")
     return {"saved": True}
 
 
@@ -63,7 +64,7 @@ class ToSale(Body):
 async def send_to_sale(lead_id: str, body: ToSale, ctx: Ctx = Depends(allow("leads.edit"))):
     """Pre-sale hands the lead to the sales team. It starts there as a New Appointment."""
     lead = await load_lead(ctx, lead_id, change=True)
-    if track_of(lead) != "presale" or lead["stage"] not in PRESALE:
+    if track_of(lead) != "presale" or lead["stage"] in CLOSED:
         raise HTTPException(status_code=409, detail="This lead is already in Sale")
     change = {"track": "sale", "presale_owner_id": lead["owner_id"], "sent_to_sale_at": now_iso()}
     words = "Sent to Sale"
@@ -179,7 +180,7 @@ async def reopen(lead_id: str, body: Reopen, ctx: Ctx = Depends(allow("deals.reo
     if lead["stage"] == "won":
         back = "revision"
     else:
-        back = before if before in (PRESALE if track == "presale" else SALE) and before != "accountant_approval" else (
+        back = before if before in book(ctx).track(track) and before != "accountant_approval" else (
             "new_lead" if track == "presale" else "new_appointment")
     change = {"closed_at": None, "won": None, "lost": None}
     if back == "revision":

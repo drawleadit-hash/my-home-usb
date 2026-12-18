@@ -1,10 +1,14 @@
 /** Everything before work: sign in, sign up, choose a plan, trial ended, and a new password. */
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Check, ClipboardCheck, FileText, TrendingUp } from 'lucide-react';
+import { CalendarClock, Check, ClipboardCheck, Sparkles, TrendingUp } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { AuthBackdrop } from '@/components/AuthLayout';
+import { AppMark } from '@/components/BrandMark';
+import { useBranding } from '@/hooks/useBranding';
+import { cn } from '@/lib/utils';
 import { Field, Loading, Notice } from './ui';
-import { SLUG, api, dayOnly, errorText, openCompany, rupees, showError, useAction, useLoad } from './lib';
+import { SLUG, api, chosenPlan, dayOnly, errorText, forgetPlan, openCompany, rememberPlan, rupees, showError, useAction, useLoad } from './lib';
 import { BusyButton } from './kit';
 import { useSession } from './session';
 
@@ -19,34 +23,62 @@ export function Mark({ className = 'h-10 w-10' }) {
 }
 
 const POINTS = [
-  [ClipboardCheck, 'One place for every enquiry', 'Score leads, record requirements and plan site visits.'],
-  [FileText, 'BOQ to quotation', 'Build the BOQ from the requirements, then send proposals and quotations as PDF.'],
-  [TrendingUp, 'Know what closes', 'Follow-ups on time, and reports that show what wins.'],
+  [ClipboardCheck, 'Pre-sale and Sale pipelines', 'Every enquiry from the first call to the onboarded project.'],
+  [CalendarClock, 'Follow-ups and site visits', 'Each next step planned, with a time and an owner.'],
+  [TrendingUp, 'Know what closes', 'Reports that show which sources and people win.'],
 ];
 
-function Frame({ title, about, children, foot }) {
-  useEffect(() => { document.title = `${title} | Drawlead Pre-Sales`; }, [title]);
+/** The plan in the address (?plan=growth, from the public site) is kept for the Plans page. */
+function useKeepPlan() {
+  const [params] = useSearchParams();
+  const plan = params.get('plan');
+  useEffect(() => { if (plan) rememberPlan(plan); }, [plan]);
+}
+
+/** The dark brand panel of the sign-in screens, the same look as the ERP's. */
+function BrandPanel() {
+  const branding = useBranding();
   return (
-    <div className="grid min-h-screen bg-canvas lg:grid-cols-[1fr_1.1fr]">
-      <aside className="hidden flex-col justify-between bg-sidebar p-12 text-sidebar-foreground lg:flex">
-        <div className="flex items-center gap-3"><Mark /><span className="text-lg font-semibold text-sidebar-strong">Drawlead Pre-Sales</span></div>
-        <div className="max-w-md space-y-8">
-          <p className="text-3xl font-semibold leading-tight text-sidebar-strong">From the first call to the signed deal.</p>
-          <ul className="space-y-5">
-            {POINTS.map(([Icon, name, text]) => (
-              <li key={name} className="flex gap-4">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-sidebar-accent-foreground"><Icon className="h-5 w-5" /></span>
-                <span><span className="block font-medium text-sidebar-strong">{name}</span><span className="text-sm">{text}</span></span>
-              </li>
-            ))}
-          </ul>
+    <aside className="relative hidden overflow-hidden bg-ink-950 p-12 text-white lg:flex lg:flex-col lg:justify-between xl:p-16">
+      <AuthBackdrop />
+      <div className="relative flex items-center gap-3">
+        <AppMark branding={branding} className="h-10 w-10 shrink-0" />
+        <div className="leading-tight">
+          <p className="text-lg font-bold tracking-tight">Drawlead Construction Sales</p>
+          <p className="text-xs text-white/50">Powered by Drawlead</p>
         </div>
-        <p className="text-sm text-sidebar-muted">For construction companies</p>
-      </aside>
-      <main className="flex items-center justify-center px-4 py-10 sm:px-8">
-        <div className="w-full max-w-sm">
-          <div className="mb-8 flex items-center gap-3 lg:hidden"><Mark /><span className="text-lg font-semibold">Drawlead Pre-Sales</span></div>
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      </div>
+      <div className="relative max-w-md">
+        <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-brand-300">
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" /> Construction sales, end to end
+        </p>
+        <p className="text-4xl font-semibold leading-[1.1] tracking-tight xl:text-[44px]">
+          Every enquiry, site visit and deal — <span className="text-brand-400">in one place.</span>
+        </p>
+        <ul className="mt-10 space-y-5">
+          {POINTS.map(([Icon, name, text]) => (
+            <li key={name} className="flex items-start gap-4">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] ring-1 ring-inset ring-white/10"><Icon className="h-[18px] w-[18px] text-brand-300" /></span>
+              <span><span className="block text-sm font-semibold">{name}</span><span className="block text-sm text-white/55">{text}</span></span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="relative text-xs text-white/40">© {new Date().getFullYear()} Drawlead</p>
+    </aside>
+  );
+}
+
+function Frame({ title, about, children, foot, badge }) {
+  useEffect(() => { document.title = `${title} | Drawlead Construction Sales`; }, [title]);
+  return (
+    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      <BrandPanel />
+      <main className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
+        <div className="w-full max-w-[420px]">
+          <div className="mb-8 flex items-center gap-3 lg:hidden"><Mark /><span className="text-lg font-semibold">Drawlead Construction Sales</span></div>
+          <p className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary-strong ring-1 ring-inset ring-brand-200/70 dark:bg-brand-950/40 dark:ring-brand-800/60">{badge || 'Construction Sales'}</p>
+          <h1 className="text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>
           {about && <p className="mt-1.5 text-sm text-muted-foreground">{about}</p>}
           <div className="mt-6">{children}</div>
           {foot && <div className="mt-6 text-sm text-muted-foreground">{foot}</div>}
@@ -64,6 +96,7 @@ export function SignIn() {
   const context = useLoad('/context');
   const company = useLoad(SLUG ? `/company/${SLUG}` : null);
   const [params] = useSearchParams();
+  useKeepPlan();
   const [form, setForm] = useState({ login: params.get('login') || '', password: '' });
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -101,12 +134,15 @@ export function SignUp() {
   const { refresh } = useSession();
   const [form, setForm] = useState({ name: '', phone: '', business_name: '', password: '' });
   const [run, busy] = useAction();
+  useKeepPlan();
+  const [params] = useSearchParams();
+  const plan = PLAN_NAMES[params.get('plan')] || PLAN_NAMES[chosenPlan()];
   const box = (name, props) => ({ id: name, value: form[name], onChange: (e) => setForm({ ...form, [name]: e.target.value }), ...props });
   const back = <>Already have an account? <Link to="/login" className={LINK}>Sign in</Link></>;
   // The company is opened at once and its owner is signed in: next they choose a plan.
   const go = () => run(async () => { await api.post('/signup', form); await refresh(); });
   return (
-    <Frame title="Open a company account" about="Free for 30 days. You become the Business Owner and can add your team." foot={back}>
+    <Frame title="Open a company account" badge={plan ? `${plan} plan · free trial` : 'Free trial'} about="Free for 30 days. You become the Business Owner and can add your team." foot={back}>
       <form onSubmit={submit(go)} className="space-y-4">
         <Field label="Your name" htmlFor="name" required><Input {...box('name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'name' })} data-testid="sign-up-name" /></Field>
         <Field label="Phone number" htmlFor="phone" required hint="You sign in with this number."><Input {...box('phone', { required: true, type: 'tel', inputMode: 'tel', minLength: 10, maxLength: 20, autoComplete: 'tel', placeholder: '98765 43210' })} data-testid="sign-up-phone" /></Field>
@@ -118,6 +154,8 @@ export function SignUp() {
   );
 }
 
+const PLAN_NAMES = { starter: 'Starter', growth: 'Growth', business: 'Business' };
+
 const FEATURES = ['Leads, scoring and follow-ups', 'Site visits and requirements', 'BOQ and estimates', 'Proposals and quotations as PDF', 'Reports and audit log'];
 
 /** After sign-up: the three plans, each with a 30-day free trial. */
@@ -125,11 +163,13 @@ export function Plans() {
   const { company, user, signOut } = useSession();
   const plans = useLoad('/plans');
   const [picking, setPicking] = useState('');
-  useEffect(() => { document.title = 'Choose a plan | Drawlead Pre-Sales'; }, []);
+  const wanted = chosenPlan();
+  useEffect(() => { document.title = 'Choose a plan | Drawlead Construction Sales'; }, []);
   const pick = async (key) => {
     setPicking(key);
     try {
       const { data } = await api.post('/plan', { plan: key });
+      forgetPlan();
       openCompany(data.slug); // the company's own address, where its Pre-Sales opens
     } catch (error) {
       showError(error);
@@ -141,7 +181,7 @@ export function Plans() {
     <div className="presale-frame min-h-screen px-4 py-8 sm:px-8 lg:py-14">
       <div className="mx-auto max-w-5xl">
         <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3"><Mark /><span className="text-lg font-semibold">Drawlead Pre-Sales</span></div>
+          <div className="flex items-center gap-3"><Mark /><span className="text-lg font-semibold">Drawlead Construction Sales</span></div>
           <button type="button" onClick={signOut} className={LINK}>Sign out</button>
         </div>
         <div className="mt-10 max-w-2xl">
@@ -153,7 +193,8 @@ export function Plans() {
         {!plans.data && !plans.error && <div className="mt-10"><Loading /></div>}
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {(plans.data?.plans || []).map((plan) => (
-            <section key={plan.key} className="flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm" data-testid={`plan-${plan.key}`}>
+            <section key={plan.key} className={cn('relative flex flex-col rounded-2xl border bg-card p-6 shadow-sm', plan.key === wanted ? 'border-primary ring-2 ring-primary' : 'border-border')} data-testid={`plan-${plan.key}`}>
+              {plan.key === wanted && <span className="absolute -top-3 left-6 inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground" data-testid="plan-chosen"><Sparkles className="h-3 w-3" /> Your choice</span>}
               <h2 className="text-lg font-semibold">{plan.name}</h2>
               <p className="mt-3"><span className="text-3xl font-semibold tracking-tight">{rupees(plan.price)}</span><span className="text-sm text-muted-foreground"> / month</span></p>
               <p className="mt-1 text-sm font-medium">{plan.users ? `Up to ${plan.users} logins` : 'Unlimited logins'}</p>
@@ -161,7 +202,7 @@ export function Plans() {
               <ul className="mt-5 flex-1 space-y-2 text-sm">
                 {FEATURES.map((f) => <li key={f} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary-strong" aria-hidden="true" />{f}</li>)}
               </ul>
-              <BusyButton size="lg" className="mt-6 w-full" busy={picking === plan.key} disabled={!!picking} onClick={() => pick(plan.key)} data-testid={`try-${plan.key}`}>
+              <BusyButton size="lg" variant={!wanted || plan.key === wanted ? 'default' : 'outline'} className="mt-6 w-full" busy={picking === plan.key} disabled={!!picking} onClick={() => pick(plan.key)} data-testid={`try-${plan.key}`}>
                 Try {days} days free
               </BusyButton>
             </section>

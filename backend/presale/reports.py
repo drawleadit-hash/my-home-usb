@@ -7,7 +7,7 @@ from presale.access import Ctx, allow, audit, current, lead_scope, my_tracks, pe
 from presale.followups import add_lead_names, followup_state
 from presale.leads import csv_file
 from presale.settings import date_range
-from presale.stages import FUNNEL, OPEN, ORDER, STAGES, TRACKS
+from presale.stages import CLOSED, FUNNEL, ORDER, book
 from presale.store import day_start, now_iso, today
 
 router = APIRouter()
@@ -67,7 +67,8 @@ async def dashboard(months: int = Query(6, ge=1, le=12), ctx: Ctx = Depends(curr
     scope, live = lead_scope(ctx), {"archived": False}
     this_month = day_start(month_start(date.fromisoformat(today())).isoformat())
     stages = await _group(ctx, all_of(live, scope), "$stage")
-    ratings = await _group(ctx, all_of(live, scope, {"stage": {"$in": OPEN}}), "$rating")
+    ratings = await _group(ctx, all_of(live, scope, {"stage": {"$nin": list(CLOSED)}}), "$rating")
+    stage_book = book(ctx)
     closed_month = await _group(ctx, all_of(live, scope, {"closed_at": {"$gte": this_month}}), "$stage")
     new_month = await ctx.db.leads.count_documents(all_of(live, scope, {"created_at": {"$gte": this_month}}))
     won, lost = (stages.get(s, {}).get("count", 0) for s in ("won", "lost"))
@@ -81,15 +82,16 @@ async def dashboard(months: int = Query(6, ge=1, le=12), ctx: Ctx = Depends(curr
                                       ).sort("stage_at", 1).limit(20).to_list(20) if ctx.can("deals.approve") else []
     return {
         "kpis": {
-            "open_leads": sum(stages.get(s, {}).get("count", 0) for s in OPEN), "new_this_month": new_month,
-            "pipeline_value": sum(stages.get(s, {}).get("value", 0) for s in OPEN),
+            "open_leads": sum(v.get("count", 0) for s, v in stages.items() if s not in CLOSED), "new_this_month": new_month,
+            "pipeline_value": sum(v.get("value", 0) for s, v in stages.items() if s not in CLOSED),
             "won_this_month": closed_month.get("won", {}).get("count", 0), "won_value_this_month": closed_month.get("won", {}).get("value", 0),
             "lost_this_month": closed_month.get("lost", {}).get("count", 0), "conversion_pct": percent(won, won + lost),
             "closed": won + lost, "won": won, "lost": lost, "overdue": due["overdue"], "due_today": due["today"],
             "hot_leads": ratings.get("hot", {}).get("count", 0),
         },
-        "pipelines": {t: [{"stage": s, "name": STAGES[s], "count": stages.get(s, {}).get("count", 0), "value": stages.get(s, {}).get("value", 0)}
-                          for s in TRACKS[t]] for t in my_tracks(ctx)},
+        "pipelines": {t: [{"stage": s, "name": n, "color": stage_book.colors.get(s), "count": stages.get(s, {}).get("count", 0),
+                           "value": stages.get(s, {}).get("value", 0)}
+                          for s, n in stage_book.track(t).items()] for t in my_tracks(ctx)},
         "ratings": {key or "none": ratings.get(key, {}).get("count", 0) for key in ("hot", "warm", "cold", None)},
         **await _history(ctx, all_of(live, scope), months),
         "followups": await add_lead_names(ctx, followups, "assigned_to"),
@@ -115,7 +117,7 @@ async def build_report(ctx: Ctx, start: str, end: str) -> dict:
         count = sum(n for step, n in reached.items() if step >= ORDER[stage])
         if stage == "won":  # a deal that was opened again is not won
             count = await ctx.db.leads.count_documents(all_of(match, {"stage": "won"}))
-        funnel.append({"stage": stage, "name": STAGES[stage], "count": count, "pct": percent(count, total)})
+        funnel.append({"stage": stage, "name": book(ctx).name(stage), "count": count, "pct": percent(count, total)})
 
     async def table(key: str) -> list:
         rows = [row async for row in ctx.db.leads.aggregate([{"$match": match}, {"$group": {
@@ -123,7 +125,7 @@ async def build_report(ctx: Ctx, start: str, end: str) -> dict:
             "qualified": {"$sum": {"$cond": [{"$eq": ["$qualification.decision", "qualified"]}, 1, 0]}},
             "won": {"$sum": {"$cond": [{"$eq": ["$stage", "won"]}, 1, 0]}}, "lost": {"$sum": {"$cond": [{"$eq": ["$stage", "lost"]}, 1, 0]}},
             "won_value": {"$sum": {"$cond": [{"$eq": ["$stage", "won"]}, "$value", 0]}},
-            "open_value": {"$sum": {"$cond": [{"$in": ["$stage", OPEN]}, "$value", 0]}}}}, {"$sort": {"leads": -1, "_id": 1}}])]
+            "open_value": {"$sum": {"$cond": [{"$in": ["$stage", list(CLOSED)]}, 0, "$value"]}}}}, {"$sort": {"leads": -1, "_id": 1}}])]
         return [{"key": r.pop("_id"), **r, "conversion_pct": percent(r["won"], r["won"] + r["lost"])} for r in rows]
 
     names = await people(ctx)

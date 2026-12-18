@@ -7,11 +7,12 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Choice, Confirm, Field, Loaded, Modal, NumberBox, Notice, Page, Panel, Segments } from './ui';
 import { cn } from '@/lib/utils';
-import { OWN_STEP, PROJECT_TYPES, TRACKS, api, count, dateText, dayOnly, rupees, todayIst, trackOf, useAction, useLoad, when } from './lib';
+import { OWN_STEP, PROJECT_TYPES, STAGE_COLORS, TRACKS, api, sectionLabel, sectionOn, count, dateText, dayOnly, rupees, todayIst, trackOf, useAction, useLoad, when } from './lib';
 import { BusyButton, Facts, RatingPill, StagePill } from './kit';
 import { usePeople, useSession } from './session';
 import LeadForm from './LeadForm';
 import LeadVisits from './LeadVisits';
+import LeadDocs from './LeadDocs';
 import { customFacts } from './LeadFields';
 import { Qualify, Requirements } from './LeadWork';
 import Activity from './LeadActivity';
@@ -35,10 +36,15 @@ function LeadPage({ lead, reload }) {
   const waiting = lead.stage === 'accountant_approval';
   const url = `/leads/${lead.lead_id}`;
   const done = async () => { setBox(''); await reload(); };
+  // Sections switched off in Creation leave the lead; their records stay.
   const tabs = [
     ['overview', 'Overview'], ['qualify', 'Qualification'], ['requirements', 'Requirements'],
-    ['activity', 'Follow-ups and activity', lead.counts.followups], ['visits', 'Site visits', lead.counts.visits],
-  ];
+    ['activity', sectionOn('followups') ? 'Follow-ups and activity' : 'Activity', lead.counts.followups],
+    sectionOn('visits') && ['visits', sectionLabel('visits', 'Site visits'), lead.counts.visits],
+    sectionOn('estimates') && can('boq.view') && ['estimates', sectionLabel('estimates', 'BOQ and estimates'), lead.counts.estimates],
+    sectionOn('proposals') && can('proposals.view') && ['proposals', sectionLabel('proposals', 'Proposals'), lead.counts.proposals],
+    sectionOn('quotations') && can('quotations.view') && ['quotations', sectionLabel('quotations', 'Quotations'), lead.counts.quotations],
+  ].filter(Boolean);
   const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'overview';
   const open = (key) => setParams(key === 'overview' ? {} : { tab: key }, { replace: true });
   const mayLose = can(sale ? 'deals.close' : 'leads.edit');
@@ -83,6 +89,7 @@ function LeadPage({ lead, reload }) {
         {tab === 'requirements' && <Requirements key={lead.requirements?.at} lead={lead} reload={reload} locked={locked || !can('requirements.edit')} />}
         {tab === 'activity' && <Activity lead={lead} reload={reload} locked={locked} />}
         {tab === 'visits' && <LeadVisits lead={lead} reload={reload} locked={locked} />}
+        {['estimates', 'proposals', 'quotations'].includes(tab) && <LeadDocs key={tab} kind={tab} lead={lead} locked={locked} />}
       </div>
 
       {box === 'edit' && <LeadForm lead={lead} onClose={() => setBox('')} onSaved={done} />}
@@ -114,6 +121,7 @@ function Steps({ lead, reload, locked }) {
               disabled={locked || busy || i === at || own}
               title={i === at ? 'This lead is here' : own ? 'This stage has its own step' : `Move to ${name}`}
               aria-current={i === at ? 'step' : undefined}
+              style={i <= at && STAGE_COLORS[key] ? { borderTopColor: STAGE_COLORS[key] } : undefined}
               onClick={() => run(() => api.post(`/leads/${lead.lead_id}/stage`, { stage: key }).then(reload), `Moved to ${name}`)}
               className={cn(
                 'w-full border-t-4 px-1 pt-2 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

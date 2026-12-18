@@ -4,8 +4,16 @@ import "@/index.css";
 
 // Pre-Sales at /pre-sale and SaaS Super Admin at /saas-admin are apps of their own, each
 // with its own login: there the code of the ERP is not started at all.
+// The public site of the Sales product has its own address; on this computer it is at /landing.
+const { hostname, pathname } = window.location;
+const landing = /^(www\.)?construtionlanding\.drawlead\.com$/.test(hostname)
+  || (['localhost', '127.0.0.1'].includes(hostname) && /^\/landing(\/|$)/.test(pathname));
+
 let App;
-if (/^\/pre-sale(\/|$)/.test(window.location.pathname)) {
+if (landing) {
+  const LandingApp = React.lazy(() => import("@/landing/LandingApp"));
+  App = () => <React.Suspense fallback={null}><LandingApp /></React.Suspense>;
+} else if (/^\/pre-sale(\/|$)/.test(window.location.pathname)) {
   const PreSaleApp = React.lazy(() => import("@/presale/PreSaleApp"));
   App = () => <React.Suspense fallback={null}><PreSaleApp /></React.Suspense>;
 } else if (/^\/saas-admin(\/|$)/.test(window.location.pathname)) {

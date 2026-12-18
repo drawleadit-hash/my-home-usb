@@ -1,48 +1,28 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import {
-  Bell, BriefcaseBusiness, CalendarClock, ChartColumn, ChevronDown, ChevronUp, ClipboardList, Headset, LayoutDashboard, LogOut, MapPin, Menu,
-  Moon, Settings2, ShieldCheck, Sun, Users,
-} from 'lucide-react';
+import { Bell, ChevronDown, ChevronUp, LogOut, Menu, Moon, Sun } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
-import { api, hourIst, initials, planText, rupees, when } from './lib';
+import { WORKSPACE, api, hourIst, initials, planText, rupees, when } from './lib';
+import { buildMenu } from './menu';
 import { SearchBox } from './kit';
 import { useSession } from './session';
 import { Mark } from './Welcome';
 
-// `need`: one of these permissions shows the page. The server checks every call again.
-// `items` under an item: its pages, shown below it when the item is opened.
-const MENU = [
-  { title: 'Work', items: [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { label: 'Leads', icon: ClipboardList, items: [
-      { to: '/leads/pre-sale', label: 'Pre-sale', icon: Headset, need: ['presale.view'] },
-      { to: '/leads/sale', label: 'Sale', icon: BriefcaseBusiness, need: ['sale.view'] },
-    ] },
-    { to: '/follow-ups', label: 'Follow-ups', icon: CalendarClock },
-    { to: '/visits', label: 'Site visits', icon: MapPin },
-  ] },
-  { title: 'Manage', items: [
-    { to: '/reports', label: 'Reports', icon: ChartColumn, need: ['reports.view'] },
-    { to: '/people', label: 'People', icon: Users, need: ['users.manage'] },
-    { to: '/audit', label: 'Audit log', icon: ShieldCheck, need: ['audit.view'] },
-    { to: '/settings', label: 'Settings', icon: Settings2, need: ['settings.manage'] },
-  ] },
-];
+// The menu follows the company's design from Creation (menu.js); the server checks every call again.
 
 const LINE = 'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
-function MenuLink({ to, label, icon: Icon, end, onGo, inner }) {
+function MenuLink({ to, label, icon: Icon, end, onGo, inner, tid }) {
   return (
     <NavLink
       to={to}
       end={end}
       onClick={onGo}
-      data-testid={`menu-${label.toLowerCase().replace(/\W+/g, '-')}`}
+      data-testid={`menu-${tid || label.toLowerCase().replace(/\W+/g, '-')}`}
       className={({ isActive }) => cn(
         LINE, inner && 'py-2',
         isActive ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground' : 'font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong',
@@ -59,7 +39,7 @@ function MenuGroup({ item, onGo }) {
   const inside = item.items.some((c) => pathname.startsWith(c.to));
   const [open, setOpen] = useState(inside);
   useEffect(() => { if (inside) setOpen(true); }, [inside]);
-  const id = `menu-group-${item.label.toLowerCase()}`;
+  const id = `menu-group-${item.id}`;
   const Chevron = open ? ChevronUp : ChevronDown;
   return (
     <div>
@@ -68,7 +48,7 @@ function MenuGroup({ item, onGo }) {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls={id}
-        data-testid={`menu-${item.label.toLowerCase()}`}
+        data-testid={`menu-${item.id}`}
         className={cn(LINE, 'w-full font-medium hover:bg-sidebar-hover hover:text-sidebar-strong', inside ? 'text-sidebar-strong' : 'text-sidebar-foreground')}
       >
         <item.icon className="h-[18px] w-[18px] shrink-0" /><span className="flex-1 truncate text-left">{item.label}</span>
@@ -85,7 +65,6 @@ function MenuGroup({ item, onGo }) {
 
 function SideMenu({ onGo }) {
   const { company, can, signOut } = useSession();
-  const allowed = (i) => !i.need || i.need.some(can);
   return (
     <div className="presale-menu flex h-full flex-col bg-sidebar">
       <Link to="/" onClick={onGo} className="flex items-center gap-3 px-5 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -99,13 +78,10 @@ function SideMenu({ onGo }) {
         </span>
       </Link>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
-        {MENU.map((group) => {
-          const items = group.items.map((i) => (i.items ? { ...i, items: i.items.filter(allowed) } : i))
-            .filter((i) => (i.items ? i.items.length : allowed(i)));
-          if (!items.length) return null;
+        {buildMenu(WORKSPACE.sections, can).map(({ title, items }) => {
           return (
-            <div key={group.title} className="space-y-0.5">
-              <p className="px-3 pb-1 text-xs font-medium text-sidebar-muted">{group.title}</p>
+            <div key={title} className="space-y-0.5">
+              <p className="px-3 pb-1 text-xs font-medium text-sidebar-muted">{title}</p>
               {items.map((item) => (item.items
                 ? <MenuGroup key={item.label} item={item} onGo={onGo} />
                 : <MenuLink key={item.to} {...item} onGo={onGo} />))}
@@ -198,7 +174,7 @@ export default function Shell() {
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
-    const item = MENU.flatMap((g) => g.items.flatMap((i) => i.items || [i])).find((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to)));
+    const item = buildMenu(WORKSPACE.sections).flatMap((g) => g.items.flatMap((i) => i.items || [i])).find((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to)));
     document.title = `${item?.label || 'Pre-Sales'} | ${company.name}`;
   }, [pathname, company.name]);
   return (

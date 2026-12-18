@@ -37,7 +37,7 @@ export function CustomFieldBox({ field, form, setForm }) {
 
 /** [label, text] of each filled field, for the lead's details. */
 export function customFacts(fields, lead) {
-  return fields.filter((f) => !f.builtin).map((f) => {
+  return fields.filter((f) => !f.builtin && !f.hidden).map((f) => {
     const value = lead.custom_fields?.[f.field_id];
     if (value === undefined || value === null || value === '') return null;
     const text = f.field_type === 'number' ? count(value) : f.field_type === 'date' ? dateText(value) : String(value);

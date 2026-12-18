@@ -46,3 +46,64 @@ async def set_stage(ctx: Ctx, lead: dict, stage: str, extra: dict = None) -> boo
     if result.modified_count:
         lead.update(change)
     return bool(result.modified_count)
+
+
+# ==================== Each company's own stages (designed in Creation) ====================
+#
+# A company can rename, recolour, reorder and switch off stages, and add its own (key cs_...),
+# in the workspace saved by workspace.py. The keys above never change, and LOCKED stages carry
+# rules (the first stage, Deal Close, the accountant, Revision, the end), so they stay on.
+
+LOCKED = frozenset({"new_lead", "new_appointment", "deal_close", "accountant_approval", "revision", "won", "lost"})
+OWN_STEP = frozenset({"deal_close", "accountant_approval", "revision"})
+CUSTOM_KEY = r"^cs_[a-z0-9]{6,12}$"
+COLORS = {
+    "new_lead": "#64748b", "rnr": "#a16207", "new_rnr": "#ca8a04", "follow_up": "#d97706", "package_sent": "#0891b2",
+    "appointment": "#B14E2F", "office_visit": "#7c3aed",
+    "new_appointment": "#64748b", "sale_office_visit": "#7c3aed", "sale_follow_up": "#d97706", "re_request": "#0891b2",
+    "re_planning": "#0e7490", "re_client": "#155e75", "land_visit": "#65a30d", "projects_visit": "#16a34a",
+    "deal_close": "#B14E2F", "accountant_approval": "#c2410c", "revision": "#dc2626", "won": "#15803d", "lost": "#78716c",
+}
+
+
+def default_stages() -> dict:
+    row = lambda key, label: {"key": key, "label": label, "color": COLORS.get(key, "#64748b"), "enabled": True}  # noqa: E731
+    return {"presale": [row(k, v) for k, v in PRESALE.items()], "sale": [row(k, v) for k, v in SALE.items()],
+            "closed": [row(k, v) for k, v in CLOSED.items()]}
+
+
+class Book:
+    """The stages of one company: their order, names and colours. `workspace` may be None (the standard)."""
+
+    def __init__(self, workspace: dict = None):
+        saved = (workspace or {}).get("stages") or {}
+        standard = default_stages()
+        self.rows = {}
+        for part, rows in standard.items():
+            have = {r["key"]: r for r in saved.get(part) or [] if r.get("key")}
+            own = [r for r in saved.get(part) or [] if r.get("key") in have and (r["key"] in STAGES or str(r["key"]).startswith("cs_"))]
+            # A built-in stage missing from the saved list still exists, at its usual place at the end.
+            own += [r for r in rows if r["key"] not in have]
+            self.rows[part] = [{**next((s for s in rows if s["key"] == r["key"]), {}), **r,
+                                "enabled": True if r["key"] in LOCKED else bool(r.get("enabled", True))} for r in own]
+        self.names = {r["key"]: r["label"] for part in self.rows.values() for r in part}
+        self.colors = {r["key"]: r.get("color") or "#64748b" for part in self.rows.values() for r in part}
+
+    def track(self, track: str) -> dict:
+        """The stages a lead of this part can be in, in order: {key: name}."""
+        return {r["key"]: r["label"] for r in self.rows[track] if r["enabled"]}
+
+    def free(self, track: str) -> list:
+        return [k for k in self.track(track) if k not in OWN_STEP]
+
+    def name(self, key: str) -> str:
+        return self.names.get(key) or STAGES.get(key) or key
+
+    def public(self) -> dict:
+        return {part: [{"key": r["key"], "label": r["label"], "color": r.get("color"), "enabled": r["enabled"],
+                        "locked": r["key"] in LOCKED, "custom": r["key"].startswith("cs_")} for r in rows]
+                for part, rows in self.rows.items()}
+
+
+def book(ctx) -> Book:
+    return Book(getattr(ctx, "workspace", None))
