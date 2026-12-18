@@ -37,11 +37,14 @@ jobs:
             [ -n "$ROOT" ] && [ -f "$ROOT/index.html" ] || { echo "Could not find the web root of construction.drawlead.com"; exit 1; }
             [ -n "$PAIR" ] || { echo "Could not find the /api proxy of construction.drawlead.com"; exit 1; }
 
+            # IPv6 only when nginx already listens on it (some servers have no IPv6).
+            V6=""; printf '%s\n' "$CONF" | grep -q "listen \[::\]:80" && V6="listen [::]:80;"
+
             if [ ! -f "$SITE" ]; then
               $SUDO tee "$SITE" > /dev/null <<EOF
             server {
                 listen 80;
-                listen [::]:80;
+                $V6
                 server_name $DOMAIN;
                 root $ROOT;
                 index index.html;
@@ -62,9 +65,11 @@ jobs:
             }
             EOF
               $SUDO ln -sf "$SITE" /etc/nginx/sites-enabled/$DOMAIN
-              if ! $SUDO nginx -t > /dev/null 2>&1; then
+              if ! TEST=$($SUDO nginx -t 2>&1); then
                 $SUDO rm -f /etc/nginx/sites-enabled/$DOMAIN "$SITE"
-                echo "nginx refused the new site; it was removed and nothing changed"; exit 1
+                echo "nginx refused the new site; it was removed and nothing changed:"
+                printf '%s\n' "$TEST" | grep -E "emerg|error" | head -3
+                exit 1
               fi
               $SUDO systemctl reload nginx
               echo "nginx now serves $DOMAIN over HTTP"
