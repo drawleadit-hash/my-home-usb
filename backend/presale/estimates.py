@@ -12,7 +12,6 @@ from presale.engine import boq_warnings, price_estimate, smart_sections, without
 from presale.fields import Amount, Body, Line, Name, Percent, Short, Size, Text, page_of, search_filter
 from presale.leads import save_value
 from presale.settings import BUILDINGS, get_settings
-from presale.stages import advance
 from presale.store import new_id, next_number, now_iso
 from presale.workflow import Decision, decide, lead_part, list_docs, load_doc, new_version, replace_older, save_draft, submit
 
@@ -153,8 +152,6 @@ async def decide_estimate(estimate_id: str, body: Decision, ctx: Ctx = Depends(a
     if body.approve:
         await replace_older(ctx, "estimates", estimate, ["approved"])
         await save_value(ctx, lead, estimated_value=estimate["totals"]["total"])
-        if lead.get("requirements"):
-            await advance(ctx, lead, "estimation")
     return {"saved": True}
 
 

@@ -9,7 +9,6 @@ from starlette.concurrency import run_in_threadpool
 from presale.access import Ctx, allow, check_person, current, load_child, load_lead, record, under_my_leads
 from presale.fields import Body, Key, Moment, Name, Short, Size, Text, page_of
 from presale.followups import add_lead_names
-from presale.stages import advance
 from presale.store import day_end, new_id, now_iso, today
 from presale.uploads import drop_file, keep_file, photo_jpeg, read_file, read_limited
 
@@ -154,8 +153,6 @@ async def save_report(visit_id: str, body: Report, ctx: Ctx = Depends(allow("vis
     first = visit["status"] != "completed"
     report = {**body.model_dump(), "by_name": ctx.user["name"], "at": now_iso()}
     await ctx.db.visits.update_one({"visit_id": visit_id}, {"$set": {"report": report, "status": "completed"}})
-    if lead.get("requirements"):
-        await advance(ctx, lead, "site_visit")
     await record(ctx, "visit.reported", "visit", visit_id, visit["lead_id"],
                  "Finished the site visit report" if first else "Changed the site visit report")
     return {"saved": True}

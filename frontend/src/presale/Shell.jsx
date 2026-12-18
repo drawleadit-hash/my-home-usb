@@ -1,32 +1,27 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Bell, Calculator, CalendarClock, ChartColumn, ClipboardList, FileText, LayoutDashboard, LibraryBig, LogOut, MapPin, Menu, Moon,
-  ReceiptText, Settings2, ShieldCheck, Sun, Users,
+  Bell, BriefcaseBusiness, ChartColumn, ClipboardList, Headset, LayoutDashboard, LogOut, Menu, Moon, Settings2, ShieldCheck, Sun, Users,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
-import { ago, api, hourIst, initials, planText, when } from './lib';
+import { api, hourIst, initials, planText, rupees, when } from './lib';
 import { SearchBox } from './kit';
 import { useSession } from './session';
 import { Mark } from './Welcome';
 
 // `need`: one of these permissions shows the page. The server checks every call again.
+// `items` under an item: its pages, shown below it.
 const MENU = [
   { title: 'Work', items: [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/leads', label: 'Leads', icon: ClipboardList },
-    { to: '/follow-ups', label: 'Follow-ups', icon: CalendarClock },
-    { to: '/visits', label: 'Site visits', icon: MapPin },
-  ] },
-  { title: 'Estimates and offers', items: [
-    { to: '/estimates', label: 'BOQ and estimates', icon: Calculator, need: ['boq.view'] },
-    { to: '/rates', label: 'Rate library', icon: LibraryBig, need: ['rates.manage'] },
-    { to: '/proposals', label: 'Proposals', icon: FileText, need: ['proposals.view'] },
-    { to: '/quotations', label: 'Quotations', icon: ReceiptText, need: ['quotations.view'] },
+    { label: 'Leads', icon: ClipboardList, items: [
+      { to: '/leads/pre-sale', label: 'Pre-sale', icon: Headset, need: ['presale.view'] },
+      { to: '/leads/sale', label: 'Sale', icon: BriefcaseBusiness, need: ['sale.view'] },
+    ] },
   ] },
   { title: 'Manage', items: [
     { to: '/reports', label: 'Reports', icon: ChartColumn, need: ['reports.view'] },
@@ -36,8 +31,28 @@ const MENU = [
   ] },
 ];
 
+const LINE = 'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+
+function MenuLink({ to, label, icon: Icon, end, onGo, inner }) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      onClick={onGo}
+      data-testid={`menu-${label.toLowerCase().replace(/\W+/g, '-')}`}
+      className={({ isActive }) => cn(
+        LINE, inner && 'py-2',
+        isActive ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground' : 'font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong',
+      )}
+    >
+      <Icon className="h-[18px] w-[18px] shrink-0" /><span className="truncate">{label}</span>
+    </NavLink>
+  );
+}
+
 function SideMenu({ onGo }) {
   const { company, can, signOut } = useSession();
+  const allowed = (i) => !i.need || i.need.some(can);
   return (
     <div className="presale-menu flex h-full flex-col bg-sidebar">
       <Link to="/" onClick={onGo} className="flex items-center gap-3 px-5 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -52,25 +67,20 @@ function SideMenu({ onGo }) {
       </Link>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
         {MENU.map((group) => {
-          const items = group.items.filter((i) => !i.need || i.need.some(can));
+          const items = group.items.map((i) => (i.items ? { ...i, items: i.items.filter(allowed) } : i))
+            .filter((i) => (i.items ? i.items.length : allowed(i)));
           if (!items.length) return null;
           return (
             <div key={group.title} className="space-y-0.5">
               <p className="px-3 pb-1 text-xs font-medium text-sidebar-muted">{group.title}</p>
-              {items.map(({ to, label, icon: Icon, end }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={end}
-                  onClick={onGo}
-                  className={({ isActive }) => cn(
-                    'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-                    isActive ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground' : 'font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong',
-                  )}
-                >
-                  <Icon className="h-[18px] w-[18px] shrink-0" /><span className="truncate">{label}</span>
-                </NavLink>
-              ))}
+              {items.map((item) => (item.items ? (
+                <div key={item.label}>
+                  <p className={cn(LINE, 'font-medium text-sidebar-foreground')}><item.icon className="h-[18px] w-[18px] shrink-0" /><span className="truncate">{item.label}</span></p>
+                  <div className="ml-[1.3rem] space-y-0.5 border-l border-sidebar-border pl-2">
+                    {item.items.map((child) => <MenuLink key={child.to} {...child} onGo={onGo} inner />)}
+                  </div>
+                </div>
+              ) : <MenuLink key={item.to} {...item} onGo={onGo} />))}
             </div>
           );
         })}
@@ -84,9 +94,7 @@ function SideMenu({ onGo }) {
   );
 }
 
-const PLACES = { estimates: 'estimates', proposals: 'proposals', quotations: 'quotations' };
-
-/** The bell: follow-ups and visits due today, and what waits for this person's approval. */
+/** The bell: follow-ups due today, and deals waiting for the accountant. */
 function Reminders() {
   const { pathname } = useLocation();
   const [data, setData] = useState(null);
@@ -118,15 +126,10 @@ function Reminders() {
             <span className={cn('block text-xs', f.state === 'overdue' ? 'font-medium text-[#B42318] dark:text-[#FDA29B]' : 'text-muted-foreground')}>{f.state === 'overdue' ? 'Late: ' : ''}{when(f.due_at)}</span>
           </Link>
         ))}
-        {data?.visits.map((v) => (
-          <Link key={v.visit_id} to={`/visits/${v.visit_id}`} onClick={close} className={row}>
-            <span className="font-medium">Site visit: {v.lead.name}</span><span className="block text-xs text-muted-foreground">{when(v.scheduled_at)}</span>
-          </Link>
-        ))}
-        {data?.approvals.map((a) => (
-          <Link key={a.id} to={`/${PLACES[a.kind]}/${a.id}`} onClick={close} className={row}>
-            <span className="font-medium">Approve {a.name.toLowerCase()} {a.number} v{a.version}</span>
-            <span className="block text-xs text-muted-foreground">{a.lead.name}, from {a.submitted_by_name}, {ago(a.updated_at)}</span>
+        {data?.deals.map((d) => (
+          <Link key={d.lead_id} to={`/leads/${d.lead_id}`} onClick={close} className={row}>
+            <span className="font-medium">Approve the deal of {d.name}</span>
+            <span className="block text-xs text-muted-foreground">{d.number}, {rupees(d.value)}, since {when(d.stage_at)}</span>
           </Link>
         ))}
       </PopoverContent>
@@ -162,7 +165,7 @@ export default function Shell() {
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
-    const item = MENU.flatMap((g) => g.items).find((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to)));
+    const item = MENU.flatMap((g) => g.items.flatMap((i) => i.items || [i])).find((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to)));
     document.title = `${item?.label || 'Pre-Sales'} | ${company.name}`;
   }, [pathname, company.name]);
   return (
@@ -186,8 +189,8 @@ export default function Shell() {
             </div>
           ) : <span className="min-w-0 truncate text-sm font-semibold lg:hidden">{company.name}</span>}
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
-            {/* The Leads page has its own search. */}
-            {pathname !== '/leads' && <Search />}
+            {/* The Pre-sale and Sale pages have their own search. */}
+            {!['/leads/pre-sale', '/leads/sale'].includes(pathname) && <Search />}
             <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={isDark ? 'Use light colours' : 'Use dark colours'}>{isDark ? <Sun /> : <Moon />}</Button>
             <Reminders />
             <Link to="/account" aria-label="My account" className="ml-1 flex items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

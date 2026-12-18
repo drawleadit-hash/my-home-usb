@@ -2,8 +2,9 @@
 Who is asking, and what they may do.
 
 Every endpoint names the permission it needs: `ctx: Ctx = Depends(allow("boq.edit"))`.
-Without "leads.view_all" a person sees only the leads they own, estimate or visit,
-and everything under a lead (visits, BOQ, proposals, ...) follows the lead.
+A person sees the leads of the parts their role works on: Pre-sale ("presale.view"),
+Sale ("sale.view") or both. Without "leads.view_all" only the ones they own, estimate or
+visit. Everything under a lead (visits, BOQ, proposals, ...) follows the lead.
 """
 import hashlib
 from dataclasses import dataclass, field
@@ -22,13 +23,17 @@ ROLES = {
     "presales_executive": "Pre-Sales Executive",
     "presales_manager": "Pre-Sales Manager",
     "estimation_engineer": "Estimation Engineer",
+    "sales_executive": "Sales Executive",
     "sales_manager": "Sales Manager",
+    "accountant": "Accountant",
     "business_owner": "Business Owner",
 }
 OWNER = "business_owner"
 
 # key, group, what it lets a person do
 PERMISSIONS = [
+    ("presale.view", "Leads", "Work on Pre-sale leads"),
+    ("sale.view", "Leads", "Work on Sale leads"),
     ("leads.view_all", "Leads", "See every lead, not only their own"),
     ("leads.create", "Leads", "Add an enquiry"),
     ("leads.edit", "Leads", "Change lead details and move the stage"),
@@ -51,7 +56,8 @@ PERMISSIONS = [
     ("quotations.edit", "Proposals and quotations", "Make and send quotations"),
     ("quotations.approve", "Proposals and quotations", "Approve quotations within the discount limit"),
     ("followups.manage", "Follow-up and deals", "Add and finish follow-ups"),
-    ("deals.close", "Follow-up and deals", "Mark a deal won or lost"),
+    ("deals.close", "Follow-up and deals", "Close a deal with its amount, or mark it lost"),
+    ("deals.approve", "Follow-up and deals", "Approve a closed deal as the accountant, or send it back"),
     ("deals.reopen", "Follow-up and deals", "Open a closed deal again"),
     ("reports.view", "Management", "See reports and analytics"),
     ("settings.manage", "Management", "Change Pre-Sales settings"),
@@ -62,20 +68,23 @@ ALL = frozenset(p[0] for p in PERMISSIONS)
 
 DEFAULTS = {
     "presales_executive": frozenset({
-        "leads.create", "leads.edit", "leads.qualify", "requirements.edit", "visits.schedule", "visits.report",
+        "presale.view", "leads.create", "leads.edit", "leads.qualify", "requirements.edit", "visits.schedule", "visits.report",
         "boq.view", "proposals.view", "proposals.edit", "quotations.view", "followups.manage"}),
     "presales_manager": frozenset({
-        "leads.view_all", "leads.create", "leads.edit", "leads.assign", "leads.archive", "leads.export", "leads.qualify",
+        "presale.view", "leads.view_all", "leads.create", "leads.edit", "leads.assign", "leads.archive", "leads.export", "leads.qualify",
         "requirements.edit", "visits.schedule", "visits.report", "boq.view", "boq.approve", "cost.view",
         "proposals.view", "proposals.edit", "proposals.approve", "quotations.view", "quotations.edit",
         "followups.manage", "deals.close", "reports.view", "audit.view"}),
     "estimation_engineer": frozenset({
-        "requirements.edit", "visits.report", "boq.view", "boq.edit", "cost.view", "rates.manage", "proposals.view"}),
+        "presale.view", "sale.view", "requirements.edit", "visits.report", "boq.view", "boq.edit", "cost.view", "rates.manage", "proposals.view"}),
+    "sales_executive": frozenset({
+        "sale.view", "leads.edit", "leads.qualify", "requirements.edit", "visits.schedule", "followups.manage", "deals.close"}),
     "sales_manager": frozenset({
-        "leads.view_all", "leads.create", "leads.edit", "leads.assign", "leads.export", "leads.qualify", "requirements.edit",
+        "sale.view", "leads.view_all", "leads.create", "leads.edit", "leads.assign", "leads.export", "leads.qualify", "requirements.edit",
         "visits.schedule", "boq.view", "cost.view", "proposals.view", "proposals.edit", "proposals.approve",
         "quotations.view", "quotations.edit", "quotations.approve", "followups.manage", "deals.close", "deals.reopen",
         "reports.view"}),
+    "accountant": frozenset({"sale.view", "leads.view_all", "deals.approve", "reports.view"}),
     OWNER: ALL,
 }
 
@@ -87,12 +96,25 @@ NEEDS = {
 }
 
 
+# Permissions that came later, by the version that brought them. A company that chose its
+# permissions before gets the standard choice for these, until the owner saves again.
+PERMISSIONS_VERSION = 2
+ADDED = {2: frozenset({"presale.view", "sale.view", "deals.approve"})}
+
+
 def role_permissions(company: dict, role: str) -> frozenset:
     """The company's own choice for a role, else the standard one. The owner has all."""
     if role == OWNER:
         return ALL
+    standard = DEFAULTS.get(role, frozenset())
     saved = (company.get("role_permissions") or {}).get(role)
-    return frozenset(saved) & ALL if saved is not None else DEFAULTS.get(role, frozenset())
+    if saved is None:
+        return standard
+    have = frozenset(saved) & ALL
+    for version, keys in ADDED.items():
+        if company.get("permissions_version", 1) < version:
+            have |= standard & keys
+    return have
 
 
 @dataclass
@@ -140,6 +162,8 @@ async def signed_in(request: Request) -> Ctx:
         raise HTTPException(status_code=401, detail="Please sign in")
     if company.get("status") != "active":
         raise HTTPException(status_code=403, detail="This company account is not active.")
+    from presale.upgrade import upgrade
+    company = await upgrade(company)
     return Ctx(user=user, company=company, db=company_db(company), perms=role_permissions(company, user["role"]),
                ip=client_ip(request))
 
@@ -167,10 +191,19 @@ def allow(*permissions: str):
 
 # ==================== Which leads a person may see ====================
 
+TRACKS = ("presale", "sale")
+
+
+def my_tracks(ctx: Ctx) -> list:
+    return [t for t in TRACKS if ctx.can(f"{t}.view")]
+
+
 def lead_scope(ctx: Ctx) -> dict:
-    if ctx.can("leads.view_all"):
-        return {}
-    return {"$or": [{"owner_id": ctx.uid}, {"estimator_id": ctx.uid}, {"visit_user_ids": ctx.uid}]}
+    tracks = my_tracks(ctx)
+    parts = [] if len(tracks) == len(TRACKS) else [{"track": {"$in": tracks}}]
+    if not ctx.can("leads.view_all"):
+        parts.append({"$or": [{"owner_id": ctx.uid}, {"estimator_id": ctx.uid}, {"visit_user_ids": ctx.uid}]})
+    return {"$and": parts} if len(parts) > 1 else parts[0] if parts else {}
 
 
 async def load_lead(ctx: Ctx, lead_id: str, change: bool = False) -> dict:
@@ -189,9 +222,10 @@ async def load_lead(ctx: Ctx, lead_id: str, change: bool = False) -> dict:
 
 async def under_my_leads(ctx: Ctx) -> dict:
     """Filter for records that belong to a lead (visits, estimates, ...)."""
-    if ctx.can("leads.view_all"):
+    scope = lead_scope(ctx)
+    if not scope:
         return {}
-    ids = await ctx.db.leads.distinct("lead_id", lead_scope(ctx))
+    ids = await ctx.db.leads.distinct("lead_id", scope)
     return {"lead_id": {"$in": ids}}
 
 

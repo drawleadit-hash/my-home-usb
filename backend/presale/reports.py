@@ -3,13 +3,12 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from presale.access import Ctx, allow, audit, current, lead_scope, people, under_my_leads
+from presale.access import Ctx, allow, audit, current, lead_scope, my_tracks, people, under_my_leads
 from presale.followups import add_lead_names, followup_state
 from presale.leads import csv_file
 from presale.settings import date_range
-from presale.stages import OPEN, ORDER, STAGES
+from presale.stages import FUNNEL, OPEN, ORDER, STAGES, TRACKS
 from presale.store import day_start, now_iso, today
-from presale.workflow import waiting_for_me
 
 router = APIRouter()
 
@@ -76,7 +75,10 @@ async def dashboard(months: int = Query(6, ge=1, le=12), ctx: Ctx = Depends(curr
     under = await under_my_leads(ctx)
     due = {s: await ctx.db.followups.count_documents(all_of(under, followup_state(s))) for s in ("overdue", "today")}
     followups = await ctx.db.followups.find(all_of(under, {"status": "pending"}), {"_id": 0}).sort("due_at", 1).limit(6).to_list(6)
-    visits = await ctx.db.visits.find(all_of(under, {"status": "scheduled"}), {"_id": 0, "report": 0, "photos": 0}).sort("scheduled_at", 1).limit(5).to_list(5)
+    # Deals the accountant has to approve.
+    waiting = await ctx.db.leads.find(all_of(live, scope, {"stage": "accountant_approval"}),
+                                      {"_id": 0, "lead_id": 1, "number": 1, "name": 1, "value": 1, "deal": 1, "stage_at": 1}
+                                      ).sort("stage_at", 1).limit(20).to_list(20) if ctx.can("deals.approve") else []
     return {
         "kpis": {
             "open_leads": sum(stages.get(s, {}).get("count", 0) for s in OPEN), "new_this_month": new_month,
@@ -86,12 +88,12 @@ async def dashboard(months: int = Query(6, ge=1, le=12), ctx: Ctx = Depends(curr
             "closed": won + lost, "won": won, "lost": lost, "overdue": due["overdue"], "due_today": due["today"],
             "hot_leads": ratings.get("hot", {}).get("count", 0),
         },
-        "pipeline": [{"stage": s, "name": STAGES[s], "count": stages.get(s, {}).get("count", 0), "value": stages.get(s, {}).get("value", 0)} for s in OPEN],
+        "pipelines": {t: [{"stage": s, "name": STAGES[s], "count": stages.get(s, {}).get("count", 0), "value": stages.get(s, {}).get("value", 0)}
+                          for s in TRACKS[t]] for t in my_tracks(ctx)},
         "ratings": {key or "none": ratings.get(key, {}).get("count", 0) for key in ("hot", "warm", "cold", None)},
         **await _history(ctx, all_of(live, scope), months),
         "followups": await add_lead_names(ctx, followups, "assigned_to"),
-        "visits": await add_lead_names(ctx, visits, "assigned_to"),
-        "approvals": await waiting_for_me(ctx),
+        "approvals": waiting,
         "now": now_iso(),
     }
 
@@ -109,7 +111,7 @@ async def build_report(ctx: Ctx, start: str, end: str) -> dict:
     reached = {row["_id"]: row["count"] async for row in ctx.db.leads.aggregate([
         {"$match": match}, {"$group": {"_id": "$furthest", "count": {"$sum": 1}}}])}
     funnel = []
-    for stage in [*OPEN, "won"]:
+    for stage in FUNNEL:
         count = sum(n for step, n in reached.items() if step >= ORDER[stage])
         if stage == "won":  # a deal that was opened again is not won
             count = await ctx.db.leads.count_documents(all_of(match, {"stage": "won"}))

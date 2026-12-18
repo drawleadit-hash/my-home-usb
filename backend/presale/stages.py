@@ -1,16 +1,39 @@
-"""The way of a lead: enquiry to won or lost, and what each step needs first."""
-from fastapi import HTTPException
+"""
+The way of a lead, in two parts.
 
+Pre-sale: the first calls, until an appointment. A person sends the lead on to Sale.
+Sale: from the appointment until the deal is closed and the accountant approves it.
+"won" is shown as Project Onboarded. A lead keeps its part (`track`) when it is lost.
+"""
 from presale.access import Ctx
 from presale.store import now_iso
 
-STAGES = {
-    "enquiry": "Enquiry", "qualified": "Qualified", "requirements": "Requirements", "site_visit": "Site visit",
-    "estimation": "BOQ and estimate", "proposal": "Proposal", "quotation": "Quotation", "follow_up": "Follow-up",
-    "won": "Won", "lost": "Lost",
+PRESALE = {
+    "new_lead": "New Lead", "rnr": "RNR", "new_rnr": "New RNR Leads", "follow_up": "Follow-up",
+    "package_sent": "Package Details Send", "appointment": "Appointment Booked", "office_visit": "Office Visit",
 }
-OPEN = [s for s in STAGES if s not in ("won", "lost")]
-ORDER = {s: i for i, s in enumerate(OPEN)} | {"won": len(OPEN)}
+SALE = {
+    "new_appointment": "New Appointment", "sale_office_visit": "Office Visit", "sale_follow_up": "Followup",
+    "re_request": "RE - Request", "re_planning": "RE - Planning", "re_client": "RE - Client",
+    "land_visit": "Client Land Visit", "projects_visit": "Our Projects Visit", "deal_close": "Deal Close",
+    "accountant_approval": "Accountant Approval", "revision": "Revision",
+}
+CLOSED = {"won": "Project Onboarded", "lost": "Lost"}
+STAGES = {**PRESALE, **SALE, **CLOSED}
+TRACKS = {"presale": PRESALE, "sale": SALE}
+OPEN = [*PRESALE, *SALE]
+
+# Stages a person may move a lead to with one click. The others have their own step:
+# Deal Close needs the amount, the accountant approves or sends back to Revision.
+FREE = {"presale": list(PRESALE), "sale": [s for s in SALE if s not in ("deal_close", "accountant_approval", "revision")]}
+
+# How far a lead came, for the funnel. Revision is a step back from the accountant.
+ORDER = {s: i for i, s in enumerate(OPEN)} | {"revision": len(PRESALE) + list(SALE).index("deal_close"), "won": len(OPEN)}
+FUNNEL = ["new_lead", "appointment", "new_appointment", "deal_close", "won"]
+
+
+def track_of(lead: dict) -> str:
+    return lead.get("track") or ("sale" if lead["stage"] in SALE or lead["stage"] == "won" else "presale")
 
 
 async def set_stage(ctx: Ctx, lead: dict, stage: str, extra: dict = None) -> bool:
@@ -23,37 +46,3 @@ async def set_stage(ctx: Ctx, lead: dict, stage: str, extra: dict = None) -> boo
     if result.modified_count:
         lead.update(change)
     return bool(result.modified_count)
-
-
-async def advance(ctx: Ctx, lead: dict, stage: str):
-    """Work was done that belongs to `stage`: move forward, never back."""
-    if lead["stage"] in OPEN and ORDER[stage] > ORDER[lead["stage"]]:
-        await set_stage(ctx, lead, stage)
-
-
-async def missing_step(ctx: Ctx, lead: dict, stage: str, require_visit: bool) -> str:
-    """Empty when the lead may move to `stage`, else what must be done first."""
-    if stage == "enquiry":
-        return ""
-    if (lead.get("qualification") or {}).get("decision") != "qualified":
-        return "Qualify this lead first."
-    if stage == "qualified":
-        return ""
-    if not lead.get("requirements"):
-        return "Record the customer requirements first."
-    if stage == "requirements":
-        return ""
-    here = {"lead_id": lead["lead_id"]}
-    if stage == "site_visit" or require_visit:
-        if not await ctx.db.visits.find_one({**here, "status": "completed"}, {"_id": 1}):
-            return "Finish a site visit report first."
-        if stage == "site_visit":
-            return ""
-    if not await ctx.db.estimates.find_one({**here, "status": "approved"}, {"_id": 1}):
-        return "Get a BOQ and estimate approved first."
-    sent = {**here, "status": {"$in": ["sent", "accepted"]}}
-    if stage == "proposal" and not await ctx.db.proposals.find_one(sent, {"_id": 1}):
-        return "Send a proposal to the customer first."
-    if stage in ("quotation", "follow_up") and not await ctx.db.quotations.find_one(sent, {"_id": 1}):
-        return "Send a quotation to the customer first."
-    return ""

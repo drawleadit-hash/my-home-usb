@@ -12,7 +12,6 @@ from presale.fields import Amount, Body, Day, Key, Line, Lines, Milestone, Name,
 from presale.leads import save_value
 from presale.proposals import approved_estimate, days_from_today
 from presale.settings import get_settings
-from presale.stages import advance
 from presale.store import new_id, next_number, now_iso, today
 from presale.workflow import (CustomerAnswer, Decision, Sent, customer_answer, decide, lead_part, list_docs, load_doc, mark_sent, new_version,
                               save_draft, submit)
@@ -180,7 +179,6 @@ async def decide_quotation(quotation_id: str, body: Decision, ctx: Ctx = Depends
 async def send_quotation(quotation_id: str, body: Sent, ctx: Ctx = Depends(allow("quotations.edit"))):
     quotation, lead = await mark_sent(ctx, "quotations", quotation_id, body)
     await save_value(ctx, lead, quoted_value=quotation["totals"]["total"])
-    await advance(ctx, lead, "quotation")
     return {"saved": True}
 
 

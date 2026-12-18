@@ -18,6 +18,7 @@ from presale.fields import Body, Key, Name, Phone, phone_key
 from presale.plans import check_room, new_slug, plan_state
 from presale.settings import default_settings
 from presale.store import company_db, new_db_name, new_id, now, now_iso, platform, prepare_company, client
+from presale.upgrade import LEADS_VERSION
 from security import rate_limiter
 
 router = APIRouter()
@@ -27,7 +28,8 @@ RESET_MINUTES = 60
 
 Password = Annotated[str, Field(max_length=72)]
 Token = Annotated[str, StringConstraints(min_length=20, max_length=200)]
-Role = Literal["presales_executive", "presales_manager", "estimation_engineer", "sales_manager", "business_owner"]
+Role = Literal["presales_executive", "presales_manager", "estimation_engineer", "sales_executive", "sales_manager", "accountant",
+               "business_owner"]
 
 
 def site_url() -> str:
@@ -80,7 +82,7 @@ async def create_company(name: str, owner_name: str, email: str, phone: str, pas
     With login_phone the owner signed up on the website: they sign in with their phone
     number, may have no email, and the company must choose a plan before it can work."""
     company = {"company_id": new_id("cmp"), "name": name, "db_name": new_db_name(), "slug": await new_slug(name),
-               "status": "active", "role_permissions": {}, "created_at": now_iso(),
+               "status": "active", "role_permissions": {}, "leads_version": LEADS_VERSION, "created_at": now_iso(),
                "source": "signup" if login_phone else "manual", "plan": None}
     owner = {"user_id": new_id("usr"), "company_id": company["company_id"], "name": owner_name, "phone": phone,
              "role": OWNER, "password_hash": password_hash, "is_active": True, "must_change_password": must_change,
@@ -285,7 +287,8 @@ async def team(ctx: Ctx = Depends(current)):
     users = await platform.users.find({"company_id": ctx.company["company_id"]}, PUBLIC).sort("name", 1).to_list(1000)
     return [{"user_id": u["user_id"], "name": u["name"], "role": u["role"], "role_name": ROLES[u["role"]],
              "active": bool(u.get("is_active")), "can": sorted(
-                 {"leads.edit", "boq.edit", "visits.report", "followups.manage"} & role_permissions(ctx.company, u["role"]))}
+                 {"leads.edit", "boq.edit", "visits.report", "followups.manage", "presale.view", "sale.view", "deals.close"}
+                 & role_permissions(ctx.company, u["role"]))}
             for u in users]
 
 

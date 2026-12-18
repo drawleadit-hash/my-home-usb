@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import Field
 
-from presale.access import Ctx, allow, audit, check_person, current, lead_scope, load_lead, people, record, timeline
+from presale.access import Ctx, allow, audit, check_person, current, lead_scope, load_lead, my_tracks, people, record, timeline
 from presale.engine import lead_score
 from presale.fields import Amount, Body, Day, Email, Key, Name, Phone, Short, Size, Text, page_of, phone_key, search_filter
 from presale.settings import date_range, get_settings
-from presale.stages import OPEN, STAGES, advance, missing_step, set_stage
+from presale.stages import CLOSED, OPEN, ORDER, STAGES, TRACKS, track_of
 from presale.store import new_id, next_number, now_iso, today
 
 router = APIRouter()
@@ -27,8 +27,8 @@ ROW = {"stage_history": 0, "requirements": 0, "qualification": 0, "notes": 0, "p
 # ==================== List ====================
 
 async def lead_query(ctx: Ctx, search="", stage="", owner="", source="", rating="", project_type="", start="", end="",
-                     archived=False) -> dict:
-    parts = [{"archived": archived}, lead_scope(ctx),
+                     archived=False, track="") -> dict:
+    parts = [{"archived": archived}, lead_scope(ctx), {"track": track} if track else None,
              search_filter(search, ["name", "company_name", "phone", "email", "number", "location"])]
     if stage == "open":
         parts.append({"stage": {"$in": OPEN}})
@@ -43,12 +43,13 @@ async def lead_query(ctx: Ctx, search="", stage="", owner="", source="", rating=
     return {"$and": [p for p in parts if p]}
 
 
-def lead_filters(search: str = Query("", max_length=80), stage: str = Query("", max_length=20),
+def lead_filters(search: str = Query("", max_length=80), stage: str = Query("", max_length=30),
                  owner: str = Query("", max_length=40), source: str = Query("", max_length=100),
                  rating: str = Query("", max_length=10), project_type: str = Query("", max_length=20),
-                 start: str = Query("", max_length=10), end: str = Query("", max_length=10), archived: bool = False) -> dict:
+                 start: str = Query("", max_length=10), end: str = Query("", max_length=10), archived: bool = False,
+                 track: Literal["", "presale", "sale"] = "") -> dict:
     return dict(search=search, stage=stage, owner=owner, source=source, rating=rating, project_type=project_type,
-                start=start, end=end, archived=archived)
+                start=start, end=end, archived=archived, track=track)
 
 
 async def with_names(ctx: Ctx, rows: List[dict]) -> List[dict]:
@@ -59,13 +60,51 @@ async def with_names(ctx: Ctx, rows: List[dict]) -> List[dict]:
     return rows
 
 
+async def with_next_followup(ctx: Ctx, rows: List[dict]) -> List[dict]:
+    """When the next planned follow-up of each lead is due."""
+    due = {r["_id"]: r["due_at"] async for r in ctx.db.followups.aggregate([
+        {"$match": {"lead_id": {"$in": [r["lead_id"] for r in rows]}, "status": "pending"}},
+        {"$group": {"_id": "$lead_id", "due_at": {"$min": "$due_at"}}}])}
+    for row in rows:
+        row["next_followup_at"] = due.get(row["lead_id"])
+    return rows
+
+
+def stages_of(track: str) -> dict:
+    """The stages of one part, with how it ends: Sale ends onboarded or lost, Pre-sale lost."""
+    if track == "presale":
+        return {**TRACKS["presale"], "lost": CLOSED["lost"]}
+    if track == "sale":
+        return {**TRACKS["sale"], **CLOSED}
+    return STAGES
+
+
 @router.get("/leads")
 async def list_leads(filters: dict = Depends(lead_filters),
                      sort: Literal["newest", "oldest", "name", "value", "score", "activity"] = "newest",
                      page: int = Query(1, ge=1, le=100000), size: int = Query(20, ge=1, le=100), ctx: Ctx = Depends(current)):
     found = await page_of(ctx.db.leads, await lead_query(ctx, **filters), SORTS[sort] + [("lead_id", 1)], page, size, ROW)
     await with_names(ctx, found["rows"])
+    await with_next_followup(ctx, found["rows"])
     return found
+
+
+@router.get("/leads/summary")
+async def summary(filters: dict = Depends(lead_filters), ctx: Ctx = Depends(current)):
+    """For the boxes above a list: how many leads, and their value, in each stage and each rating."""
+    query = await lead_query(ctx, **{**filters, "stage": "", "rating": ""})
+    sums = {s["_id"]: s async for s in ctx.db.leads.aggregate([
+        {"$match": query}, {"$group": {"_id": "$stage", "count": {"$sum": 1}, "value": {"$sum": "$value"}}}])}
+    ratings = {s["_id"]: s async for s in ctx.db.leads.aggregate([
+        {"$match": {"$and": [query, {"stage": {"$in": OPEN}}]}},
+        {"$group": {"_id": "$rating", "count": {"$sum": 1}, "value": {"$sum": "$value"}}}])}
+    return {
+        "total": sum(s["count"] for s in sums.values()), "value": sum(s["value"] for s in sums.values()),
+        "stages": [{"stage": k, "name": n, "count": sums.get(k, {}).get("count", 0), "value": sums.get(k, {}).get("value", 0)}
+                   for k, n in stages_of(filters["track"]).items()],
+        "ratings": {k: {"count": ratings.get(k, {}).get("count", 0), "value": ratings.get(k, {}).get("value", 0)}
+                    for k in ("hot", "warm", "cold")},
+    }
 
 
 @router.get("/leads/board")
@@ -75,7 +114,7 @@ async def board(filters: dict = Depends(lead_filters), ctx: Ctx = Depends(curren
     sums = {s["_id"]: s async for s in ctx.db.leads.aggregate([
         {"$match": query}, {"$group": {"_id": "$stage", "count": {"$sum": 1}, "value": {"$sum": "$value"}}}])}
     columns = []
-    for stage, name in STAGES.items():
+    for stage, name in stages_of(filters["track"]).items():
         rows = await ctx.db.leads.find({"$and": [query, {"stage": stage}]}, {"_id": 0, **ROW}).sort("stage_at", -1).limit(30).to_list(30)
         columns.append({"stage": stage, "name": name, "count": sums.get(stage, {}).get("count", 0),
                         "value": sums.get(stage, {}).get("value", 0), "rows": await with_names(ctx, rows)})
@@ -128,6 +167,7 @@ class LeadBody(Body):
 class NewLead(LeadBody):
     owner_id: Optional[Key] = None
     allow_duplicate: bool = False
+    track: Literal["", "presale", "sale"] = ""  # empty: Pre-sale, or Sale for a person who works only there
 
 
 async def check_lead(ctx: Ctx, body: LeadBody, old_source: str = ""):
@@ -167,19 +207,24 @@ async def save_value(ctx: Ctx, lead: dict, **change):
 @router.post("/leads")
 async def add_lead(body: NewLead, ctx: Ctx = Depends(allow("leads.create"))):
     await check_lead(ctx, body)
+    mine = my_tracks(ctx)
+    track = body.track or (mine[0] if mine else "presale")
+    if track not in mine:
+        raise HTTPException(status_code=403, detail="Your role does not work on these leads")
+    first = "new_lead" if track == "presale" else "new_appointment"
     owner = ctx.uid
     if body.owner_id and body.owner_id != ctx.uid:
         ctx.need("leads.assign")
-        await check_person(ctx, body.owner_id, "leads.edit")
+        await check_person(ctx, body.owner_id, f"{track}.view")
         owner = body.owner_id
     if not body.allow_duplicate:
         await check_duplicate(ctx, body.phone)
     stamp = now_iso()
     lead = {
         "lead_id": new_id("lead"), "number": await next_number(ctx.db, "LD"),
-        **body.model_dump(exclude={"owner_id", "allow_duplicate"}), "phone_key": phone_key(body.phone),
-        "owner_id": owner, "estimator_id": None, "visit_user_ids": [], "stage": "enquiry", "stage_at": stamp, "furthest": 0,
-        "stage_history": [{"stage": "enquiry", "at": stamp, "by": ctx.user["name"]}], "qualification": None, "requirements": None,
+        **body.model_dump(exclude={"owner_id", "allow_duplicate", "track"}), "phone_key": phone_key(body.phone),
+        "owner_id": owner, "estimator_id": None, "visit_user_ids": [], "track": track, "stage": first, "stage_at": stamp,
+        "furthest": ORDER[first], "stage_history": [{"stage": first, "at": stamp, "by": ctx.user["name"]}], "qualification": None, "requirements": None,
         "score": None, "rating": None, "archived": False, "created_by": ctx.uid, "created_at": stamp, "last_activity_at": stamp,
     }
     lead["value"] = lead_value(lead)
@@ -195,8 +240,9 @@ async def read_lead(lead_id: str, ctx: Ctx = Depends(current)):
     lead.pop("phone_key", None)
     lead["counts"] = {name: await ctx.db[name].count_documents({"lead_id": lead_id, **extra}) for name, extra in (
         ("visits", {}), ("estimates", {}), ("proposals", {}), ("quotations", {}), ("followups", {"status": "pending"}))}
-    require_visit = (await get_settings(ctx))["require_site_visit"]
-    lead["next_steps"] = {s: await missing_step(ctx, lead, s, require_visit) for s in OPEN}
+    await with_next_followup(ctx, [lead])
+    if lead.get("presale_owner_id"):
+        lead["presale_owner_name"] = (await people(ctx)).get(lead["presale_owner_id"], "")
     return lead
 
 
@@ -226,7 +272,8 @@ async def assign(lead_id: str, body: Assign, ctx: Ctx = Depends(allow("leads.ass
     lead = await load_lead(ctx, lead_id, change=True)
     sent = body.model_dump(exclude_unset=True)
     change, words = {}, []
-    for key, permission, label in (("owner_id", "leads.edit", "Lead owner"), ("estimator_id", "boq.edit", "Estimation engineer")):
+    # The owner must work on the lead's part: Pre-sale or Sale.
+    for key, permission, label in (("owner_id", f"{track_of(lead)}.view", "Lead owner"), ("estimator_id", "boq.edit", "Estimation engineer")):
         if key not in sent or sent[key] == lead.get(key):
             continue
         if not sent[key]:
@@ -270,23 +317,17 @@ class Qualification(Body):
 
 @router.post("/leads/{lead_id}/qualification")
 async def qualify(lead_id: str, body: Qualification, ctx: Ctx = Depends(allow("leads.qualify"))):
-    lead = await load_lead(ctx, lead_id, change=True)
+    await load_lead(ctx, lead_id, change=True)
     scoring = (await get_settings(ctx))["scoring"]
     known = {c["key"]: {o["key"] for o in c["options"]} for c in scoring["criteria"]}
     answers = {k: v for k, v in body.answers.items() if v in known.get(k, ())}
     result = lead_score(scoring["criteria"], answers, scoring["hot"], scoring["warm"])
     if body.decision == "qualified" and result["missing"]:
         raise HTTPException(status_code=400, detail=f"Answer these first: {', '.join(result['missing'])}")
-    if body.decision != "qualified" and lead["stage"] not in ("enquiry", "qualified"):
-        raise HTTPException(status_code=409, detail="Work has already started on this lead. Mark it lost instead.")
     qualification = {"answers": answers, "decision": body.decision, "notes": body.notes, "score": result["score"],
                      "by_name": ctx.user["name"], "at": now_iso()}
     await ctx.db.leads.update_one({"lead_id": lead_id}, {"$set": {
         "qualification": qualification, "score": result["score"], "rating": result["rating"]}})
-    if body.decision == "qualified":
-        await advance(ctx, lead, "qualified")
-    elif lead["stage"] == "qualified":
-        await set_stage(ctx, lead, "enquiry")
     word = {"qualified": "Qualified", "nurture": "Keep in touch", "disqualified": "Not a fit"}[body.decision]
     await record(ctx, "lead.qualified", "lead", lead_id, lead_id, f"{word}, score {result['score']} ({result['rating']})",
                  {"decision": body.decision, "score": result["score"]}, body.notes)
@@ -321,14 +362,11 @@ class Requirements(Body):
 @router.put("/leads/{lead_id}/requirements")
 async def save_requirements(lead_id: str, body: Requirements, ctx: Ctx = Depends(allow("requirements.edit"))):
     lead = await load_lead(ctx, lead_id, change=True)
-    if (lead.get("qualification") or {}).get("decision") != "qualified":
-        raise HTTPException(status_code=409, detail="Qualify this lead first.")
     if body.target_start and body.target_finish and body.target_finish < body.target_start:
         raise HTTPException(status_code=400, detail="The finish date is before the start date")
     data = {**body.model_dump(), "by_name": ctx.user["name"], "at": now_iso()}
     first = not lead.get("requirements")
     await ctx.db.leads.update_one({"lead_id": lead_id}, {"$set": {"requirements": data, "area_sqft": body.built_up_area}})
-    await advance(ctx, lead, "requirements")
     await record(ctx, "requirements.saved", "lead", lead_id, lead_id, "Recorded the requirements" if first else "Changed the requirements")
     return {"saved": True}
 

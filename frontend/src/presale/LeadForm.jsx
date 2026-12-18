@@ -13,10 +13,10 @@ const EMPTY = {
   budget_min: null, budget_max: null, expected_start: '', notes: '',
 };
 
-/** Adds an enquiry, or changes one when `lead` is given. */
-export default function LeadForm({ lead, onClose, onSaved }) {
+/** Adds a lead to a part (`track`), or changes one when `lead` is given. */
+export default function LeadForm({ lead, track = '', onClose, onSaved }) {
   const { options, can, user } = useSession();
-  const people = usePeople('leads.edit');
+  const people = usePeople(track ? `${track}.view` : 'leads.edit');
   const [form, setForm] = useState(() => (lead
     ? Object.fromEntries(Object.keys(EMPTY).map((k) => [k, lead[k] ?? EMPTY[k]]))
     : { ...EMPTY, source: options.sources[0], owner_id: user.user_id }));
@@ -27,7 +27,7 @@ export default function LeadForm({ lead, onClose, onSaved }) {
 
   const save = (allow_duplicate = false) => run(async () => {
     try {
-      const { data } = lead ? await api.put(`/leads/${lead.lead_id}`, form) : await api.post('/leads', { ...form, allow_duplicate });
+      const { data } = lead ? await api.put(`/leads/${lead.lead_id}`, form) : await api.post('/leads', { ...form, allow_duplicate, track });
       onSaved(data);
     } catch (error) {
       if (errorCode(error) === 'duplicate') setDuplicate(error.response.data.detail);
@@ -41,9 +41,9 @@ export default function LeadForm({ lead, onClose, onSaved }) {
       open
       wide
       onClose={onClose}
-      title={lead ? `Change ${lead.number}` : 'New enquiry'}
+      title={lead ? `Change ${lead.number}` : 'New lead'}
       about={lead ? undefined : 'Start with the name, phone and source. The rest can come later.'}
-      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><BusyButton type="submit" form="lead-form" busy={busy} data-testid="save-lead">{lead ? 'Save' : 'Add enquiry'}</BusyButton></>}
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><BusyButton type="submit" form="lead-form" busy={busy} data-testid="save-lead">{lead ? 'Save' : 'Add lead'}</BusyButton></>}
     >
       <form id="lead-form" onSubmit={(e) => { e.preventDefault(); save(); }} className="grid gap-4 sm:grid-cols-2">
         {duplicate && (

@@ -6,7 +6,8 @@ from fastapi.responses import Response
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from presale.access import (ALL, DEFAULTS, NEEDS, OWNER, PERMISSIONS, ROLES, Ctx, allow, audit, current, role_permissions)
+from presale.access import (ALL, DEFAULTS, NEEDS, OWNER, PERMISSIONS, PERMISSIONS_VERSION, ROLES, Ctx, allow, audit, current,
+                            role_permissions)
 from presale.fields import Amount, Body, Email, Key, Line, Lines, Milestone, Name, Percent, Phase, Phone, Short, Text, \
     check_schedule, page_of, search_filter
 from presale.store import day_end, day_start, now_iso, platform
@@ -251,7 +252,8 @@ async def save_permissions(body: PermissionsBody, ctx: Ctx = Depends(current)):
     before = {r: sorted(role_permissions(ctx.company, r)) for r in new}
     if new:
         await platform.companies.update_one({"company_id": ctx.company["company_id"]},
-                                            {"$set": {f"role_permissions.{r}": p for r, p in new.items()}})
+                                            {"$set": {**{f"role_permissions.{r}": p for r, p in new.items()},
+                                                      "permissions_version": PERMISSIONS_VERSION}})
     changes = {r: {"added": sorted(set(new[r]) - set(before[r])), "removed": sorted(set(before[r]) - set(new[r]))}
                for r in new if new[r] != before[r]}
     if changes:

@@ -207,12 +207,28 @@ export function planText(plan) {
 }
 export const initials = (name) => (name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
-export const STAGES = [
-  ['enquiry', 'Enquiry'], ['qualified', 'Qualified'], ['requirements', 'Requirements'], ['site_visit', 'Site visit'],
-  ['estimation', 'BOQ and estimate'], ['proposal', 'Proposal'], ['quotation', 'Quotation'], ['follow_up', 'Follow-up'],
+// The two parts of the way of a lead. The server has the same lists (presale/stages.py).
+export const PRESALE_STAGES = [
+  ['new_lead', 'New Lead'], ['rnr', 'RNR'], ['new_rnr', 'New RNR Leads'], ['follow_up', 'Follow-up'],
+  ['package_sent', 'Package Details Send'], ['appointment', 'Appointment Booked'], ['office_visit', 'Office Visit'],
 ];
-export const STAGE_NAMES = { ...Object.fromEntries(STAGES), won: 'Won', lost: 'Lost' };
-export const stageTone = (stage) => ({ won: 'good', lost: 'bad', enquiry: 'quiet' }[stage] || 'info');
+export const SALE_STAGES = [
+  ['new_appointment', 'New Appointment'], ['sale_office_visit', 'Office Visit'], ['sale_follow_up', 'Followup'],
+  ['re_request', 'RE - Request'], ['re_planning', 'RE - Planning'], ['re_client', 'RE - Client'], ['land_visit', 'Client Land Visit'],
+  ['projects_visit', 'Our Projects Visit'], ['deal_close', 'Deal Close'], ['accountant_approval', 'Accountant Approval'], ['revision', 'Revision'],
+];
+export const STAGES = [...PRESALE_STAGES, ...SALE_STAGES];
+export const STAGE_NAMES = { ...Object.fromEntries(STAGES), won: 'Project Onboarded', lost: 'Lost' };
+// Stages chosen with one click. Deal Close, the accountant and Revision have their own steps.
+export const OWN_STEP = ['deal_close', 'accountant_approval', 'revision'];
+export const TRACKS = {
+  presale: { name: 'Pre-sale', title: 'Pre-Sales CRM', path: '/leads/pre-sale', stages: PRESALE_STAGES },
+  sale: { name: 'Sale', title: 'Sales CRM', path: '/leads/sale', stages: SALE_STAGES },
+};
+export const trackOf = (lead) => lead.track || 'presale';
+export const stageTone = (stage) => ({
+  won: 'good', lost: 'bad', new_lead: 'quiet', new_appointment: 'quiet', accountant_approval: 'wait', revision: 'bad', deal_close: 'good',
+}[stage] || 'info');
 export const RATINGS = { hot: ['Hot', 'bad'], warm: ['Warm', 'wait'], cold: ['Cold', 'info'] };
 export const DOC_STATUS = {
   draft: ['Draft', 'quiet'], submitted: ['Waiting for approval', 'wait'], approved: ['Approved', 'good'], sent: ['Sent', 'info'],

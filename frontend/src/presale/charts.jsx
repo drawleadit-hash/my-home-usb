@@ -123,7 +123,7 @@ export function Trend({ rows, money }) {
   const key = (line, text) => <span className="flex items-center gap-2"><span className={cn('h-1 w-4 rounded-full', LINES[line].key)} />{text}</span>;
   return (
     <figure>
-      <figcaption className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">{key('won', 'Deals won')}{key('came', 'New enquiries')}</figcaption>
+      <figcaption className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">{key('won', 'Onboarded')}{key('came', 'New enquiries')}</figcaption>
       <div ref={box} className="relative h-[200px] cursor-crosshair rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring" role="img" aria-label={rows.map((r) => `${name(r.month, true)}: ${r.enquiries} enquiries ${money(r.enquiry_value)}, ${r.won} won ${money(r.won_value)}`).join('. ')} {...events}>
         {width > 0 && (
           <svg width={width} height={height} className="block">
@@ -145,7 +145,7 @@ export function Trend({ rows, money }) {
         {on !== null && (
           <Tip x={x(on)} width={width} top={-30}>
             <span className="mb-1 block text-white/70">{name(rows[on].month, true)}</span>
-            <span className="block"><b>{money(rows[on].won_value)}</b> won, {rows[on].won} {rows[on].won === 1 ? 'deal' : 'deals'}</span>
+            <span className="block"><b>{money(rows[on].won_value)}</b> onboarded, {rows[on].won} {rows[on].won === 1 ? 'project' : 'projects'}</span>
             <span className="block"><b>{money(rows[on].enquiry_value)}</b> new, {rows[on].enquiries} {rows[on].enquiries === 1 ? 'enquiry' : 'enquiries'}</span>
           </Tip>
         )}

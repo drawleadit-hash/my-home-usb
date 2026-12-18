@@ -10,7 +10,6 @@ from presale import pdf
 from presale.access import Ctx, allow, audit, load_lead, record
 from presale.fields import Body, Day, Key, Lines, Name, Phase, Text
 from presale.settings import PROJECT_TYPES, get_settings
-from presale.stages import advance
 from presale.store import new_id, next_number, now_iso, today
 from presale.workflow import (CustomerAnswer, Decision, Sent, customer_answer, decide, lead_part, list_docs, load_doc, mark_sent, new_version,
                               save_draft, submit)
@@ -171,8 +170,7 @@ async def decide_proposal(proposal_id: str, body: Decision, ctx: Ctx = Depends(a
 
 @router.post("/proposals/{proposal_id}/sent")
 async def send_proposal(proposal_id: str, body: Sent, ctx: Ctx = Depends(allow("proposals.edit"))):
-    _, lead = await mark_sent(ctx, "proposals", proposal_id, body)
-    await advance(ctx, lead, "proposal")
+    await mark_sent(ctx, "proposals", proposal_id, body)
     return {"saved": True}
 
 

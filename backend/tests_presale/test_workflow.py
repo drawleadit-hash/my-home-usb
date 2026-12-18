@@ -1,11 +1,11 @@
-"""From enquiry to a won or lost deal, each step done by the role that does it at work."""
+"""From a new lead in Pre-sale to an onboarded project in Sale, each step done by the role that does it at work."""
 import io
 import re
 from datetime import datetime, timedelta, timezone
 
 from PIL import Image
 
-from tests_presale.conftest import GOOD, NEED, lead_body
+from tests_presale.conftest import GOOD, NEED, Flow, lead_body
 
 
 def moment(**delta):
@@ -22,33 +22,151 @@ def stage(person, lead):
     return person.ok("GET", f"/leads/{lead}")["stage"]
 
 
-def test_enquiry_to_won(acme):
-    ex, manager, engineer, sales, owner = acme.executive, acme.manager, acme.engineer, acme.sales, acme.owner
+def test_pre_sale_to_onboarded(acme):
+    ex, sales, seller, accountant, owner = acme.executive, acme.sales, acme.seller, acme.accountant, acme.owner
 
-    # Enquiry, then a score
+    # Pre-sale: a new lead, moved freely between its stages
     lead = ex.ok("POST", "/leads", lead_body(name="Full Flow"))["lead_id"]
-    assert stage(ex, lead) == "enquiry"
-    assert "Qualify" in ex.refused(409, "PUT", f"/leads/{lead}/requirements", NEED)
-    assert "Answer these first" in ex.refused(400, "POST", f"/leads/{lead}/qualification", {"answers": {"budget": "o1"}, "decision": "qualified"})
+    first = ex.ok("GET", f"/leads/{lead}")
+    assert first["stage"] == "new_lead" and first["track"] == "presale"
     result = ex.ok("POST", f"/leads/{lead}/qualification", {"answers": GOOD, "decision": "qualified", "notes": "Ready to build"})
     assert result == {"score": 100, "rating": "hot"}
-    assert stage(ex, lead) == "qualified"
+    for step in ("rnr", "follow_up", "package_sent", "appointment", "follow_up", "office_visit"):
+        ex.ok("POST", f"/leads/{lead}/stage", {"stage": step})
+        assert stage(ex, lead) == step
+    ex.refused(400, "POST", f"/leads/{lead}/stage", {"stage": "re_request"})  # a Sale stage
+    ex.refused(400, "POST", f"/leads/{lead}/stage", {"stage": "won"})
+    ex.refused(403, "POST", f"/leads/{lead}/close-deal", {"amount": 100})  # no "deals.close"
+    seller.refused(404, "GET", f"/leads/{lead}")  # Sale does not see Pre-sale leads
 
-    # Requirements
+    # Send to Sale: Sale sees it, the Pre-sale executive does not any more
+    assert "cannot do this work" in ex.refused(400, "POST", f"/leads/{lead}/to-sale", {"owner_id": acme.manager.id})
+    ex.ok("POST", f"/leads/{lead}/to-sale", {"owner_id": seller.id, "note": "Appointment on Monday"})
+    moved = seller.ok("GET", f"/leads/{lead}")
+    assert moved["track"] == "sale" and moved["stage"] == "new_appointment" and moved["owner_id"] == seller.id
+    assert moved["presale_owner_name"] == "Esha Executive"
+    ex.refused(404, "GET", f"/leads/{lead}")
+    seller.refused(409, "POST", f"/leads/{lead}/to-sale", {})
+    for step in ("sale_office_visit", "re_request", "re_planning", "re_client", "land_visit", "projects_visit"):
+        seller.ok("POST", f"/leads/{lead}/stage", {"stage": step})
+    for step in ("deal_close", "accountant_approval", "revision", "new_lead"):
+        seller.refused(400, "POST", f"/leads/{lead}/stage", {"stage": step})
+
+    # Deal Close with the amount, then the accountant
+    seller.refused(409, "POST", f"/leads/{lead}/to-accountant")  # not closed yet
+    seller.refused(400, "POST", f"/leads/{lead}/close-deal", {"amount": 0})
+    seller.ok("POST", f"/leads/{lead}/close-deal", {"amount": 4250000, "notes": "Signed"})
+    closed = seller.ok("GET", f"/leads/{lead}")
+    assert closed["stage"] == "deal_close" and closed["value"] == 4250000 and closed["deal"]["amount"] == 4250000
+    accountant.refused(409, "POST", f"/leads/{lead}/accountant", {"approve": True})  # not sent yet
+    seller.ok("POST", f"/leads/{lead}/to-accountant")
+    assert [d["lead_id"] for d in accountant.ok("GET", "/reminders")["deals"]] == [lead]
+    assert lead in [d["lead_id"] for d in owner.ok("GET", "/dashboard")["approvals"]]
+    assert seller.ok("GET", "/reminders")["deals"] == []
+    seller.refused(409, "POST", f"/leads/{lead}/stage", {"stage": "re_client"})  # waiting for the accountant
+    seller.refused(409, "POST", f"/leads/{lead}/close-deal", {"amount": 1})
+    seller.refused(403, "POST", f"/leads/{lead}/accountant", {"approve": True})
+
+    # Sent back for revision, closed again, approved
+    accountant.refused(400, "POST", f"/leads/{lead}/accountant", {"approve": False})  # needs a reason
+    accountant.ok("POST", f"/leads/{lead}/accountant", {"approve": False, "note": "Advance not received"})
+    back = seller.ok("GET", f"/leads/{lead}")
+    assert back["stage"] == "revision" and back["revision"]["note"] == "Advance not received"
+    seller.ok("POST", f"/leads/{lead}/close-deal", {"amount": 4200000})
+    seller.ok("POST", f"/leads/{lead}/to-accountant")
+    f = seller.ok("POST", f"/leads/{lead}/followups", {"kind": "call", "due_at": moment(days=1)})["followup_id"]
+    accountant.ok("POST", f"/leads/{lead}/accountant", {"approve": True, "note": "Advance received"})
+    done = seller.ok("GET", f"/leads/{lead}")
+    assert done["stage"] == "won" and done["value"] == 4200000 and done["won"]["closed_by_name"] == "Sami Seller"
+    assert seller.ok("GET", f"/followups?lead_id={lead}&state=pending")["total"] == 0  # closed with the deal
+    assert seller.ok("GET", "/followups", params={"state": "all", "lead_id": lead})["rows"][0]["followup_id"] == f
+
+    # A closed deal cannot be changed, until it is opened again
+    seller.refused(409, "PUT", f"/leads/{lead}/requirements", NEED)
+    sales.refused(409, "POST", f"/leads/{lead}/lost", {"reason": "No budget"})
+    seller.refused(403, "POST", f"/leads/{lead}/reopen", {"reason": "Mistake"})
+    sales.ok("POST", f"/leads/{lead}/reopen", {"reason": "Customer asked for changes"})
+    again = sales.ok("GET", f"/leads/{lead}")
+    assert again["stage"] == "revision" and again["won"] is None and again["value"] == 4200000
+
+    # Every step is on the timeline and in the audit log
+    texts = " ".join(a["text"] for a in owner.ok("GET", f"/leads/{lead}/timeline?size=100")["rows"])
+    for word in ("Added enquiry", "Qualified", "Moved from New Lead to RNR", "Sent to Sale, for Sami Seller", "Deal closed for Rs. 42,50,000",
+                 "Sent to the accountant", "sent the deal back", "Project onboarded: Rs. 42,00,000", "Opened the deal again"):
+        assert word in texts, word
+    assert owner.ok("GET", "/audit?search=Project onboarded")["total"] >= 1
+
+
+def test_lists_and_boxes_by_part(world):
+    company = world.company()
+    flow = Flow(company)
+    a = flow.lead(name="Boxes A", budget_min=500000, budget_max=1000000)
+    company.executive.ok("POST", f"/leads/{a}/stage", {"stage": "rnr"})
+    flow.lead(name="Boxes B", budget_min=500000, budget_max=2000000)
+    c = flow.to_sale(flow.lead(name="Boxes C", budget_max=3000000))
+    company.db.followups.insert_one({"followup_id": "fup_x", "lead_id": c, "status": "pending", "due_at": moment(days=2)})
+    pre = company.owner.ok("GET", "/leads/summary", params={"track": "presale"})
+    counts = {s["stage"]: s["count"] for s in pre["stages"]}
+    assert pre["total"] == 2 and counts["rnr"] == 1 and counts["new_lead"] == 1 and "won" not in counts and "lost" in counts
+    sale = company.owner.ok("GET", "/leads/summary", params={"track": "sale"})
+    assert sale["total"] == 1 and sale["value"] == 3000000 and [s["stage"] for s in sale["stages"]][-2:] == ["won", "lost"]
+    rows = company.owner.ok("GET", "/leads", params={"track": "sale"})["rows"]
+    assert [r["name"] for r in rows] == ["Boxes C"] and rows[0]["next_followup_at"]
+    assert company.owner.ok("GET", "/leads", params={"track": "presale", "stage": "rnr"})["total"] == 1
+    columns = [c["stage"] for c in company.owner.ok("GET", "/leads/board", params={"track": "presale"})]
+    assert columns[0] == "new_lead" and columns[-1] == "lost"
+    # Each role sees its own part
+    assert company.sales.ok("GET", "/leads")["total"] == 1 and company.manager.ok("GET", "/leads")["total"] == 2
+    assert list(company.sales.ok("GET", "/dashboard")["pipelines"]) == ["sale"]
+    assert list(company.owner.ok("GET", "/dashboard")["pipelines"]) == ["presale", "sale"]
+    # A sales person adds a lead straight into Sale
+    made = company.sales.ok("POST", "/leads", lead_body(name="Walk in"))["lead_id"]
+    assert company.sales.ok("GET", f"/leads/{made}")["stage"] == "new_appointment"
+    company.sales.refused(403, "POST", "/leads", lead_body(track="presale"))
+
+
+def test_old_leads_are_moved_to_the_new_stages(world):
+    from presale.upgrade import upgrade
+    company = world.company()
+    db = company.db
+    old = [("enquiry", None), ("requirements", None), ("proposal", None), ("won", "quotation"), ("lost", "estimation"), ("lost", "qualified")]
+    for i, (step, before) in enumerate(old):
+        db.leads.insert_one({"lead_id": f"old_{i}", "number": f"LD-9{i:03d}", "name": f"Old {i}", "phone": "1", "stage": step,
+                             "stage_before_close": before, "archived": False, "owner_id": company.owner.id, "created_at": moment(),
+                             "value": 0, "stage_history": []})
+    record = world.pdb.companies.find_one({"company_id": company.record["company_id"]}, {"_id": 0})
+    record.pop("leads_version", None)
+    world.client.portal.call(upgrade, record)
+    found = {d["lead_id"]: (d["track"], d["stage"], d.get("stage_before_close")) for d in db.leads.find({"lead_id": {"$regex": "^old_"}})}
+    assert found == {"old_0": ("presale", "new_lead", None), "old_1": ("presale", "new_lead", None), "old_2": ("sale", "re_client", None),
+                     "old_3": ("sale", "won", "sale_follow_up"), "old_4": ("sale", "lost", "re_planning"),
+                     "old_5": ("presale", "lost", "new_lead")}
+
+
+def test_permissions_saved_before_get_the_new_ones(world):
+    from presale.access import role_permissions
+    company = {"role_permissions": {"presales_executive": ["leads.create"]}}
+    assert role_permissions(company, "presales_executive") == {"leads.create", "presale.view"}
+    assert role_permissions({**company, "permissions_version": 2}, "presales_executive") == {"leads.create"}
+
+def test_visit_estimate_proposal_quotation(acme):
+    """These pages are out of the menu for now; the server keeps them working."""
+    ex, manager, engineer, sales = acme.executive, acme.manager, acme.engineer, acme.sales
+    lead = ex.ok("POST", "/leads", lead_body(name="Documents Flow"))["lead_id"]
+    assert "Answer these first" in ex.refused(400, "POST", f"/leads/{lead}/qualification", {"answers": {"budget": "o1"}, "decision": "qualified"})
+    ex.ok("POST", f"/leads/{lead}/qualification", {"answers": GOOD, "decision": "qualified"})
     ex.ok("PUT", f"/leads/{lead}/requirements", NEED)
-    assert stage(ex, lead) == "requirements"
 
     # Site visit by the engineer, who can open the lead only after getting the visit
     engineer.refused(404, "GET", f"/leads/{lead}")
     visit = ex.ok("POST", f"/leads/{lead}/visits", {"scheduled_at": moment(hours=2), "assigned_to": engineer.id})["visit_id"]
-    assert engineer.ok("GET", f"/leads/{lead}")["name"] == "Full Flow"
+    assert engineer.ok("GET", f"/leads/{lead}")["name"] == "Documents Flow"
     ex.refused(403, "PUT", f"/visits/{visit}/report", {"visited_at": moment(minutes=-5), "findings": "Not my visit"})
     added = engineer.call("POST", f"/visits/{visit}/photos?caption=Front", files={"file": ("a.jpg", photo(), "image/jpeg")})
     assert added.status_code == 200, added.text
     shown = engineer.call("GET", f"/files/{added.json()['file_id']}")
     assert shown.headers["content-type"] == "image/jpeg" and shown.content[:2] == b"\xff\xd8"
     engineer.ok("PUT", f"/visits/{visit}/report", {"visited_at": moment(minutes=-5), "soil": "red", "water": "yes", "findings": "Flat plot, good road."})
-    assert stage(ex, lead) == "site_visit"
 
     # BOQ and estimate
     manager.ok("POST", f"/leads/{lead}/assign", {"estimator_id": engineer.id})
@@ -58,13 +176,11 @@ def test_enquiry_to_won(acme):
     engineer.refused(403, "POST", f"/estimates/{est}/decision", {"approve": True})
     ex.refused(409, "POST", f"/leads/{lead}/proposals", {})  # no approved estimate yet
     engineer.ok("POST", f"/estimates/{est}/submit")
-    assert any(a["id"] == est for a in manager.ok("GET", "/reminders")["approvals"])
     manager.refused(400, "POST", f"/estimates/{est}/decision", {"approve": False})  # needs a reason
     manager.ok("POST", f"/estimates/{est}/decision", {"approve": False, "note": "Add a compound wall"})
     assert engineer.ok("GET", f"/estimates/{est}")["review_note"] == "Add a compound wall"
     engineer.ok("POST", f"/estimates/{est}/submit")
     manager.ok("POST", f"/estimates/{est}/decision", {"approve": True})
-    assert stage(ex, lead) == "estimation"
 
     # Proposal
     pro = ex.ok("POST", f"/leads/{lead}/proposals", {})["proposal_id"]
@@ -76,82 +192,57 @@ def test_enquiry_to_won(acme):
     ex.refused(409, "POST", f"/proposals/{pro}/sent", {"channel": "email"})  # not approved yet
     manager.ok("POST", f"/proposals/{pro}/decision", {"approve": True})
     ex.ok("POST", f"/proposals/{pro}/sent", {"channel": "whatsapp"})
-    assert stage(ex, lead) == "proposal"
 
-    # Quotation with a discount inside the limit
+    # Quotation with a discount inside the limit, in Sale
+    ex.ok("POST", f"/leads/{lead}/to-sale", {"owner_id": sales.id})
     quo = sales.ok("POST", f"/leads/{lead}/quotations", {})["quotation_id"]
     q = sales.ok("GET", f"/quotations/{quo}")
     keys = ("revision", "title", "detail", "extras", "gst_pct", "valid_until", "payment_schedule", "terms")
     saved = sales.ok("PUT", f"/quotations/{quo}", {**{k: q[k] for k in keys}, "discount_type": "percent", "discount_value": 4})
     t = saved["totals"]
     assert t["discount"] == round(t["subtotal"] * 0.04, 2) and t["total"] == round(t["taxable"] + t["gst"])
-    sales.refused(409, "POST", f"/leads/{lead}/won", {"quotation_id": quo})  # not sent
     sales.ok("POST", f"/quotations/{quo}/submit")
     sales.ok("POST", f"/quotations/{quo}/decision", {"approve": True})
     sales.ok("POST", f"/quotations/{quo}/sent", {"channel": "email"})
-    assert stage(ex, lead) == "quotation"
+    assert sales.ok("GET", f"/leads/{lead}")["value"] == t["total"]
 
-    # Follow-up, then won
+    # Follow-ups
     f = sales.ok("POST", f"/leads/{lead}/followups", {"kind": "call", "due_at": moment(hours=-1)})["followup_id"]
-    assert stage(ex, lead) == "follow_up"
     assert any(r["followup_id"] == f and r["state"] == "overdue" for r in sales.ok("GET", "/reminders")["followups"])
     sales.ok("POST", f"/followups/{f}/done", {"outcome": "Customer agrees", "next": {"kind": "meeting", "due_at": moment(days=2)}})
     sales.refused(409, "POST", f"/followups/{f}/done", {"outcome": "Again"})
-    ex.refused(403, "POST", f"/leads/{lead}/won", {"quotation_id": quo})
-    sales.ok("POST", f"/leads/{lead}/won", {"quotation_id": quo})
-    done = sales.ok("GET", f"/leads/{lead}")
-    assert done["stage"] == "won" and done["value"] == t["total"]
-    assert sales.ok("GET", f"/quotations/{quo}")["status"] == "accepted"
-    assert sales.ok("GET", f"/followups?lead_id={lead}&state=pending")["total"] == 0  # closed with the deal
-
-    # A closed deal cannot be changed, until it is opened again
-    ex.refused(409, "PUT", f"/leads/{lead}/requirements", NEED)
-    sales.refused(409, "POST", f"/leads/{lead}/lost", {"reason": "No budget"})
-    manager.refused(403, "POST", f"/leads/{lead}/reopen", {"reason": "Mistake"})
-    sales.ok("POST", f"/leads/{lead}/reopen", {"reason": "Customer asked for changes"})
-    again = sales.ok("GET", f"/leads/{lead}")
-    assert again["stage"] == "follow_up" and again["won"] is None and again["value"] == t["total"]
-
-    # Every step is on the timeline and in the audit log
-    texts = " ".join(a["text"] for a in ex.ok("GET", f"/leads/{lead}/timeline?size=100")["rows"])
-    for word in ("Added enquiry", "Qualified", "requirements", "site visit", "approved", "Deal won", "Opened the deal again"):
-        assert word in texts, word
-    assert owner.ok("GET", "/audit?search=Deal won")["total"] >= 1
 
 
 def test_lost_deal_needs_a_listed_reason(acme, flow):
     lead = flow.lead()
-    acme.sales.refused(400, "POST", f"/leads/{lead}/lost", {"reason": "Because"})
-    acme.sales.ok("POST", f"/leads/{lead}/lost", {"reason": "Price too high", "competitor": "Other Builder"})
-    assert acme.sales.ok("GET", f"/leads/{lead}")["lost"]["competitor"] == "Other Builder"
+    acme.executive.refused(400, "POST", f"/leads/{lead}/lost", {"reason": "Because"})
+    acme.executive.ok("POST", f"/leads/{lead}/lost", {"reason": "Price too high", "competitor": "Other Builder"})
+    assert acme.executive.ok("GET", f"/leads/{lead}")["lost"]["competitor"] == "Other Builder"
+    # In Sale only a person who may close deals can mark it lost
+    other = flow.to_sale(flow.lead(), acme.seller)
+    acme.sales.ok("POST", f"/leads/{other}/lost", {"reason": "No budget"})
+    acme.sales.ok("POST", f"/leads/{other}/reopen", {"reason": "Called back"})
+    assert acme.sales.ok("GET", f"/leads/{other}")["stage"] == "new_appointment"
 
-
-def test_stage_moves_only_when_the_work_is_done(acme, flow):
+def test_old_stages_are_not_accepted(acme, flow):
     lead = flow.lead()
-    assert "Qualify" in acme.executive.refused(409, "POST", f"/leads/{lead}/stage", {"stage": "requirements"})
-    lead = flow.qualified()
-    assert "site visit" in acme.executive.refused(409, "POST", f"/leads/{lead}/stage", {"stage": "site_visit"})
-    assert "estimate" in acme.executive.refused(409, "POST", f"/leads/{lead}/stage", {"stage": "quotation"})
-    acme.executive.ok("POST", f"/leads/{lead}/stage", {"stage": "enquiry"})  # back is allowed
-    acme.executive.ok("POST", f"/leads/{lead}/stage", {"stage": "requirements"})
-    acme.executive.refused(422, "POST", f"/leads/{lead}/stage", {"stage": "won"})
+    for old in ("enquiry", "qualified", "estimation", "quotation", "lost"):
+        acme.executive.refused(400, "POST", f"/leads/{lead}/stage", {"stage": old})
 
-
-def test_disqualified_lead_goes_back(acme, flow):
+def test_disqualified_lead_keeps_its_stage(acme, flow):
     lead = flow.lead()
     acme.executive.ok("POST", f"/leads/{lead}/qualification", {"answers": GOOD, "decision": "qualified"})
+    acme.executive.ok("POST", f"/leads/{lead}/stage", {"stage": "follow_up"})
     r = acme.executive.ok("POST", f"/leads/{lead}/qualification", {"answers": {"budget": "o4"}, "decision": "disqualified"})
-    assert r["rating"] == "cold" and stage(acme.executive, lead) == "enquiry"
-
+    assert r["rating"] == "cold" and stage(acme.executive, lead) == "follow_up"
 
 def test_duplicate_phone(acme, flow):
     body = lead_body(phone="+91 98765 43210")
-    acme.manager.ok("POST", "/leads", body)
-    assert "already on LD-" in acme.sales.refused(409, "POST", "/leads", {**body, "phone": "9876543210"})
-    hidden = acme.executive.refused(409, "POST", "/leads", {**body, "phone": "98765 43210"})
+    acme.executive.ok("POST", "/leads", body)
+    assert "already on LD-" in acme.manager.refused(409, "POST", "/leads", {**body, "phone": "9876543210"})
+    hidden = acme.sales.refused(409, "POST", "/leads", {**body, "phone": "98765 43210"})  # Sale cannot open Pre-sale leads
     assert "another person" in hidden and "Ravi" not in hidden
     acme.sales.ok("POST", "/leads", {**body, "allow_duplicate": True})
-
 
 def test_estimate_versions_and_two_people_saving(acme, flow):
     lead, est = flow.estimated(approve=False)
@@ -190,7 +281,7 @@ def test_proposal_versions_compare(acme, flow):
     # The first one stays with the customer until the second is sent
     assert ex.ok("GET", f"/proposals/{one}")["status"] == "sent"
     ex.ok("POST", f"/proposals/{two}/submit")
-    acme.sales.ok("POST", f"/proposals/{two}/decision", {"approve": True})
+    acme.manager.ok("POST", f"/proposals/{two}/decision", {"approve": True})
     ex.ok("POST", f"/proposals/{two}/sent", {"channel": "email"})
     assert ex.ok("GET", f"/proposals/{one}")["status"] == "superseded"
 
@@ -200,8 +291,6 @@ def test_quotation_discount_limit_and_comparison(acme, flow):
     small = flow.quotation(lead, est, send=False, option="Basic", discount_value=12)
     acme.sales.ok("POST", f"/quotations/{small}/submit")
     assert "Only the Business Owner" in acme.sales.refused(403, "POST", f"/quotations/{small}/decision", {"approve": True})
-    assert small not in [a["id"] for a in acme.sales.ok("GET", "/reminders")["approvals"]]
-    assert small in [a["id"] for a in acme.owner.ok("GET", "/reminders")["approvals"]]
     acme.owner.ok("POST", f"/quotations/{small}/decision", {"approve": True})
     full = flow.quotation(lead, est, send=False, option="With lift", extras=[{"description": "Home lift", "amount": 900000}])
     table = acme.sales.ok("GET", f"/quotations/compare?ids={small},{full}")
@@ -212,21 +301,12 @@ def test_quotation_discount_limit_and_comparison(acme, flow):
     acme.sales.refused(400, "GET", f"/quotations/compare?ids={small},{third}")
 
 
-def test_expired_quotation_cannot_win(acme, flow):
+def test_expired_quotation_gets_a_new_date(acme, flow):
     lead, est = flow.estimated()
     quo = flow.quotation(lead, est)
     acme.db.quotations.update_one({"quotation_id": quo}, {"$set": {"valid_until": "2020-01-01"}})
-    assert "expired" in acme.sales.refused(409, "POST", f"/leads/{lead}/won", {"quotation_id": quo})
     newer = acme.sales.ok("POST", f"/quotations/{quo}/version")["quotation_id"]
     assert acme.sales.ok("GET", f"/quotations/{newer}")["valid_until"] > "2026"
-
-
-def test_winning_one_option_closes_the_others(acme, flow):
-    lead, est = flow.estimated()
-    a, b = flow.quotation(lead, est, option="A"), flow.quotation(lead, est, option="B")
-    acme.sales.ok("POST", f"/leads/{lead}/won", {"quotation_id": b})
-    assert acme.sales.ok("GET", f"/quotations/{a}")["status"] == "not_selected"
-
 
 def test_site_visit_can_be_made_a_must(world):
     company = world.company()
@@ -245,22 +325,20 @@ def test_numbers_do_not_repeat(acme):
 
 def test_dashboard_and_reports(world):
     company = world.company()
-    from tests_presale.conftest import Flow
     flow = Flow(company)
-    won, est = flow.estimated(source="Referral")
-    quo = flow.quotation(won, est)
-    company.sales.ok("POST", f"/leads/{won}/won", {"quotation_id": quo})
+    won = flow.onboarded(flow.lead(source="Referral"), amount=4000000)
     lost = flow.lead(source="Website")
-    company.sales.ok("POST", f"/leads/{lost}/lost", {"reason": "No budget"})
+    company.executive.ok("POST", f"/leads/{lost}/lost", {"reason": "No budget"})
     flow.lead(company.manager, budget_max=5000000)
     board = company.owner.ok("GET", "/dashboard")
     assert board["kpis"]["open_leads"] == 1 and board["kpis"]["pipeline_value"] == 5000000
     assert board["kpis"]["conversion_pct"] == 50 and board["kpis"]["won_this_month"] == 1
     assert board["months"][-1]["enquiries"] == 3 and len(board["months"]) == 6
     deal = company.owner.ok("GET", f"/leads/{won}")["value"]
-    assert board["months"][-1]["won"] == 1 and board["months"][-1]["won_value"] == deal > 0 and board["won_value_before"] == 0
+    assert deal == 4000000 and board["months"][-1]["won"] == 1 and board["months"][-1]["won_value"] == deal and board["won_value_before"] == 0
     assert board["weeks"][-1]["value"] == 5000000 and board["weeks"][0]["value"] == 0 and len(board["weeks"]) == 13
     assert sum(board["ratings"].values()) == 1 and board["kpis"]["won"] == 1 and board["kpis"]["lost"] == 1
+    assert {s["stage"]: s["count"] for s in board["pipelines"]["presale"]}["new_lead"] == 1
     # Older leads land in their own month and week, also after they are closed.
     company.db.leads.update_one({"lead_id": won}, {"$set": {"created_at": moment(days=-200), "closed_at": moment(days=-10)}})
     year = company.owner.ok("GET", "/dashboard?months=12")
@@ -271,16 +349,14 @@ def test_dashboard_and_reports(world):
     report = company.owner.ok("GET", "/reports")
     assert report["summary"]["leads"] == 3 and report["summary"]["won"] == 1
     funnel = {f["stage"]: f["count"] for f in report["funnel"]}
-    assert funnel["enquiry"] == 3 and funnel["qualified"] == 1 and funnel["won"] == 1
-    assert {s["name"]: s["won"] for s in report["sources"]} == {"Website": 1, "Referral": 0} or \
-        {s["name"]: s["won"] for s in report["sources"]}["Referral"] == 1
+    assert funnel == {"new_lead": 3, "appointment": 1, "new_appointment": 1, "deal_close": 1, "won": 1}
+    assert {s["name"]: s["won"] for s in report["sources"]}["Referral"] == 1
     assert report["lost_reasons"][0]["name"] == "No budget"
     assert company.owner.ok("GET", "/reports?start=2020-01-01&end=2020-02-01")["summary"]["leads"] == 0
     sheet = company.owner.call("GET", "/reports/export")
     assert sheet.status_code == 200 and "Referral" in sheet.text
     board = {c["stage"]: c["count"] for c in company.owner.ok("GET", "/leads/board")}
-    assert board["won"] == 1 and board["lost"] == 1 and board["enquiry"] == 1
-
+    assert board["won"] == 1 and board["lost"] == 1 and board["new_lead"] == 1
 
 def test_list_search_filter_pages(acme, flow):
     for i in range(3):
@@ -306,11 +382,11 @@ def test_sample_data_for_a_demo_company(world):
 
     # When a step fails, nothing is left behind and the clock is right again.
     import presale.demo_data as demo
-    good, demo.TRIPS = demo.TRIPS, [("Nobody", 1, "")]
+    good, demo.CALLS = demo.CALLS, [("Nobody", "call", 1, "")]
     with pytest.raises(KeyError):
         fill_now(fill, email)
-    demo.TRIPS = good
-    assert company.db.leads.count_documents({}) == 0 and world.pdb.users.count_documents({"company_id": company.record["company_id"]}) == 5
+    demo.CALLS = good
+    assert company.db.leads.count_documents({}) == 0 and world.pdb.users.count_documents({"company_id": company.record["company_id"]}) == 7
     assert abs((store.now() - datetime.now(timezone.utc)).total_seconds()) < 5
 
     assert fill_now(fill, email)["leads"] == len(LEADS)
@@ -321,20 +397,19 @@ def test_sample_data_for_a_demo_company(world):
     board = owner.ok("GET", "/dashboard?months=12")
     wanted = [row[9] for row in LEADS]
     assert board["kpis"]["won"] == wanted.count("won") and board["kpis"]["lost"] == sum(w.startswith("lost") for w in wanted)
-    assert all(p["count"] for p in board["pipeline"]) and all(board["ratings"].values())
-    assert {a["kind"] for a in board["approvals"]} == {"estimates", "quotations"}
-    assert board["kpis"]["overdue"] == 2 and len(board["visits"]) == 2
+    used = {s["stage"] for part in board["pipelines"].values() for s in part if s["count"]}
+    assert used == {w for w in wanted if w != "won" and not w.startswith("lost")} and all(board["ratings"].values())
+    assert sorted(a["name"] for a in board["approvals"]) == ["Naveen Raj", "Revathi Mohan"]
+    assert board["kpis"]["overdue"] == 2
     assert company.db.followups.count_documents({"status": "pending"}) == len(CALLS)
     # Real history: in order, in the past, and the totals are the ones the app works out.
     for lead in company.db.leads.find({}):
         times = [h["at"] for h in lead["stage_history"]]
         assert times == sorted(times) and times[-1] <= store.now_iso() and lead["created_at"] <= times[0]
     won = company.db.leads.find_one({"name": "Suresh Kumar"})
-    quotation = company.db.quotations.find_one({"lead_id": won["lead_id"]})
-    assert quotation["status"] == "accepted" and won["value"] == quotation["totals"]["total"] and quotation["totals"]["discount_pct"] == 2
-    assert owner.call("GET", f"/quotations/{quotation['quotation_id']}/pdf").content[:4] == b"%PDF"
+    assert won["stage"] == "won" and won["track"] == "sale" and won["value"] == 5390000  # 55 lakh less 2%
     texts = [a["text"] for a in owner.ok("GET", f"/leads/{won['lead_id']}/timeline", params={"size": 100})["rows"]]
-    assert re.fullmatch(r"Deal won with QTN-\d{4}: Rs\. \d{1,2},\d{2},\d{3}", texts[0])
+    assert texts[0] == "Project onboarded: Rs. 53,90,000"
     assert texts.index("Finished a follow-up (call)") < texts.index("Planned a follow-up for Divya Nair")  # newest first
     # The sample people can sign in, each with their own role.
     assert world.login(f"engineer.{email}").user["role"] == "estimation_engineer"

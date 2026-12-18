@@ -49,7 +49,8 @@ import pytest  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
 PASSWORD = "Test-pass-123"
-ROLES = ("presales_executive", "presales_manager", "estimation_engineer", "sales_manager", "business_owner")
+ROLES = ("presales_executive", "presales_manager", "estimation_engineer", "sales_executive", "sales_manager", "accountant",
+         "business_owner")
 
 
 def reset_limits():
@@ -149,6 +150,8 @@ class Company:
         self.manager = self.add("presales_manager", "Manu Manager")
         self.engineer = self.add("estimation_engineer", "Elan Engineer")
         self.sales = self.add("sales_manager", "Sara Sales")
+        self.seller = self.add("sales_executive", "Sami Seller")
+        self.accountant = self.add("accountant", "Asha Accounts")
 
     def add(self, role, name="Another Person"):
         email = f"{role[:6]}.{uuid.uuid4().hex[:6]}@{self.tag}.example.com"
@@ -160,7 +163,7 @@ class Company:
 
     def people(self):
         return {"presales_executive": self.executive, "presales_manager": self.manager, "estimation_engineer": self.engineer,
-                "sales_manager": self.sales, "business_owner": self.owner}
+                "sales_executive": self.seller, "sales_manager": self.sales, "accountant": self.accountant, "business_owner": self.owner}
 
 
 _phone = iter(range(9000000001, 9999999999))
@@ -203,8 +206,23 @@ class Flow:
             self.c.manager.ok("POST", f"/estimates/{est}/decision", {"approve": True})
         return est
 
+    def to_sale(self, lead, owner=None):
+        """Pre-sale hands the lead to Sale, to the sales manager unless someone else is named."""
+        self.c.owner.ok("POST", f"/leads/{lead}/to-sale", {"owner_id": (owner or self.c.sales).id})
+        return lead
+
+    def onboarded(self, lead, amount=4000000):
+        """From Pre-sale to an approved deal."""
+        self.to_sale(lead)
+        self.c.sales.ok("POST", f"/leads/{lead}/close-deal", {"amount": amount})
+        self.c.sales.ok("POST", f"/leads/{lead}/to-accountant")
+        self.c.accountant.ok("POST", f"/leads/{lead}/accountant", {"approve": True})
+        return lead
+
     def quotation(self, lead, est=None, send=True, **changes):
         sales = self.c.sales
+        if self.c.owner.ok("GET", f"/leads/{lead}")["track"] == "presale":
+            self.to_sale(lead)
         quo = sales.ok("POST", f"/leads/{lead}/quotations", {"estimate_id": est})["quotation_id"]
         if changes:
             self.save_quotation(quo, **changes)

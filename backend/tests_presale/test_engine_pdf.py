@@ -115,9 +115,10 @@ def get(person, path):
 
 
 def test_boq_pdf_has_prices_but_no_cost(acme, papers):
-    text = get(acme.executive, f"/estimates/{papers['est']}/pdf?kind=boq")
+    # The lead is in Sale now; the engineer works on both parts.
+    text = get(acme.engineer, f"/estimates/{papers['est']}/pdf?kind=boq")
     assert "BILL OF QUANTITIES" in text and "Reinforcement steel" in text and "Anna Nagar - Chennai" in text
-    total = acme.manager.ok("GET", f"/estimates/{papers['est']}")["totals"]
+    total = acme.engineer.ok("GET", f"/estimates/{papers['est']}")["totals"]
     assert pdf.number(total["total"]) in text
     for word in ("Profit", "Overheads", "Our total cost", pdf.number(total["cost_total"])):
         assert word not in text
@@ -130,7 +131,7 @@ def test_cost_pdf(acme, papers):
 
 
 def test_proposal_pdf(acme, papers):
-    text = get(acme.executive, f"/proposals/{papers['pro']}/pdf")
+    text = get(acme.engineer, f"/proposals/{papers['pro']}/pdf")
     for word in ("PROPOSAL", "Scope of work", "Not included", "Timeline", "Total price", "NOT APPROVED"):
         assert word in text, word
 

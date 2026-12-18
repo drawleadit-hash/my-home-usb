@@ -12,16 +12,22 @@ SOON = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
 
 # method, path, body, and the roles that may do it. With an id that does not exist, an
 # allowed role gets 404 (or works); every other role must get 403.
+EDIT = {"presales_executive", "presales_manager", "sales_executive", "sales_manager"}
+CLOSE = {"presales_manager", "sales_executive", "sales_manager"}
 ACTIONS = [
     ("POST", "/leads", {}, {"presales_executive", "presales_manager", "sales_manager"}),
     ("GET", "/leads/export", None, {"presales_manager", "sales_manager"}),
-    ("PUT", f"/leads/{X}", lead_body(), {"presales_executive", "presales_manager", "sales_manager"}),
+    ("PUT", f"/leads/{X}", lead_body(), EDIT),
     ("POST", f"/leads/{X}/assign", {}, {"presales_manager", "sales_manager"}),
     ("POST", f"/leads/{X}/archive", {"archived": True}, {"presales_manager"}),
-    ("POST", f"/leads/{X}/qualification", {"answers": GOOD, "decision": "qualified"}, {"presales_executive", "presales_manager", "sales_manager"}),
-    ("PUT", f"/leads/{X}/requirements", NEED, {"presales_executive", "presales_manager", "estimation_engineer", "sales_manager"}),
-    ("POST", f"/leads/{X}/stage", {"stage": "qualified"}, {"presales_executive", "presales_manager", "sales_manager"}),
-    ("POST", f"/leads/{X}/visits", {"scheduled_at": SOON, "assigned_to": X}, {"presales_executive", "presales_manager", "sales_manager"}),
+    ("POST", f"/leads/{X}/qualification", {"answers": GOOD, "decision": "qualified"}, EDIT),
+    ("PUT", f"/leads/{X}/requirements", NEED, EDIT | {"estimation_engineer"}),
+    ("POST", f"/leads/{X}/stage", {"stage": "rnr"}, EDIT),
+    ("POST", f"/leads/{X}/to-sale", {}, EDIT),
+    ("POST", f"/leads/{X}/close-deal", {"amount": 100}, CLOSE),
+    ("POST", f"/leads/{X}/to-accountant", None, CLOSE),
+    ("POST", f"/leads/{X}/accountant", {"approve": True}, {"accountant"}),
+    ("POST", f"/leads/{X}/visits", {"scheduled_at": SOON, "assigned_to": X}, EDIT),
     ("PUT", f"/visits/{X}/report", {"visited_at": "2026-01-01T10:00:00Z", "findings": "All good"}, {"presales_executive", "presales_manager", "estimation_engineer"}),
     ("GET", "/estimates", None, {"presales_executive", "presales_manager", "estimation_engineer", "sales_manager"}),
     ("POST", f"/leads/{X}/estimates", {"mode": "smart"}, {"estimation_engineer"}),
@@ -35,11 +41,10 @@ ACTIONS = [
     ("GET", "/quotations", None, {"presales_executive", "presales_manager", "sales_manager"}),
     ("POST", f"/leads/{X}/quotations", {}, {"presales_manager", "sales_manager"}),
     ("POST", f"/quotations/{X}/decision", {"approve": True}, {"sales_manager"}),
-    ("POST", f"/leads/{X}/followups", {"kind": "call", "due_at": SOON}, {"presales_executive", "presales_manager", "sales_manager"}),
-    ("POST", f"/leads/{X}/won", {"quotation_id": X}, {"presales_manager", "sales_manager"}),
-    ("POST", f"/leads/{X}/lost", {"reason": "No budget"}, {"presales_manager", "sales_manager"}),
+    ("POST", f"/leads/{X}/followups", {"kind": "call", "due_at": SOON}, EDIT),
+    ("POST", f"/leads/{X}/lost", {"reason": "No budget"}, EDIT),
     ("POST", f"/leads/{X}/reopen", {"reason": "Mistake"}, {"sales_manager"}),
-    ("GET", "/reports", None, {"presales_manager", "sales_manager"}),
+    ("GET", "/reports", None, {"presales_manager", "sales_manager", "accountant"}),
     ("GET", "/settings", None, set()),
     ("GET", "/users", None, set()),
     ("POST", "/users", {"name": "Ann", "email": "bad", "role": "sales_manager"}, set()),
@@ -115,10 +120,11 @@ def test_cost_and_profit_stay_hidden(acme, flow):
     assert one.json()["sections"][0]["items"][0]["rate"] > 0
     acme.executive.refused(403, "GET", f"/estimates/{est}/pdf?kind=cost")
     pro = acme.executive.ok("POST", f"/leads/{lead}/proposals", {})["proposal_id"]
-    quo = flow.quotation(lead, est, send=False)
-    for path in (f"/proposals/{pro}", f"/quotations/{quo}"):
-        text = acme.executive.call("GET", path).text
-        for word in ("material_rate", "cost_total", "margin_pct", "cost_amount", '"profit"'):
+    texts = [acme.executive.ok("GET", f"/proposals/{pro}")]
+    quo = flow.quotation(lead, est, send=False)  # in Sale now: a quotation never carries the cost, for anybody
+    texts.append(acme.sales.ok("GET", f"/quotations/{quo}"))
+    for text in map(str, texts):
+        for word in ("material_rate", "cost_total", "margin_pct", "cost_amount", "'profit'"):
             assert word not in text
 
 
@@ -155,10 +161,10 @@ def test_nobody_can_give_more_than_they_have(world):
 
 def test_companies_are_separate(acme, zeta, flow):
     lead, est = flow.estimated()
-    quo = flow.quotation(lead, est)
     pro = acme.executive.ok("POST", f"/leads/{lead}/proposals", {})["proposal_id"]
     visit = acme.executive.ok("POST", f"/leads/{lead}/visits", {"scheduled_at": SOON, "assigned_to": acme.executive.id})["visit_id"]
     followup = acme.executive.ok("POST", f"/leads/{lead}/followups", {"kind": "call", "due_at": SOON})["followup_id"]
+    quo = flow.quotation(lead, est)
     rate = acme.engineer.ok("GET", "/rates")["rows"][0]["rate_id"]
     boss = zeta.owner  # the strongest login of the other company
     for path in (f"/leads/{lead}", f"/leads/{lead}/timeline", f"/estimates/{est}", f"/estimates/{est}/pdf", f"/quotations/{quo}",
@@ -173,7 +179,7 @@ def test_companies_are_separate(acme, zeta, flow):
     for path in ("/leads", "/estimates", "/proposals", "/quotations", "/visits?state=all", "/followups?state=all"):
         assert boss.ok("GET", path)["total"] == 0, path
     logins = [u.get("email") or u["phone"] for u in boss.ok("GET", "/users")]
-    assert len(logins) == 5 and logins[0] == zeta.owner.user["phone"]  # the owner signed up with a phone number
+    assert len(logins) == 7 and logins[0] == zeta.owner.user["phone"]  # the owner signed up with a phone number
     assert all(e.endswith(f"@{zeta.tag}.example.com") for e in logins[1:])
     assert acme.tag not in boss.call("GET", "/audit?size=100").text
     # Work cannot be given to a person of another company
@@ -340,7 +346,7 @@ def test_lead_sheet_cannot_carry_formulas(acme, flow):
     assert "'=HYPERLINK(1)" in acme.manager.call("GET", "/leads/export").text
 
 
-def test_roles_in_the_matrix_are_the_five_asked_for():
+def test_roles_in_the_matrix_are_the_ones_asked_for():
     from presale.access import DEFAULTS, NEEDS, ROLES as NAMES
     assert set(NAMES) == set(ROLES) == set(DEFAULTS)
     for role, allowed in DEFAULTS.items():

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarClock, CircleDashed, Flame, Plus, ReceiptText, Snowflake, Sun } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, BriefcaseBusiness, CircleDashed, Flame, Headset, Plus, Snowflake, Sun } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Choice, Empty, Loaded, Pill } from './ui';
 import { Dial, Spark, Trend } from './charts';
-import { FOLLOW_KINDS, ago, dayOnly, nameOf, plural, rupees, shortRupees, useLoad, when } from './lib';
+import { FOLLOW_KINDS, TRACKS, dayOnly, nameOf, plural, rupees, shortRupees, useLoad, when } from './lib';
 import { useSession } from './session';
 
 const ROW = 'flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl px-3 py-3 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
@@ -30,10 +30,9 @@ export default function Dashboard() {
             <Pipeline data={data} />
             <Won data={data} months={months} onMonths={setMonths} />
             <Ratings ratings={data.ratings} total={data.kpis.open_leads} fresh={data.kpis.new_this_month} />
-            <Stages stages={data.pipeline} kpis={data.kpis} />
+            <Stages pipelines={data.pipelines} kpis={data.kpis} />
             {data.approvals.length > 0 && <Approvals rows={data.approvals} />}
             <FollowUps rows={data.followups} now={data.now} />
-            <Visits rows={data.visits} />
           </div>
         )}
       </Loaded>
@@ -57,11 +56,11 @@ function Change({ now, before, light, about }) {
 
 /** The one thing that needs attention most: title, text, button, address. */
 function attention({ kpis, approvals }, can) {
-  if (kpis.overdue) return [`${plural(kpis.overdue, 'follow-up')} ${kpis.overdue === 1 ? 'is' : 'are'} late`, 'Call these customers first.', 'See them', '/follow-ups'];
-  if (approvals.length) return [`${plural(approvals.length, 'document')} to approve`, `The first is for ${approvals[0].lead.name}.`, 'Open it', `/${approvals[0].kind}/${approvals[0].id}`];
-  if (kpis.due_today) return [`${plural(kpis.due_today, 'follow-up')} left for today`, 'Finish them before the evening.', 'See them', '/follow-ups'];
-  if (kpis.won_this_month) return [`${plural(kpis.won_this_month, 'deal')} won this month`, `Worth ${shortRupees(kpis.won_value_this_month)}. Well done.`, ...(can('reports.view') ? ['Reports', '/reports'] : ['See them', '/leads?stage=won'])];
-  if (!kpis.open_leads && can('leads.create')) return ['No open leads', 'Add an enquiry to start.', 'Add', '/leads?new=1'];
+  if (approvals.length) return [`${plural(approvals.length, 'deal')} to approve`, `The first is for ${approvals[0].name}.`, 'Open it', `/leads/${approvals[0].lead_id}`];
+  if (kpis.overdue) return [`${plural(kpis.overdue, 'follow-up')} ${kpis.overdue === 1 ? 'is' : 'are'} late`, 'Call these customers first.', 'Leads', '/leads'];
+  if (kpis.due_today) return [`${plural(kpis.due_today, 'follow-up')} left for today`, 'Finish them before the evening.', 'Leads', '/leads'];
+  if (kpis.won_this_month) return [`${plural(kpis.won_this_month, 'project')} onboarded this month`, `Worth ${shortRupees(kpis.won_value_this_month)}. Well done.`, ...(can('reports.view') ? ['Reports', '/reports'] : ['See them', '/leads?stage=won'])];
+  if (!kpis.open_leads && can('leads.create')) return ['No open leads', 'Add a lead to start.', 'Add', '/leads?new=1'];
   return ['Nothing is late', 'A good time to call an open lead.', 'Leads', '/leads?stage=open'];
 }
 
@@ -70,9 +69,9 @@ function Pipeline({ data }) {
   const { kpis, weeks } = data;
   const [title, text, yes, to] = attention(data, can);
   const actions = [
-    can('leads.create') && ['New enquiry', '/leads?new=1', Plus, 'new-enquiry'],
-    ['Follow-ups', '/follow-ups', CalendarClock],
-    can('quotations.view') && ['Quotations', '/quotations', ReceiptText],
+    can('leads.create') && ['New lead', '/leads?new=1', Plus, 'new-enquiry'],
+    can('presale.view') && ['Pre-sale', TRACKS.presale.path, Headset],
+    can('sale.view') && ['Sale', TRACKS.sale.path, BriefcaseBusiness],
   ].filter(Boolean);
   return (
     <section className="relative flex min-w-0 flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-[#B14E2F] via-[#A3472A] to-[#6B2D1B] p-5 text-white shadow-brand-lg sm:p-6" data-testid="hero">
@@ -105,12 +104,12 @@ function Pipeline({ data }) {
 function Won({ data, months, onMonths }) {
   const sum = (key) => data.months.reduce((total, m) => total + m[key], 0);
   return (
-    <Card title="Deals won" data-testid="won-card" side={<Choice aria-label="Time" value={String(months)} onChange={(v) => onMonths(Number(v))} className="w-auto rounded-full" options={[['6', 'Last 6 months'], ['12', 'Last 12 months']]} />}>
+    <Card title="Projects onboarded" data-testid="won-card" side={<Choice aria-label="Time" value={String(months)} onChange={(v) => onMonths(Number(v))} className="w-auto rounded-full" options={[['6', 'Last 6 months'], ['12', 'Last 12 months']]} />}>
       <div className="mt-1 flex flex-wrap items-center gap-3">
         <p className="text-3xl font-semibold tracking-tight">{rupees(sum('won_value'))}</p>
         <Change now={sum('won_value')} before={data.won_value_before} about={`compared with the ${data.months.length} months before`} />
       </div>
-      <p className="mb-5 mt-1 text-sm text-muted-foreground">{plural(sum('won'), 'deal')} won and {plural(sum('enquiries'), 'new enquiry', 'new enquiries')}</p>
+      <p className="mb-5 mt-1 text-sm text-muted-foreground">{plural(sum('won'), 'project')} onboarded and {plural(sum('enquiries'), 'new enquiry', 'new enquiries')}</p>
       <Trend rows={data.months} money={shortRupees} />
     </Card>
   );
@@ -144,27 +143,35 @@ function Ratings({ ratings, total, fresh }) {
   );
 }
 
-/** A tile for each stage. The colour rises with the number of leads in it. */
-function Stages({ stages, kpis }) {
-  const top = Math.max(...stages.map((s) => s.count), 1);
+/** A tile for each stage of each part. The colour rises with the number of leads in it. */
+function Stages({ pipelines, kpis }) {
+  const parts = Object.entries(pipelines);
+  const top = Math.max(...parts.flatMap(([, stages]) => stages.map((s) => s.count)), 1);
   return (
-    <Card title="Pipeline by stage" side={<Link to="/leads?view=board" className={ALL}>Open the board</Link>}>
+    <Card title="Pipeline by stage" side={parts.length > 0 && <Link to={`${TRACKS[parts[0][0]].path}?view=board`} className={ALL}>Open the board</Link>}>
       <p className="mt-1 text-3xl font-semibold tracking-tight" data-testid="conversion">{kpis.closed ? `${kpis.conversion_pct}%` : '–'}</p>
-      <p className="mb-5 mt-1 text-sm text-muted-foreground">{kpis.closed ? `of closed deals are won: ${kpis.won} won, ${kpis.lost} lost` : 'No closed deals yet'}</p>
-      <ul className="grid grid-cols-4 gap-x-2 gap-y-3 xl:gap-x-3">
-        {stages.map((s) => (
-          <li key={s.stage} className="min-w-0">
-            <Link to={`/leads?stage=${s.stage}`} title={`${s.name}: ${plural(s.count, 'lead')}, ${rupees(s.value)}`} data-testid={`stage-${s.stage}`} className="group block rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <span className="relative flex h-[4.75rem] items-center justify-center overflow-hidden rounded-2xl bg-primary-soft">
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#B14E2F] to-[#CD7051] transition-opacity group-hover:opacity-85" style={{ height: `${(s.count / top) * 100}%` }} />
-                <span className="relative rounded-full bg-card px-2.5 py-0.5 text-sm font-semibold tabular-nums shadow-sm">{s.count}</span>
-              </span>
-              <span className="-mx-1 mt-1.5 block truncate text-center text-[11px] font-medium tracking-tight sm:text-xs lg:text-[11px] xl:text-xs">{s.stage === 'estimation' ? 'Estimate' : s.name}</span>
-              <span className="block truncate text-center text-xs text-muted-foreground">{s.count ? shortRupees(s.value) : '–'}</span>
-            </Link>
-          </li>
+      <p className="mb-5 mt-1 text-sm text-muted-foreground">{kpis.closed ? `of closed deals are onboarded: ${kpis.won} onboarded, ${kpis.lost} lost` : 'No closed deals yet'}</p>
+      <div className="space-y-5">
+        {parts.map(([track, stages]) => (
+          <div key={track}>
+            <Link to={TRACKS[track].path} className="mb-2 inline-block rounded text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{TRACKS[track].name}</Link>
+            <ul className="grid grid-cols-4 gap-x-2 gap-y-3 xl:gap-x-3">
+              {stages.map((s) => (
+                <li key={s.stage} className="min-w-0">
+                  <Link to={`${TRACKS[track].path}?stage=${s.stage}`} title={`${s.name}: ${plural(s.count, 'lead')}, ${rupees(s.value)}`} data-testid={`stage-${s.stage}`} className="group block rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="relative flex h-[4.25rem] items-center justify-center overflow-hidden rounded-2xl bg-primary-soft">
+                      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#B14E2F] to-[#CD7051] transition-opacity group-hover:opacity-85" style={{ height: `${(s.count / top) * 100}%` }} />
+                      <span className="relative rounded-full bg-card px-2.5 py-0.5 text-sm font-semibold tabular-nums shadow-sm">{s.count}</span>
+                    </span>
+                    <span className="-mx-1 mt-1.5 block truncate text-center text-[11px] font-medium tracking-tight sm:text-xs lg:text-[11px] xl:text-xs">{s.name}</span>
+                    <span className="block truncate text-center text-xs text-muted-foreground">{s.count ? shortRupees(s.value) : '–'}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
     </Card>
   );
 }
@@ -173,13 +180,13 @@ function Stages({ stages, kpis }) {
 
 function Approvals({ rows }) {
   return (
-    <Card title="Waiting for your approval" className="lg:col-span-2">
+    <Card title="Deals waiting for your approval" className="lg:col-span-2">
       <ul className="-mx-3 mt-2">
-        {rows.map((a) => (
-          <li key={a.id}>
-            <Link to={`/${a.kind}/${a.id}`} className={ROW}>
-              <span><b className="font-medium">{a.name} {a.number} v{a.version}</b> <span className="text-muted-foreground">for {a.lead.name}</span></span>
-              <span className="text-muted-foreground">{a.totals ? `${rupees(a.totals.total)}, ` : ''}{a.submitted_by_name}, {ago(a.updated_at)}</span>
+        {rows.map((d) => (
+          <li key={d.lead_id}>
+            <Link to={`/leads/${d.lead_id}`} className={ROW}>
+              <span><b className="font-medium">{d.name}</b> <span className="text-muted-foreground">{d.number}</span></span>
+              <span className="text-muted-foreground">{rupees(d.value)}{d.deal ? `, closed by ${d.deal.by_name}` : ''}, {when(d.stage_at)}</span>
             </Link>
           </li>
         ))}
@@ -190,7 +197,7 @@ function Approvals({ rows }) {
 
 function FollowUps({ rows, now }) {
   return (
-    <Card title="Next follow-ups" side={<Link to="/follow-ups" className={ALL}>See all</Link>}>
+    <Card title="Next follow-ups">
       {rows.length ? (
         <ul className="-mx-3 mt-2">
           {rows.map((f) => (
@@ -203,25 +210,6 @@ function FollowUps({ rows, now }) {
           ))}
         </ul>
       ) : <Empty title="No follow-ups planned">Open a lead and plan the next call or meeting.</Empty>}
-    </Card>
-  );
-}
-
-function Visits({ rows }) {
-  return (
-    <Card title="Next site visits" side={<Link to="/visits" className={ALL}>See all</Link>}>
-      {rows.length ? (
-        <ul className="-mx-3 mt-2">
-          {rows.map((v) => (
-            <li key={v.visit_id}>
-              <Link to={`/visits/${v.visit_id}`} className={ROW}>
-                <span className="min-w-0"><b className="font-medium">{v.lead.name}</b> <span className="text-muted-foreground">{v.address || v.lead.location}, {v.person_name}</span></span>
-                <span className="text-muted-foreground">{when(v.scheduled_at)}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : <Empty title="No site visits planned">Plan a visit from a qualified lead.</Empty>}
     </Card>
   );
 }

@@ -4,9 +4,9 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field
 
-from presale.access import Ctx, allow, check_person, current, load_child, load_lead, people, record, role_permissions, under_my_leads
+from presale.access import (Ctx, allow, check_person, current, lead_scope, load_child, load_lead, people, record, role_permissions,
+                            under_my_leads)
 from presale.fields import Body, Key, Moment, Text, page_of
-from presale.stages import advance
 from presale.store import day_end, new_id, now_iso, today
 
 router = APIRouter()
@@ -38,8 +38,6 @@ async def _add(ctx: Ctx, lead: dict, body: FollowUp) -> dict:
            "assigned_to": person["user_id"], "notes": body.notes, "status": "pending", "outcome": "",
            "created_by": ctx.uid, "created_at": now_iso()}
     await ctx.db.followups.insert_one(dict(doc))
-    if lead["stage"] == "quotation":
-        await advance(ctx, lead, "follow_up")
     await record(ctx, "followup.added", "followup", doc["followup_id"], lead["lead_id"], f"Planned a follow-up for {person['name']}",
                  {"due_at": body.due_at}, body.notes)
     return {"followup_id": doc["followup_id"]}
@@ -138,17 +136,15 @@ async def finish_followup(followup_id: str, body: Done, ctx: Ctx = Depends(allow
 
 @router.get("/reminders")
 async def reminders(ctx: Ctx = Depends(current)):
-    """What needs this person now: follow-ups and visits due by tonight, and approvals."""
-    from presale.workflow import waiting_for_me
+    """What needs this person now: follow-ups due by tonight, and deals for the accountant."""
     mine = {"$and": [p for p in (await under_my_leads(ctx), {"assigned_to": ctx.uid}) if p]}
     followups = []
     for state in ("overdue", "today"):
         rows = await ctx.db.followups.find({"$and": [mine, followup_state(state)]}, {"_id": 0}).sort("due_at", 1).limit(25).to_list(25)
         followups += [{**r, "state": state} for r in rows]
-    visits = await ctx.db.visits.find({"$and": [mine, {"status": "scheduled", "scheduled_at": {"$lt": day_end(today())}}]},
-                                      {"_id": 0, "report": 0, "photos": 0}).sort("scheduled_at", 1).limit(25).to_list(25)
     await add_lead_names(ctx, followups)
-    await add_lead_names(ctx, visits)
-    approvals = await waiting_for_me(ctx)
-    return {"followups": followups, "visits": visits, "approvals": approvals,
-            "count": len(followups) + len(visits) + len(approvals)}
+    deals = await ctx.db.leads.find(
+        {"$and": [p for p in (lead_scope(ctx), {"archived": False, "stage": "accountant_approval"}) if p]},
+        {"_id": 0, "lead_id": 1, "number": 1, "name": 1, "value": 1, "stage_at": 1}).sort("stage_at", 1).limit(25).to_list(25) \
+        if ctx.can("deals.approve") else []
+    return {"followups": followups, "deals": deals, "count": len(followups) + len(deals)}
