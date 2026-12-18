@@ -1,7 +1,7 @@
 /**
  * The public site at construction.drawlead.com/landingpage.
- * It has no login of its own: Login and Start Free Trial open the Sales product's own
- * pages, and the chosen plan travels in the address (?plan=growth).
+ * It has no login of its own: plan-specific trial buttons open the Sales product with
+ * the chosen plan, while general trial links jump to pricing on this page.
  */
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
@@ -21,8 +21,6 @@ import './landing.css';
 
 export const LANDING_BASE = '/landingpage';
 const server = process.env.NODE_ENV === 'production' ? '' : process.env.REACT_APP_BACKEND_URL || '';
-const PRICING_URL = '/landingpage/#pricing';
-
 const rupees = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
 const day = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 const WRAP = 'mx-auto w-full max-w-6xl px-5 sm:px-8';
@@ -59,13 +57,13 @@ function Logo({ dark }) {
   );
 }
 
-const NAV = [['/', 'Home'], ['/how-to-use', 'How to Use'], ['/pricing', 'Pricing'], ['/blog', 'Blog']];
+const NAV = [['/', 'Home'], ['/how-to-use', 'How to Use'], ['/#pricing', 'Pricing'], ['/blog', 'Blog']];
 
 function Header() {
   const [open, setOpen] = useState(false);
   const [solid, setSolid] = useState(false);
-  const { pathname } = useLocation();
-  useEffect(() => setOpen(false), [pathname]);
+  const { pathname, hash } = useLocation();
+  useEffect(() => setOpen(false), [pathname, hash]);
   useEffect(() => {
     const on = () => setSolid(window.scrollY > 24);
     on();
@@ -78,11 +76,11 @@ function Header() {
       <div className={cn(WRAP, 'flex h-16 items-center justify-between gap-4')}>
         <Logo dark />
         <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
-          {NAV.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={link}>{label}</NavLink>)}
+          {NAV.map(([to, label]) => <NavLink key={to} to={to} end={to === '/' || to === '/#pricing'} className={link}>{label}</NavLink>)}
         </nav>
         <div className="hidden items-center gap-2 md:flex">
           <a href={LOGIN_URL} className="rounded-lg px-3 py-2 text-sm font-medium text-white/80 hover:text-white" data-testid="landing-login">Login</a>
-          <a href={PRICING_URL} className={cn(BRICK_BTN, 'py-2.5')} data-testid="landing-trial">Start Free Trial</a>
+          <Link to="/#pricing" className={cn(BRICK_BTN, 'py-2.5')} data-testid="landing-trial">Start Free Trial</Link>
         </div>
         <button type="button" className="rounded-lg p-2 text-white md:hidden" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? 'Close menu' : 'Open menu'}>
           {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
@@ -90,9 +88,9 @@ function Header() {
       </div>
       {open && (
         <nav className={cn(WRAP, 'space-y-1 pb-5 md:hidden')} aria-label="Main">
-          {NAV.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cn(link({ isActive }), 'block text-base')}>{label}</NavLink>)}
+          {NAV.map(([to, label]) => <NavLink key={to} to={to} end={to === '/' || to === '/#pricing'} className={({ isActive }) => cn(link({ isActive }), 'block text-base')}>{label}</NavLink>)}
           <a href={LOGIN_URL} className="block rounded-lg px-3 py-2 text-base font-medium text-white/80">Login</a>
-          <a href={PRICING_URL} className={cn(BRICK_BTN, 'mt-2 w-full')}>Start Free Trial</a>
+          <Link to="/#pricing" className={cn(BRICK_BTN, 'mt-2 w-full')}>Start Free Trial</Link>
         </nav>
       )}
     </header>
@@ -117,7 +115,7 @@ function Footer() {
           <p className="text-sm font-semibold">Account</p>
           <ul className="mt-3 space-y-2 text-sm text-white/60">
             <li><a href={LOGIN_URL} className="hover:text-white">Login</a></li>
-            <li><a href={PRICING_URL} className="hover:text-white">Start Free Trial</a></li>
+            <li><Link to="/#pricing" className="hover:text-white">Start Free Trial</Link></li>
           </ul>
         </div>
       </div>
@@ -312,7 +310,7 @@ function TrialBand() {
             <h2 className="text-3xl font-semibold tracking-tight">Your next project is in today’s enquiries.</h2>
             <p className="mt-3 text-white/60">Try every feature free for 30 days. No card, no setup fee.</p>
           </div>
-          <a href={PRICING_URL} className={BRICK_BTN}>Start Free Trial <ArrowRight className="h-4 w-4" /></a>
+          <Link to="/#pricing" className={BRICK_BTN}>Start Free Trial <ArrowRight className="h-4 w-4" /></Link>
         </div>
       </div>
     </section>
@@ -338,7 +336,7 @@ function Home() {
               The sales CRM made for builders. Track leads from the first call to the onboarded project, and shape the whole workspace to the way your team sells.
             </p>
             <div className="landing-rise landing-rise-3 mt-9 flex flex-wrap gap-3">
-              <a href={PRICING_URL} className={BRICK_BTN}>Start Free Trial <ArrowRight className="h-4 w-4" /></a>
+              <Link to="/#pricing" className={BRICK_BTN}>Start Free Trial <ArrowRight className="h-4 w-4" /></Link>
               <Link to="/how-to-use" className={GHOST_BTN}>See how it works</Link>
             </div>
             <p className="mt-5 flex items-center gap-2 text-sm text-white/45"><CircleCheck className="h-4 w-4 text-brand-300" /> 30 days free · no card needed</p>
@@ -414,7 +412,7 @@ function Home() {
         </div>
       </section>
 
-      <section className="bg-muted/50 py-24" id="pricing">
+      <section className="scroll-mt-20 bg-muted/50 py-24" id="pricing">
         <div className={WRAP}>
           <Heading pill="Pricing" title="Simple plans. Every feature in each." about="Start free for 30 days, then pay monthly. Plans differ only in how many people can sign in." />
           <div className="mt-14"><PlanCards /></div>
@@ -523,8 +521,17 @@ function Post() {
 }
 
 function ToTop() {
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      if (hash) {
+        document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo(0, 0);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname, hash]);
   return null;
 }
 
