@@ -219,14 +219,19 @@ function Boxes({ data, track, stage, rating, onStage, onRating, onAll }) {
             testid={`box-${s.stage}`}
           />
         ))}
+        {track === 'sale' && PRIORITY.map(([key, label], i) => (
+          <Box
+            key={key}
+            label={`${label} priority`}
+            count={data.ratings[key].count}
+            note={shortRupees(data.ratings[key].value)}
+            tone={TONES[(i + 2) % TONES.length]}
+            active={rating === key}
+            onClick={() => onRating(key)}
+            testid={`box-${label}`}
+          />
+        ))}
       </div>
-      {track === 'sale' && (
-        <div className="grid grid-cols-3 gap-2 lg:max-w-2xl" aria-label="Priority of open leads">
-          {PRIORITY.map(([key, label], i) => (
-            <Box key={key} label={`${label} priority`} count={data.ratings[key].count} note={shortRupees(data.ratings[key].value)} tone={TONES[(i + 2) % TONES.length]} active={rating === key} onClick={() => onRating(key)} testid={`box-${label}`} />
-          ))}
-        </div>
-      )}
     </div>
   );
 }
