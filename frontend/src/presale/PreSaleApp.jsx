@@ -14,6 +14,7 @@ import Shell from './Shell';
 import Dashboard from './Dashboard';
 import Leads, { LeadsHome } from './Leads';
 import Lead from './Lead';
+import { FollowUps, VisitPage, Visits } from './Schedule';
 import { Account, Audit, NoAccess, People, Reports } from './Manage';
 import Settings from './Settings';
 
@@ -49,12 +50,15 @@ function Pages() {
       {['/login', '/signup', '/forgot', '/plans', '/trial-ended'].map((path) => <Route key={path} path={path} element={<Navigate to="/" replace />} />)}
       <Route element={<Shell />}>
         <Route index element={<Dashboard />} />
-        {/* Follow-ups, site visits, BOQ, rates, proposals and quotations are out of the menu
-            for now. Their pages and the server stay, so they can come back. */}
+        {/* BOQ, rates, proposals and quotations are out of the menu for now. Their pages
+            and the server stay, so they can come back. */}
         <Route path="/leads" element={<LeadsHome />} />
         <Route path="/leads/pre-sale" element={allow('presale.view', <Leads key="presale" track="presale" />)} />
         <Route path="/leads/sale" element={allow('sale.view', <Leads key="sale" track="sale" />)} />
         <Route path="/leads/:leadId" element={<Lead />} />
+        <Route path="/follow-ups" element={<FollowUps />} />
+        <Route path="/visits" element={<Visits />} />
+        <Route path="/visits/:visitId" element={<VisitPage />} />
         <Route path="/reports" element={allow('reports.view', <Reports />)} />
         <Route path="/people" element={allow('users.manage', <People />)} />
         <Route path="/audit" element={allow('audit.view', <Audit />)} />

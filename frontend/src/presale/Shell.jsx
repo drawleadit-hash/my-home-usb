@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Bell, BriefcaseBusiness, ChartColumn, ClipboardList, Headset, LayoutDashboard, LogOut, Menu, Moon, Settings2, ShieldCheck, Sun, Users,
+  Bell, BriefcaseBusiness, CalendarClock, ChartColumn, ChevronDown, ChevronUp, ClipboardList, Headset, LayoutDashboard, LogOut, MapPin, Menu,
+  Moon, Settings2, ShieldCheck, Sun, Users,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -14,7 +15,7 @@ import { useSession } from './session';
 import { Mark } from './Welcome';
 
 // `need`: one of these permissions shows the page. The server checks every call again.
-// `items` under an item: its pages, shown below it.
+// `items` under an item: its pages, shown below it when the item is opened.
 const MENU = [
   { title: 'Work', items: [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -22,6 +23,8 @@ const MENU = [
       { to: '/leads/pre-sale', label: 'Pre-sale', icon: Headset, need: ['presale.view'] },
       { to: '/leads/sale', label: 'Sale', icon: BriefcaseBusiness, need: ['sale.view'] },
     ] },
+    { to: '/follow-ups', label: 'Follow-ups', icon: CalendarClock },
+    { to: '/visits', label: 'Site visits', icon: MapPin },
   ] },
   { title: 'Manage', items: [
     { to: '/reports', label: 'Reports', icon: ChartColumn, need: ['reports.view'] },
@@ -50,6 +53,36 @@ function MenuLink({ to, label, icon: Icon, end, onGo, inner }) {
   );
 }
 
+/** An item with pages under it: a click opens it, a second click closes it. */
+function MenuGroup({ item, onGo }) {
+  const { pathname } = useLocation();
+  const inside = item.items.some((c) => pathname.startsWith(c.to));
+  const [open, setOpen] = useState(inside);
+  useEffect(() => { if (inside) setOpen(true); }, [inside]);
+  const id = `menu-group-${item.label.toLowerCase()}`;
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={id}
+        data-testid={`menu-${item.label.toLowerCase()}`}
+        className={cn(LINE, 'w-full font-medium hover:bg-sidebar-hover hover:text-sidebar-strong', inside ? 'text-sidebar-strong' : 'text-sidebar-foreground')}
+      >
+        <item.icon className="h-[18px] w-[18px] shrink-0" /><span className="flex-1 truncate text-left">{item.label}</span>
+        <Chevron className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={id} className="ml-[1.3rem] mt-0.5 space-y-0.5 border-l border-sidebar-border pl-2">
+          {item.items.map((child) => <MenuLink key={child.to} {...child} onGo={onGo} inner />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SideMenu({ onGo }) {
   const { company, can, signOut } = useSession();
   const allowed = (i) => !i.need || i.need.some(can);
@@ -73,14 +106,9 @@ function SideMenu({ onGo }) {
           return (
             <div key={group.title} className="space-y-0.5">
               <p className="px-3 pb-1 text-xs font-medium text-sidebar-muted">{group.title}</p>
-              {items.map((item) => (item.items ? (
-                <div key={item.label}>
-                  <p className={cn(LINE, 'font-medium text-sidebar-foreground')}><item.icon className="h-[18px] w-[18px] shrink-0" /><span className="truncate">{item.label}</span></p>
-                  <div className="ml-[1.3rem] space-y-0.5 border-l border-sidebar-border pl-2">
-                    {item.items.map((child) => <MenuLink key={child.to} {...child} onGo={onGo} inner />)}
-                  </div>
-                </div>
-              ) : <MenuLink key={item.to} {...item} onGo={onGo} />))}
+              {items.map((item) => (item.items
+                ? <MenuGroup key={item.label} item={item} onGo={onGo} />
+                : <MenuLink key={item.to} {...item} onGo={onGo} />))}
             </div>
           );
         })}
@@ -94,7 +122,7 @@ function SideMenu({ onGo }) {
   );
 }
 
-/** The bell: follow-ups due today, and deals waiting for the accountant. */
+/** The bell: follow-ups and site visits due today, and deals waiting for the accountant. */
 function Reminders() {
   const { pathname } = useLocation();
   const [data, setData] = useState(null);
@@ -124,6 +152,11 @@ function Reminders() {
           <Link key={f.followup_id} to={`/leads/${f.lead_id}?tab=activity`} onClick={close} className={row}>
             <span className="font-medium">Follow up with {f.lead.name}</span>
             <span className={cn('block text-xs', f.state === 'overdue' ? 'font-medium text-[#B42318] dark:text-[#FDA29B]' : 'text-muted-foreground')}>{f.state === 'overdue' ? 'Late: ' : ''}{when(f.due_at)}</span>
+          </Link>
+        ))}
+        {data?.visits?.map((v) => (
+          <Link key={v.visit_id} to={`/visits/${v.visit_id}`} onClick={close} className={row}>
+            <span className="font-medium">Site visit: {v.lead.name}</span><span className="block text-xs text-muted-foreground">{when(v.scheduled_at)}</span>
           </Link>
         ))}
         {data?.deals.map((d) => (

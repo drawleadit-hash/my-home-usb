@@ -1,7 +1,7 @@
 """Enquiries and leads: list, details, owner, qualification, requirements, and the timeline."""
 import csv
 import io
-from typing import Annotated, Dict, List, Literal, Optional
+from typing import Annotated, Dict, List, Literal, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -9,6 +9,7 @@ from pydantic import Field
 
 from presale.access import Ctx, allow, audit, check_person, current, lead_scope, load_lead, my_tracks, people, record, timeline
 from presale.engine import lead_score
+from presale.lead_fields import clean_values, get_fields
 from presale.fields import Amount, Body, Day, Email, Key, Name, Phone, Short, Size, Text, page_of, phone_key, search_filter
 from presale.settings import date_range, get_settings
 from presale.stages import CLOSED, OPEN, ORDER, STAGES, TRACKS, track_of
@@ -16,7 +17,8 @@ from presale.store import new_id, next_number, now_iso, today
 
 router = APIRouter()
 
-ProjectType = Literal["new_house", "villa", "apartment", "commercial", "renovation", "interior", "other"]
+# Empty: not known yet.
+ProjectType = Literal["", "new_house", "villa", "apartment", "commercial", "renovation", "interior", "other"]
 SORTS = {
     "newest": [("created_at", -1)], "oldest": [("created_at", 1)], "name": [("name", 1)], "value": [("value", -1)],
     "score": [("score", -1), ("created_at", -1)], "activity": [("last_activity_at", -1)],
@@ -29,7 +31,7 @@ ROW = {"stage_history": 0, "requirements": 0, "qualification": 0, "notes": 0, "p
 async def lead_query(ctx: Ctx, search="", stage="", owner="", source="", rating="", project_type="", start="", end="",
                      archived=False, track="") -> dict:
     parts = [{"archived": archived}, lead_scope(ctx), {"track": track} if track else None,
-             search_filter(search, ["name", "company_name", "phone", "email", "number", "location"])]
+             search_filter(search, ["name", "company_name", "phone", "email", "number", "location", "city"])]
     if stage == "open":
         parts.append({"stage": {"$in": OPEN}})
     elif stage:
@@ -139,9 +141,10 @@ async def export_leads(filters: dict = Depends(lead_filters), ctx: Ctx = Depends
     await audit(ctx, "leads.exported", "lead", None, f"Downloaded {len(rows)} leads")
     return csv_file(
         f"leads-{today()}.csv",
-        ["Number", "Name", "Company", "Phone", "Email", "Source", "Project", "Location", "Area sqft", "Budget from", "Budget to",
-         "Stage", "Rating", "Score", "Value", "Owner", "Estimator", "Created", "Lost reason"],
-        [[r["number"], r["name"], r["company_name"], r["phone"], r["email"], r["source"], r["project_type"], r["location"],
+        ["Number", "Name", "Company", "Phone", "Email", "Source", "Project", "Address", "City", "State", "Location", "Area sqft",
+         "Budget from", "Budget to", "Stage", "Rating", "Score", "Value", "Owner", "Estimator", "Created", "Lost reason"],
+        [[r["number"], r["name"], r["company_name"], r["phone"], r["email"], r["source"], r["project_type"], r.get("address", ""),
+          r.get("city", ""), r.get("state", ""), r["location"],
           r["area_sqft"], r["budget_min"], r["budget_max"], STAGES[r["stage"]], r.get("rating") or "", r.get("score"), r["value"],
           r["owner_name"], r["estimator_name"], r["created_at"][:10], (r.get("lost") or {}).get("reason", "")] for r in rows])
 
@@ -155,13 +158,18 @@ class LeadBody(Body):
     alt_phone: Phone = ""
     email: Email = ""
     source: Short
-    project_type: ProjectType
+    project_type: ProjectType = ""
+    address: Short = ""
+    city: Short = ""
+    state: Short = ""
     location: Short = ""
     area_sqft: Optional[Size] = None
     budget_min: Optional[Amount] = None
     budget_max: Optional[Amount] = None
     expected_start: Day = ""
     notes: Text = ""
+    # The company's own fields, by field id. See lead_fields.py.
+    custom_fields: Annotated[Dict[Key, Union[float, str, None]], Field(max_length=40)] = {}
 
 
 class NewLead(LeadBody):
@@ -170,13 +178,21 @@ class NewLead(LeadBody):
     track: Literal["", "presale", "sale"] = ""  # empty: Pre-sale, or Sale for a person who works only there
 
 
-async def check_lead(ctx: Ctx, body: LeadBody, old_source: str = ""):
+async def check_lead(ctx: Ctx, body: LeadBody, old: Optional[dict] = None) -> dict:
+    """Checks the form and gives the fields as they are saved."""
+    old = old or {}
+    old_source = old.get("source", "")
     if not body.phone:
         raise HTTPException(status_code=400, detail="Enter the customer's phone number")
     if body.budget_min is not None and body.budget_max is not None and body.budget_min > body.budget_max:
         raise HTTPException(status_code=400, detail="The lowest budget is above the highest")
     if body.source != old_source and body.source not in (await get_settings(ctx))["sources"]:
         raise HTTPException(status_code=400, detail="Choose a source from the list")
+    data = body.model_dump(include=set(LeadBody.model_fields))
+    data["custom_fields"] = clean_values(await get_fields(ctx), body.custom_fields, old.get("custom_fields") or {})
+    # The place shown in lists and searched: city and state, or what was typed as the place.
+    data["location"] = ", ".join(x for x in (body.city, body.state) if x) or body.location
+    return data
 
 
 async def check_duplicate(ctx: Ctx, phone: str, lead_id: str = ""):
@@ -206,7 +222,7 @@ async def save_value(ctx: Ctx, lead: dict, **change):
 
 @router.post("/leads")
 async def add_lead(body: NewLead, ctx: Ctx = Depends(allow("leads.create"))):
-    await check_lead(ctx, body)
+    data = await check_lead(ctx, body)
     mine = my_tracks(ctx)
     track = body.track or (mine[0] if mine else "presale")
     if track not in mine:
@@ -222,7 +238,7 @@ async def add_lead(body: NewLead, ctx: Ctx = Depends(allow("leads.create"))):
     stamp = now_iso()
     lead = {
         "lead_id": new_id("lead"), "number": await next_number(ctx.db, "LD"),
-        **body.model_dump(exclude={"owner_id", "allow_duplicate", "track"}), "phone_key": phone_key(body.phone),
+        **data, "phone_key": phone_key(body.phone),
         "owner_id": owner, "estimator_id": None, "visit_user_ids": [], "track": track, "stage": first, "stage_at": stamp,
         "furthest": ORDER[first], "stage_history": [{"stage": first, "at": stamp, "by": ctx.user["name"]}], "qualification": None, "requirements": None,
         "score": None, "rating": None, "archived": False, "created_by": ctx.uid, "created_at": stamp, "last_activity_at": stamp,
@@ -249,11 +265,11 @@ async def read_lead(lead_id: str, ctx: Ctx = Depends(current)):
 @router.put("/leads/{lead_id}")
 async def change_lead(lead_id: str, body: LeadBody, ctx: Ctx = Depends(allow("leads.edit"))):
     lead = await load_lead(ctx, lead_id, change=True)
-    await check_lead(ctx, body, lead["source"])
+    data = await check_lead(ctx, body, lead)
     if phone_key(body.phone) != lead["phone_key"]:
         await check_duplicate(ctx, body.phone, lead_id)
-    data = body.model_dump()
-    changed = [k for k, v in data.items() if v != lead.get(k)]
+    missing = {"address": "", "city": "", "state": "", "custom_fields": {}}  # not on leads added before these fields
+    changed = [k for k, v in data.items() if v != lead.get(k, missing.get(k))]
     if changed:
         lead.update(data)
         await ctx.db.leads.update_one({"lead_id": lead_id}, {"$set": {**data, "phone_key": phone_key(body.phone), "value": lead_value(lead)}})

@@ -136,15 +136,18 @@ async def finish_followup(followup_id: str, body: Done, ctx: Ctx = Depends(allow
 
 @router.get("/reminders")
 async def reminders(ctx: Ctx = Depends(current)):
-    """What needs this person now: follow-ups due by tonight, and deals for the accountant."""
+    """What needs this person now: follow-ups and visits due by tonight, and deals for the accountant."""
     mine = {"$and": [p for p in (await under_my_leads(ctx), {"assigned_to": ctx.uid}) if p]}
     followups = []
     for state in ("overdue", "today"):
         rows = await ctx.db.followups.find({"$and": [mine, followup_state(state)]}, {"_id": 0}).sort("due_at", 1).limit(25).to_list(25)
         followups += [{**r, "state": state} for r in rows]
+    visits = await ctx.db.visits.find({"$and": [mine, {"status": "scheduled", "scheduled_at": {"$lt": day_end(today())}}]},
+                                      {"_id": 0, "report": 0, "photos": 0}).sort("scheduled_at", 1).limit(25).to_list(25)
     await add_lead_names(ctx, followups)
+    await add_lead_names(ctx, visits)
     deals = await ctx.db.leads.find(
         {"$and": [p for p in (lead_scope(ctx), {"archived": False, "stage": "accountant_approval"}) if p]},
         {"_id": 0, "lead_id": 1, "number": 1, "name": 1, "value": 1, "stage_at": 1}).sort("stage_at", 1).limit(25).to_list(25) \
         if ctx.can("deals.approve") else []
-    return {"followups": followups, "deals": deals, "count": len(followups) + len(deals)}
+    return {"followups": followups, "visits": visits, "deals": deals, "count": len(followups) + len(visits) + len(deals)}

@@ -21,7 +21,7 @@ export function VisitForm({ lead, visit, onClose, onSaved }) {
   const people = usePeople('visits.report');
   const [form, setForm] = useState(visit
     ? { scheduled_at: toBox(visit.scheduled_at), assigned_to: visit.assigned_to, address: visit.address, notes: visit.notes }
-    : { scheduled_at: inDays(1, 11), assigned_to: '', address: lead.location || '', notes: '' });
+    : { scheduled_at: inDays(1, 11), assigned_to: '', address: [lead.address, lead.location].filter(Boolean).join(', '), notes: '' });
   const [run, busy] = useAction();
   const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
   const save = () => run(async () => {

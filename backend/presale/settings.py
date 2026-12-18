@@ -182,8 +182,10 @@ async def save_settings(body: SettingsBody, ctx: Ctx = Depends(allow("settings.m
 @router.get("/options")
 async def options(ctx: Ctx = Depends(current)):
     """Lists the pages need, for everyone who is signed in."""
+    from presale.lead_fields import get_fields
     settings = await get_settings(ctx)
     return {
+        "lead_fields": await get_fields(ctx),
         "sources": settings["sources"], "lost_reasons": settings["lost_reasons"], "scoring": settings["scoring"],
         "project_types": PROJECT_TYPES, "roles": ROLES, "require_site_visit": settings["require_site_visit"],
         "discount_limit_pct": settings["quotation"]["discount_limit_pct"],

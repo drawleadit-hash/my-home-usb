@@ -11,6 +11,8 @@ import { OWN_STEP, PROJECT_TYPES, TRACKS, api, count, dateText, dayOnly, rupees,
 import { BusyButton, Facts, RatingPill, StagePill } from './kit';
 import { usePeople, useSession } from './session';
 import LeadForm from './LeadForm';
+import LeadVisits from './LeadVisits';
+import { customFacts } from './LeadFields';
 import { Qualify, Requirements } from './LeadWork';
 import Activity from './LeadActivity';
 import { Priority } from './Leads';
@@ -35,7 +37,7 @@ function LeadPage({ lead, reload }) {
   const done = async () => { setBox(''); await reload(); };
   const tabs = [
     ['overview', 'Overview'], ['qualify', 'Qualification'], ['requirements', 'Requirements'],
-    ['activity', 'Follow-ups and activity', lead.counts.followups],
+    ['activity', 'Follow-ups and activity', lead.counts.followups], ['visits', 'Site visits', lead.counts.visits],
   ];
   const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'overview';
   const open = (key) => setParams(key === 'overview' ? {} : { tab: key }, { replace: true });
@@ -80,6 +82,7 @@ function LeadPage({ lead, reload }) {
         {tab === 'qualify' && <Qualify key={lead.qualification?.at} lead={lead} reload={reload} locked={locked || !can('leads.qualify')} />}
         {tab === 'requirements' && <Requirements key={lead.requirements?.at} lead={lead} reload={reload} locked={locked || !can('requirements.edit')} />}
         {tab === 'activity' && <Activity lead={lead} reload={reload} locked={locked} />}
+        {tab === 'visits' && <LeadVisits lead={lead} reload={reload} locked={locked} />}
       </div>
 
       {box === 'edit' && <LeadForm lead={lead} onClose={() => setBox('')} onSaved={done} />}
@@ -133,16 +136,20 @@ const NEXT = [
 ];
 
 function Overview({ lead, onOpen }) {
+  const { options } = useSession();
   const next = !['won', 'lost'].includes(lead.stage) && !lead.archived && NEXT.find(([, , , open]) => open(lead));
   const budget = [lead.budget_min, lead.budget_max].filter(Boolean).map(rupees).join(' to ');
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       <Panel title="Details" className="lg:col-span-2">
         <Facts items={[
-          ['Project', PROJECT_TYPES[lead.project_type]], ['Place', lead.location], ['Area', lead.area_sqft ? `${count(lead.area_sqft)} sqft` : ''],
-          ['Budget', budget], ['Wants to start on', dateText(lead.expected_start)], ['Source', lead.source], ['Company', lead.company_name],
-          ['Email', lead.email], ['Second phone', lead.alt_phone], ['Enquiry date', dayOnly(lead.created_at)],
-        ]} />
+          ['Source', lead.source], ['Email', lead.email], ['Alternative phone', lead.alt_phone], ['Address', lead.address],
+          ['City', lead.city], ['State', lead.state], !lead.city && !lead.state && ['Place', lead.location],
+          ['Project', PROJECT_TYPES[lead.project_type]], ['Area', lead.area_sqft ? `${count(lead.area_sqft)} sqft` : ''],
+          ...customFacts(options.lead_fields || [], lead),
+          ['Budget', budget], ['Wants to start on', dateText(lead.expected_start)], ['Company', lead.company_name],
+          ['Enquiry date', dayOnly(lead.created_at)],
+        ].filter(Boolean)} />
         {lead.notes && <div className="mt-5 border-t border-border pt-4"><p className="text-xs text-muted-foreground">Notes</p><p className="mt-1 whitespace-pre-wrap text-sm">{lead.notes}</p></div>}
       </Panel>
       <div className="space-y-5">

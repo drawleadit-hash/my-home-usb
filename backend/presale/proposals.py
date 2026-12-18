@@ -50,7 +50,7 @@ def understanding(lead: dict) -> str:
     rooms = [count(need["bedrooms"], "bedroom"), count(need["bathrooms"], "bathroom"), count(need["kitchens"], "kitchen"),
              count(need["parking"], "parking space")]
     rooms = [r for r in rooms if r]
-    parts = [f"You need {PROJECT_TYPES[lead['project_type']].lower()} work of about {need['built_up_area']:,.0f} sqft"
+    parts = [f"You need {PROJECT_TYPES.get(lead.get('project_type'), 'building').lower()} work of about {need['built_up_area']:,.0f} sqft"
              f" over {count(need['floors'], 'floor')}{' at ' + lead['location'] if lead.get('location') else ''}, with {need['quality']} finishes."]
     if rooms:
         parts.append(f"The plan includes {', '.join(rooms[:-1]) + ' and ' + rooms[-1] if len(rooms) > 1 else rooms[0]}.")
@@ -76,7 +76,7 @@ async def add_proposal(lead_id: str, body: NewProposal, ctx: Ctx = Depends(allow
     texts = (await get_settings(ctx))["proposal"]
     proposal = {
         "proposal_id": new_id("pro"), "number": await next_number(ctx.db, "PRP"), "group_id": new_id("grp"), "version": 1, "lead_id": lead_id,
-        "title": f"Proposal for {PROJECT_TYPES[lead['project_type']].lower()} - {lead['name']}"[:100], "intro": texts["intro"],
+        "title": f"Proposal for {PROJECT_TYPES.get(lead.get('project_type'), 'building').lower()} - {lead['name']}"[:100], "intro": texts["intro"],
         "understanding": understanding(lead), **{k: texts[k] for k in LISTS}, "timeline": texts["timeline"],
         "price_mode": "total", "price": price_of(estimate), "valid_until": days_from_today(texts["validity_days"]),
         "status": "draft", "revision": 1, "review_note": "", "history": [], "created_by": ctx.uid, "created_by_name": ctx.user["name"],

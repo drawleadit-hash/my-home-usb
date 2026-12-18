@@ -36,7 +36,7 @@ async def schedule(lead_id: str, body: Visit, ctx: Ctx = Depends(allow("visits.s
     if (lead.get("qualification") or {}).get("decision") != "qualified":
         raise HTTPException(status_code=409, detail="Qualify this lead first.")
     person = await check_person(ctx, body.assigned_to, "visits.report")
-    visit = {"visit_id": new_id("vis"), "lead_id": lead_id, **body.model_dump(), "address": body.address or lead.get("location") or "",
+    visit = {"visit_id": new_id("vis"), "lead_id": lead_id, **body.model_dump(), "address": body.address or ", ".join(x for x in (lead.get("address"), lead.get("location")) if x),
              "status": "scheduled", "report": None, "photos": [], "created_by": ctx.uid, "created_at": now_iso()}
     await ctx.db.visits.insert_one(dict(visit))
     await _save_visitors(ctx, lead_id)
