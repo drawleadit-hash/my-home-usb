@@ -15,7 +15,8 @@ import { Mark } from './Welcome';
 // The menu follows the company's design from Creation (menu.js); the server checks every call again.
 
 const LINE = 'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
-const HIDDEN_MENU_ITEM_IDS = new Set(['leads', 'followups', 'visits', 'reports', 'people', 'audit']);
+// Leads (Pre-sale and Sale) follows the Creation switches like the rest of the menu.
+const HIDDEN_MENU_ITEM_IDS = new Set(['followups', 'visits', 'reports', 'people', 'audit']);
 
 function MenuLink({ to, label, icon: Icon, end, onGo, inner, tid }) {
   return (
