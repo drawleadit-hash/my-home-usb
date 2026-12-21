@@ -134,3 +134,13 @@ export function PairsEditor({ value, onChange, disabled, second, names, numeric 
 /** Rows of two texts or text and number, ready for the server. */
 export const cleanPairs = (rows, second, numeric) => rows.filter((r) => r.name.trim()).map((r) => ({ name: r.name.trim(), [second]: numeric ? Number(r[second]) || 0 : (r[second] || '').trim() }));
 export const cleanLines = (lines) => lines.map((x) => x.trim()).filter(Boolean);
+
+/** Fixed at the bottom while something on the page is not saved. Without onSave it submits its form. */
+export const SaveBar = ({ show, busy, onUndo, onSave }) => (show ? (
+  <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:pl-[18rem]">
+    <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 sm:px-6 lg:px-8">
+      <span className="text-sm text-muted-foreground">Not saved yet</span>
+      <span className="flex gap-2"><Button variant="outline" onClick={onUndo} disabled={busy}>Undo</Button><BusyButton type={onSave ? 'button' : 'submit'} onClick={onSave} busy={busy} data-testid="save-settings">Save</BusyButton></span>
+    </div>
+  </div>
+) : null);

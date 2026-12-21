@@ -1,7 +1,7 @@
 /** Reports, people, the audit log, and a person's own account. */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Download, KeyRound, Pencil, Trash2, UserPlus } from 'lucide-react';
+import { Check, Download, KeyRound, Pencil, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Choice, Confirm, Empty, Field, Figure, Figures, Loaded, Modal, Notice, Page, Panel, Person, Pill, Segments, Table } from './ui';
@@ -173,7 +173,7 @@ function CreateUser({ onCreated }) {
               <>
                 <h3 className="text-sm font-semibold">{options.roles[role] || 'This role'} can</h3>
                 <RoleAccess permissions={data.permissions} allowed={data.allowed[role] || []} />
-                {isOwner && can('settings.manage') && <Link to="/settings?tab=permissions" className="mt-3 inline-block text-sm font-medium text-primary-strong underline-offset-4 hover:underline">Change what roles may do</Link>}
+                {isOwner && can('settings.manage') && <Link to={`/settings?tab=permissions&role=${role}`} data-testid="change-role" className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><SlidersHorizontal className="h-3.5 w-3.5" /> Change what this role can do</Link>}
               </>
             )}
           </Loaded>

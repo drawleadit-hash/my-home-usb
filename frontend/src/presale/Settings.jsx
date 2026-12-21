@@ -5,10 +5,11 @@ import { Plus, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Field, Loaded, Notice, NumberBox, Page, Panel, Segments, Table } from './ui';
+import { Field, Loaded, NumberBox, Page, Panel, Segments } from './ui';
 import { API, api, useAction, useLoad } from './lib';
-import { BusyButton, Check, LinesEditor, PairsEditor, cleanLines, cleanPairs } from './kit';
+import { BusyButton, Check, LinesEditor, PairsEditor, SaveBar, cleanLines, cleanPairs } from './kit';
 import { useSession } from './session';
+import Permissions from './Permissions';
 
 const TABS = [['company', 'Company'], ['leads', 'Leads and scoring'], ['estimate', 'Estimates'], ['proposal', 'Proposals'], ['quotation', 'Quotations'], ['permissions', 'Permissions']];
 const PARTS = ['company', 'sources', 'lost_reasons', 'require_site_visit', 'scoring', 'estimate', 'quotation', 'proposal'];
@@ -18,9 +19,9 @@ export default function Settings() {
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'company';
   const state = useLoad('/settings');
   return (
-    <Page title="Settings" className="max-w-5xl">
+    <Page title="Settings" className={tab === 'permissions' ? 'max-w-[1500px]' : 'max-w-5xl'}>
       <Segments items={TABS} value={tab} onChange={(t) => setParams(t === 'company' ? {} : { tab: t }, { replace: true })} className="mb-5" />
-      {tab === 'permissions' ? <Permissions /> : <Loaded state={state}>{(data) => <Form data={data} tab={tab} reload={state.reload} />}</Loaded>}
+      {tab === 'permissions' ? <Permissions role={params.get('role')} onRole={(role) => setParams({ tab, role }, { replace: true })} /> : <Loaded state={state}>{(data) => <Form data={data} tab={tab} reload={state.reload} />}</Loaded>}
     </Page>
   );
 }
@@ -120,15 +121,6 @@ function Form({ data, tab, reload }) {
   );
 }
 
-const SaveBar = ({ show, busy, onUndo, onSave }) => (show ? (
-  <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:pl-[18rem]">
-    <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 sm:px-6 lg:px-8">
-      <span className="text-sm text-muted-foreground">Not saved yet</span>
-      <span className="flex gap-2"><Button variant="outline" onClick={onUndo} disabled={busy}>Undo</Button><BusyButton type={onSave ? 'button' : 'submit'} onClick={onSave} busy={busy} data-testid="save-settings">Save</BusyButton></span>
-    </div>
-  </div>
-) : null);
-
 function Logo({ has, reload }) {
   const pick = useRef(null);
   const [run, busy] = useAction();
@@ -191,53 +183,5 @@ function Scoring({ value, onChange }) {
         <span className="text-sm text-muted-foreground">Best possible: {best} points</span>
       </div>
     </Panel>
-  );
-}
-
-// ==================== Permissions ====================
-
-function Permissions() {
-  const state = useLoad('/permissions');
-  return <Loaded state={state}>{(data) => <Matrix key={JSON.stringify(data.allowed)} data={data} reload={state.reload} />}</Loaded>;
-}
-
-function Matrix({ data, reload }) {
-  const { isOwner } = useSession();
-  const [allowed, setAllowed] = useState(data.allowed);
-  const [run, busy] = useAction();
-  const sorted = (map) => JSON.stringify(Object.fromEntries(Object.entries(map).map(([k, v]) => [k, [...v].sort()])));
-  const dirty = sorted(allowed) !== sorted(data.allowed);
-  const needs = Object.fromEntries(data.permissions.map((p) => [p.key, p.needs]));
-  const toggle = (role, key) => setAllowed((all) => {
-    const set = new Set(all[role]);
-    if (set.has(key)) {
-      // Taking one away also takes away what cannot work without it.
-      const drop = [key];
-      while (drop.length) { const gone = drop.pop(); set.delete(gone); set.forEach((k) => { if (needs[k] === gone) drop.push(k); }); }
-    } else for (let k = key; k; k = needs[k]) set.add(k);
-    return { ...all, [role]: [...set] };
-  });
-  const groups = [...new Set(data.permissions.map((p) => p.group))];
-  return (
-    <div className="space-y-5 pb-20">
-      {!isOwner && <Notice>Only the Business Owner can change permissions.</Notice>}
-      <Panel flush title="What each role may do" about="The Business Owner can always do everything." actions={isOwner && <Button variant="outline" size="sm" onClick={() => setAllowed(data.standard)}>Use the standard</Button>}>
-        <Table className="[&_td]:py-2">
-          <thead><tr><th>Permission</th>{data.roles.map((r) => <th key={r.key} className="!whitespace-normal text-center">{r.name}</th>)}</tr></thead>
-          <tbody>
-            {groups.map((g) => [
-              <tr key={g} className="bg-muted/40"><td colSpan={data.roles.length + 1} className="text-xs font-semibold">{g}</td></tr>,
-              ...data.permissions.filter((p) => p.group === g).map((p) => (
-                <tr key={p.key}>
-                  <td className="min-w-[15rem]">{p.label}</td>
-                  {data.roles.map((r) => <td key={r.key} className="text-center"><input type="checkbox" aria-label={`${r.name}: ${p.label}`} disabled={r.locked || !isOwner} checked={allowed[r.key].includes(p.key)} onChange={() => toggle(r.key, p.key)} className="h-4 w-4 accent-[hsl(var(--primary))]" data-testid={`perm-${r.key}-${p.key}`} /></td>)}
-                </tr>
-              )),
-            ])}
-          </tbody>
-        </Table>
-      </Panel>
-      <SaveBar show={dirty} busy={busy} onUndo={() => setAllowed(data.allowed)} onSave={() => run(async () => { await api.put('/permissions', { allowed }); await reload(); }, 'Permissions saved')} />
-    </div>
   );
 }
