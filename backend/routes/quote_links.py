@@ -355,11 +355,11 @@ async def regenerate_re(lead_id: str, data: RegenerateReReq, user: User = Depend
         {"lead_id": lead_id},
         {"$set": {
             "re_project_id": new_re_id,
-            "current_stage_id": "stg_re_request",
+            "current_stage_id": "stg_re_requested",
             "updated_at": now,
         },
         "$push": {"stage_history": {
-            "stage_id": "stg_re_request",
+            "stage_id": "stg_re_requested",
             "from_stage_id": lead.get("current_stage_id"),
             "moved_at": now.isoformat(),
             "moved_by": user.user_id,

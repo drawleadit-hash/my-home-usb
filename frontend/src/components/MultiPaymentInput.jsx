@@ -20,6 +20,18 @@ const PAYMENT_MODES = [
 
 const fmtCurrency = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
 
+// Message for the first payment or cheque date with a mistyped year (0026), or '' when all are fine.
+// The server checks the same in backend/core/lead_rules.py.
+export function paymentDateError(entries) {
+  const lastYear = new Date().getFullYear() + 1;
+  const wrong = (value) => value && !(parseInt(value.split('-')[0], 10) >= 2000 && parseInt(value.split('-')[0], 10) <= lastYear);
+  for (const e of entries) {
+    if (wrong(e.payment_date)) return 'Payment date has a wrong year. Please correct it.';
+    if (e.payment_mode === 'cheque' && (e.cheque_details || []).some((c) => wrong(c.cheque_date))) return 'Cheque date has a wrong year. Please correct it.';
+  }
+  return '';
+}
+
 export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial = false }) {
   const [expandedIdx, setExpandedIdx] = useState(null);
 

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 
-from core.deps import get_current_user
+from core.deps import create_notification, get_current_user
 from core.models import User, UserRole
 
 MONGO_URL = os.environ["MONGO_URL"]
@@ -421,6 +421,29 @@ class BookPkgAppointmentReq(BaseModel):
     requirement: Optional[str] = None
 
 
+async def _hand_booking_to_sales(lead_id: str) -> None:
+    """A client booked from the package link: give Sales the lead, or the new date if they have it already."""
+    from routes.crm import transfer_lead_to_sales
+    lead = await db.leads.find_one({"lead_id": lead_id, "stage_type": "pre_sales"}, {"_id": 0})
+    if not lead:
+        return
+    appointment = lead.get("appointment")
+    if lead.get("transferred_to_lead_id"):
+        sales_lead = await db.leads.find_one_and_update(
+            {"lead_id": lead["transferred_to_lead_id"]},
+            {"$set": {"appointment": appointment, "updated_at": datetime.now(timezone.utc)}},
+            {"_id": 0, "assigned_to": 1, "name": 1},
+        )
+        if sales_lead:
+            if sales_lead.get("assigned_to"):
+                await create_notification(
+                    sales_lead["assigned_to"],
+                    f"{sales_lead.get('name', 'Client')} booked an office visit on {appointment['appointment_date']} at {appointment['appointment_time']}.",
+                )
+            return
+    await transfer_lead_to_sales(lead, "public", appointment)
+
+
 @router.post("/public/package/{token}/book-appointment")
 async def public_book_pkg_appointment(token: str, data: BookPkgAppointmentReq):
     link_id = _verify_token(token)
@@ -478,6 +501,7 @@ async def public_book_pkg_appointment(token: str, data: BookPkgAppointmentReq):
         "is_read": False,
         "created_at": now,
     })
+    await _hand_booking_to_sales(new_lead_id)
 
     return {"message": "Appointment booked. Our team will reach out shortly.", "lead_id": new_lead_id}
 
@@ -598,6 +622,7 @@ async def public_book_office_visit(token: str, data: OfficeVisitReq):
             "is_read": False,
             "created_at": now,
         })
+        await _hand_booking_to_sales(new_lead_id)
 
         return {
             "message": "Office visit booked. Our team will reach out shortly.",
@@ -667,6 +692,7 @@ async def public_book_office_visit(token: str, data: OfficeVisitReq):
         "is_read": False,
         "created_at": now,
     })
+    await _hand_booking_to_sales(link["lead_id"])
 
     return {
         "message": "Office visit booked. Our team will reach out shortly.",

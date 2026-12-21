@@ -2685,6 +2685,10 @@ async def reject_income(income_id: str, reason: str = "", user: User = Depends(g
     # board so the CRE/Sales user can re-enter the advance — matching the
     # parity behaviour of POST /api/crm/leads/{lead_id}/accountant-reject.
     lead_id = inc.get("lead_id")
+    if not lead_id and inc.get("category") == "advance_payment" and inc.get("project_id"):
+        # Deals without an RE saved no lead_id on the income until Dec 2026: find the lead through the project
+        owner = await db.leads.find_one({"project_id": inc["project_id"], "stage_type": "sales"}, {"_id": 0, "lead_id": 1})
+        lead_id = (owner or {}).get("lead_id")
     if lead_id:
         lead = await db.leads.find_one({"lead_id": lead_id}, {"_id": 0})
         if lead:

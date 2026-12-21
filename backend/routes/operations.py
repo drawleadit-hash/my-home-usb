@@ -21,6 +21,7 @@ from bson import ObjectId
 from core.database import db, fs
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
+from core.lead_rules import check_payment_dates, deal_block_reason
 from core.contact_visibility import strip_contact_fields, PRIVILEGED_ROLES, filter_contacts_leads
 from security import InputValidator
 
@@ -203,6 +204,8 @@ async def convert_deal_to_project(
     if not data.accountant_confirmed:
         raise HTTPException(status_code=400, detail="Accountant confirmation required")
     
+    check_payment_dates(data.payment_entries)
+    
     # Get the lead - use 'leads' collection
     lead = await db.leads.find_one({"lead_id": lead_id})
     if not lead:
@@ -231,6 +234,9 @@ async def convert_deal_to_project(
     re_project = None
     if lead.get("re_project_id"):
         re_project = await db.re_projects.find_one({"re_project_id": lead["re_project_id"]})
+        reason = deal_block_reason(re_project) if re_project else None
+        if reason:
+            raise HTTPException(status_code=400, detail=reason)
     
     # Calculate expected completion (default 12 months)
     handover_months = (re_project.get("handover_months") if re_project else None) or 12
@@ -330,6 +336,8 @@ async def convert_deal_to_project(
                 "income_id": income_id,
                 "project_id": project_id,
                 "project_name": project_name,
+                # Lets a rejection in Approvals send the lead back to Deal Close
+                "lead_id": lead_id,
                 "category": "advance_payment",
                 "sub_category": f"Advance - {entry_mode.replace('_', ' ').title()}",
                 "amount": entry_amount,
@@ -458,13 +466,11 @@ async def convert_re_project_to_project(
     if not re_project:
         raise HTTPException(status_code=404, detail="RE Project not found")
     
-    # Check if RE is approved — allow client_approved + re_approved + deal_closed
-    if re_project.get("status") not in ["re_approved", "deal_closed", "client_approved", "re_in_progress", "re_submitted"]:
-        raise HTTPException(status_code=400, detail="RE Project not in a dealable state")
-    
-    # Check if already converted (check both RE project flag and existing project records)
-    if re_project.get("converted_to_project") or re_project.get("status") == "converted":
-        raise HTTPException(status_code=400, detail="RE Project already converted to a project")
+    # The GM must have approved the estimate, and it must not be converted already
+    reason = deal_block_reason(re_project)
+    if reason:
+        raise HTTPException(status_code=400, detail=reason)
+    check_payment_dates(data.payment_entries)
     
     existing_project = await db.projects.find_one({"re_project_id": re_project_id})
     if existing_project:

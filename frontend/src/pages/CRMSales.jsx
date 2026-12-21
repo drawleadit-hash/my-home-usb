@@ -10,7 +10,7 @@ import { Textarea } from '../components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { toast } from 'sonner';
 import MobileBottomNav from '../components/MobileBottomNav';
-import { MultiPaymentInput } from '../components/MultiPaymentInput';
+import { MultiPaymentInput, paymentDateError } from '../components/MultiPaymentInput';
 import { NumericInput } from '../components/NumericInput';
 import CreateProspectUserDialog from '../components/CreateProspectUserDialog';
 import {
@@ -786,14 +786,21 @@ export default function CRMSales() {
 
   // CRE-style Convert Deal from Sales (triggered on drag to "Project Onboarded")
   const openConvertDealFromSales = async (lead) => {
-    setConvertDeal(lead);
-    setConvertAdvanceAmount('');
-    setConvertAccountantConfirmed(false);
-    setConvertPaymentEntries([{ amount: '', payment_mode: 'savings_account', reference: '', cheque_details: [] }]);
     let reData = null;
     if (lead.re_project_id) {
       try { const reRes = await axios.get(`${API}/crm/re-projects/${lead.re_project_id}`); reData = reRes.data; } catch { reData = null; }
     }
+    // Say why the deal can't be closed before the whole form is filled in. After an
+    // Accountant rejection the project exists already and only the advance is entered again.
+    const isResubmit = lead.onboarding_status === 'accountant_rejected';
+    if (reData?.deal_block_reason && !isResubmit) {
+      toast.error(reData.deal_block_reason);
+      return;
+    }
+    setConvertDeal(lead);
+    setConvertAdvanceAmount('');
+    setConvertAccountantConfirmed(false);
+    setConvertPaymentEntries([{ amount: '', payment_mode: 'savings_account', reference: '', cheque_details: [] }]);
     setConvertDealRE(reData);
     setConvertForm({
       name: reData?.project_name || lead.name || '',
@@ -820,6 +827,8 @@ export default function CRMSales() {
     const totalPayEntries = convertPaymentEntries.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
     if (convertPaymentEntries.length === 0 || totalPayEntries <= 0) { toast.error('Add at least one payment entry'); return; }
     if (Math.abs(totalPayEntries - parseFloat(convertAdvanceAmount)) > 1) { toast.error(`Payment entries (₹${totalPayEntries.toLocaleString('en-IN')}) must equal advance amount (₹${parseFloat(convertAdvanceAmount).toLocaleString('en-IN')})`); return; }
+    const dateError = paymentDateError(convertPaymentEntries);
+    if (dateError) { toast.error(dateError); return; }
     if (!convertAccountantConfirmed) { toast.error('Please confirm accountant verification'); return; }
     try {
       // If the lead has already been converted once and the Accountant rejected

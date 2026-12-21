@@ -23,6 +23,7 @@ from core.database import db, fs
 from bson import ObjectId as _ObjectId
 from core.deps import get_current_user, create_notification, create_audit_log
 from core.models import UserRole, User
+from core.lead_rules import GM_APPROVED_RE, check_payment_dates, deal_block_reason
 from core.contact_visibility import filter_contacts_re_projects, filter_contacts_leads, strip_contact_fields, PRIVILEGED_ROLES
 from security import InputValidator
 
@@ -375,6 +376,7 @@ async def get_default_sales_stages():
         "stg_discussion": "stg_sales_followup",
         "stg_sv_done": "stg_re_requested",
         "stg_deal_closed": "stg_payment_collect",
+        "stg_re_request": "stg_re_requested",  # misspelt by Regenerate RE until Dec 2026; those leads showed in no column
     }
     # Fix the placeholder (site_visit should go to followup too now that discussion is removed)
     stage_migrations["stg_site_visit"] = "stg_sales_followup"
@@ -686,7 +688,8 @@ async def get_pre_sales_leads(
         tomorrow_str = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d")
         followup_query = {
             "stage_type": "pre_sales",
-            "current_stage_id": {"$ne": "stg_follow_up"},
+            # Never pull back a lead that is Lost or already handed to Sales
+            "current_stage_id": {"$nin": ["stg_follow_up", "stg_appointment", "stg_office_visit", "stg_pre_lost", "stg_booked"]},
             "follow_ups": {
                 "$elemMatch": {
                     "scheduled_date": {"$lt": tomorrow_str},
@@ -919,6 +922,82 @@ async def create_lead_admin(data: AdminLeadCreate, user: User = Depends(get_curr
         )
     
     return {"message": "Lead created", "lead_id": lead.lead_id, "assigned_to": assigned_user_name}
+
+
+async def transfer_lead_to_sales(lead: dict, moved_by: str, appointment: Optional[dict] = None) -> tuple:
+    """Copy a Pre-Sales lead into the first Sales stage, link the two and tell the
+    Sales person. Returns (new lead id, Sales person's name)."""
+    lead_id = lead["lead_id"]
+    now = datetime.now(timezone.utc)
+    sales_stages = await get_default_sales_stages()
+    first_stage_id = sales_stages[0]["stage_id"] if sales_stages else "stg_new_appt"
+
+    # Auto-assign to Sales team member using round-robin
+    sales_user_id = await assign_lead_to_next_user("sales")
+    sales_user = await db.users.find_one({"user_id": sales_user_id}, {"_id": 0, "name": 1}) if sales_user_id else None
+    sales_user_name = (sales_user or {}).get("name")
+
+    new_lead = Lead(
+        name=lead["name"],
+        email=lead.get("email"),
+        phone=lead.get("phone"),
+        alternative_phone=lead.get("alternative_phone"),
+        source=lead.get("source") or "other",
+        source_detail=lead.get("source_detail"),
+        current_stage_id=first_stage_id,
+        stage_type=LeadStageType.SALES,
+        stage_history=[{
+            "stage_id": first_stage_id,
+            "moved_at": now.isoformat(),
+            "moved_by": moved_by,
+            "action": "transferred_from_pre_sales"
+        }],
+        address=lead.get("address"),
+        city=lead.get("city"),
+        state=lead.get("state"),
+        pincode=lead.get("pincode"),
+        latitude=lead.get("latitude"),
+        longitude=lead.get("longitude"),
+        custom_fields=lead.get("custom_fields") or {},
+        transferred_from_lead_id=lead_id,
+        transferred_at=now,
+        notes=lead.get("notes"),
+        tags=lead.get("tags") or [],
+        created_by=moved_by,
+        assigned_to=sales_user_id
+    )
+
+    new_lead_dict = new_lead.model_dump()
+    new_lead_dict["assigned_to_name"] = sales_user_name
+    new_lead_dict["pre_sales_person_id"] = lead.get("assigned_to")
+    new_lead_dict["pre_sales_person_name"] = lead.get("assigned_to_name")
+    new_lead_dict["summary"] = lead.get("summary", "")
+    new_lead_dict["follow_ups"] = lead.get("follow_ups") or []
+    if appointment:
+        new_lead_dict["appointment"] = appointment
+
+    await db.leads.insert_one(new_lead_dict)
+
+    # Update original lead with transfer info
+    await db.leads.update_one(
+        {"lead_id": lead_id},
+        {"$set": {"transferred_to_lead_id": new_lead.lead_id, "transferred_at": now}}
+    )
+
+    # Notify assigned Sales person
+    if sales_user_id:
+        await db.notifications.insert_one({
+            "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
+            "user_id": sales_user_id,
+            "title": "New Sales Lead Assigned",
+            "message": f"Lead '{lead['name']}' transferred from Pre-Sales (Appointment Booked)",
+            "type": "lead_transfer",
+            "reference_id": new_lead.lead_id,
+            "is_read": False,
+            "created_at": now
+        })
+
+    return new_lead.lead_id, sales_user_name
 
 
 class LeadStageUpdate(BaseModel):
@@ -1197,19 +1276,8 @@ async def update_lead_stage(lead_id: str, data: LeadStageUpdate, user: User = De
     # Check by stage_id OR is_final flag for robustness
     is_presales_final = lead["stage_type"] == "pre_sales" and (stage.get("is_final") or data.stage_id == "stg_appointment")
     if is_presales_final and not lead.get("transferred_to_lead_id"):
-        # Auto-transfer to Sales
-        sales_stages = await get_default_sales_stages()
-        first_sales_stage = sales_stages[0] if sales_stages else {"stage_id": "stg_new_appt"}
-        
-        # Auto-assign to Sales team member using round-robin
-        assigned_sales_user_id = await assign_lead_to_next_user("sales")
-        assigned_sales_user_name = None
-        if assigned_sales_user_id:
-            assigned_sales_user = await db.users.find_one({"user_id": assigned_sales_user_id}, {"_id": 0})
-            assigned_sales_user_name = assigned_sales_user.get("name") if assigned_sales_user else None
-        
         # Build appointment info
-        appointment_info = {}
+        appointment_info = None
         if data.appointment_date:
             appointment_info = {
                 "appointment_date": data.appointment_date,
@@ -1218,72 +1286,10 @@ async def update_lead_stage(lead_id: str, data: LeadStageUpdate, user: User = De
                 "booked_by": user.user_id,
                 "booked_at": datetime.now(timezone.utc).isoformat()
             }
-        
-        new_lead = Lead(
-            name=lead["name"],
-            email=lead.get("email"),
-            phone=lead.get("phone"),
-            source=lead["source"],
-            source_detail=lead.get("source_detail"),
-            current_stage_id=first_sales_stage["stage_id"],
-            stage_type=LeadStageType.SALES,
-            stage_history=[{
-                "stage_id": first_sales_stage["stage_id"],
-                "moved_at": datetime.now(timezone.utc).isoformat(),
-                "moved_by": user.user_id,
-                "action": "transferred_from_pre_sales"
-            }],
-            address=lead.get("address"),
-            city=lead.get("city"),
-            state=lead.get("state"),
-            pincode=lead.get("pincode"),
-            latitude=lead.get("latitude"),
-            longitude=lead.get("longitude"),
-            custom_fields=lead.get("custom_fields", {}),
-            transferred_from_lead_id=lead_id,
-            transferred_at=datetime.now(timezone.utc),
-            notes=lead.get("notes"),
-            tags=lead.get("tags", []),
-            created_by=user.user_id,
-            assigned_to=assigned_sales_user_id
-        )
-        
-        new_lead_dict = new_lead.model_dump()
-        new_lead_dict["assigned_to_name"] = assigned_sales_user_name
-        new_lead_dict["pre_sales_person_id"] = lead.get("assigned_to")
-        new_lead_dict["pre_sales_person_name"] = lead.get("assigned_to_name")
-        new_lead_dict["summary"] = lead.get("summary", "")
-        new_lead_dict["follow_ups"] = lead.get("follow_ups", [])
-        
-        # Store appointment info
-        if appointment_info:
-            new_lead_dict["appointment"] = appointment_info
-        
-        await db.leads.insert_one(new_lead_dict)
-        
-        # Update original lead with transfer info
-        await db.leads.update_one(
-            {"lead_id": lead_id},
-            {"$set": {"transferred_to_lead_id": new_lead.lead_id, "transferred_at": datetime.now(timezone.utc)}}
-        )
-        
+        new_lead_id, assigned_name = await transfer_lead_to_sales(lead, user.user_id, appointment_info)
         result["transferred_to_sales"] = True
-        result["new_lead_id"] = new_lead.lead_id
-        result["assigned_to"] = assigned_sales_user_name
-        
-        # Notify assigned Sales person
-        if assigned_sales_user_id:
-            notification = {
-                "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
-                "user_id": assigned_sales_user_id,
-                "title": "New Sales Lead Assigned",
-                "message": f"Lead '{lead['name']}' transferred from Pre-Sales (Appointment Booked)",
-                "type": "lead_transfer",
-                "reference_id": new_lead.lead_id,
-                "is_read": False,
-                "created_at": datetime.now(timezone.utc)
-            }
-            await db.notifications.insert_one(notification)
+        result["new_lead_id"] = new_lead_id
+        result["assigned_to"] = assigned_name
     
     # TRIGGER: Sales "RE - Request" -> Create RE Project (idempotent — don't duplicate if one exists)
     if lead["stage_type"] == "sales" and stage["stage_id"] == "stg_re_requested":
@@ -1459,6 +1465,12 @@ async def collect_advance_payment(lead_id: str, data: AdvanceCollectionRequest, 
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
     
+    if lead.get("re_project_id"):
+        re_project = await db.re_projects.find_one({"re_project_id": lead["re_project_id"]}, {"_id": 0})
+        reason = deal_block_reason(re_project) if re_project else None
+        if reason:
+            raise HTTPException(status_code=400, detail=reason)
+
     now = datetime.now(timezone.utc)
     user_doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0, "name": 1})
     user_name = user_doc.get("name", "Unknown") if user_doc else "Unknown"
@@ -1540,6 +1552,16 @@ async def send_to_accountant(lead_id: str, user: User = Depends(get_current_user
     return {"message": "Sent to accountant for verification"}
 
 
+async def _pending_advance_income(lead: dict) -> list:
+    """The advance income entries of this lead that still wait for the Accountant."""
+    owner = [{"lead_id": lead["lead_id"]}]
+    if lead.get("project_id"):
+        owner.append({"project_id": lead["project_id"]})  # deals without an RE saved no lead_id until Dec 2026
+    return await db.income.find(
+        {"category": "advance_payment", "status": "pending_approval", "$or": owner}, {"_id": 0, "income_id": 1}
+    ).to_list(100)
+
+
 @router.post("/crm/leads/{lead_id}/accountant-verify")
 async def accountant_verify(lead_id: str, user: User = Depends(get_current_user)):
     """Accountant verifies the advance payment"""
@@ -1611,6 +1633,16 @@ async def accountant_verify(lead_id: str, user: User = Depends(get_current_user)
             }}
         )
     
+    # Approve the advance's income entries too, exactly as Approvals does, so the
+    # money reaches the cashbook without a second approval.
+    from routes.financial import approve_income
+    for income in await _pending_advance_income(lead):
+        try:
+            await approve_income(income["income_id"], user)
+        except HTTPException as e:
+            if e.status_code != 404:  # 404: someone just approved or rejected it in Approvals
+                raise
+
     # Auto-notify Planning and CRE about new onboarded project
     for target in ["all_planning", "all_cre", "all_sales"]:
         notif = {
@@ -1633,7 +1665,7 @@ class ResubmitAdvanceEntry(BaseModel):
     payment_mode: str
     reference: Optional[str] = ""
     payment_date: Optional[str] = None
-    cheque_details: Optional[Dict[str, Any]] = None
+    cheque_details: Optional[List[Dict[str, Any]]] = None  # the form sends a list of cheques
 
 
 class ResubmitAdvanceRequest(BaseModel):
@@ -1681,6 +1713,8 @@ async def resubmit_lead_advance(lead_id: str, data: ResubmitAdvanceRequest, user
     total_entered = sum(float(e.amount or 0) for e in data.payment_entries)
     if abs(total_entered - float(data.advance_amount)) > 1:
         raise HTTPException(status_code=400, detail="Payment entries must sum to the advance amount")
+
+    check_payment_dates([e.model_dump() for e in data.payment_entries])
 
     now = datetime.now(timezone.utc)
 
@@ -1832,22 +1866,20 @@ async def accountant_reject_lead_advance(lead_id: str, data: AccountantRejectLea
         }}
     )
 
-    # Mark the linked income row as rejected so cashbook stops counting it
-    try:
-        income_id = (lead.get("advance_payment") or {}).get("income_id")
-        if income_id:
-            await db.income.update_one(
-                {"income_id": income_id},
-                {"$set": {
-                    "status": "rejected",
-                    "rejection_reason": data.reason,
-                    "rejected_by": user.user_id,
-                    "rejected_by_name": rejector_name,
-                    "rejected_at": now.isoformat(),
-                }}
-            )
-    except Exception:
-        pass
+    # Reject every waiting income entry of this advance, so none of them can be
+    # approved later next to the advance that Sales enters again.
+    income_ids = [i["income_id"] for i in await _pending_advance_income(lead)]
+    if income_ids:
+        await db.income.update_many(
+            {"income_id": {"$in": income_ids}, "status": "pending_approval"},
+            {"$set": {
+                "status": "rejected",
+                "rejection_reason": data.reason,
+                "rejected_by": user.user_id,
+                "rejected_by_name": rejector_name,
+                "rejected_at": now.isoformat(),
+            }}
+        )
 
     # Notify the Sales/CRE user who collected the advance + assigned user
     assigned_to = lead.get("assigned_to")
@@ -2206,6 +2238,23 @@ async def get_jr_engineers(user: User = Depends(get_current_user)):
     ).to_list(100)
     return engineers
 
+async def _stage_after_visit(lead: dict) -> str:
+    """Where a lead goes when its site visit is done: the stage its Rough Estimate has reached."""
+    current = lead.get("current_stage_id")
+    if current not in ("stg_sv_client_land", "stg_sv_our_projects", "stg_new_appt", "stg_sales_office_visit", "stg_sales_followup"):
+        return current  # Sales already moved it on (or marked it Lost) while the visit was open
+    re_project = await db.re_projects.find_one({"re_project_id": lead["re_project_id"]}, {"_id": 0, "status": 1}) if lead.get("re_project_id") else None
+    status = (re_project or {}).get("status")
+    if status in ("client_approved", "deal_closed"):
+        return "stg_payment_collect"
+    if status in ("sent_to_client", "client_feedback"):
+        return "stg_re_to_client"
+    if status == "re_approved":
+        shared = await db.quote_links.find_one({"re_project_id": lead["re_project_id"], "is_revoked": {"$ne": True}}, {"_id": 1})
+        return "stg_re_to_client" if shared else "stg_re_from_planning"
+    return "stg_re_requested"
+
+
 @router.post("/crm/leads/{lead_id}/complete-site-visit")
 async def complete_site_visit(lead_id: str, user: User = Depends(get_current_user)):
     """Mark site visit as done - Jr. Engineer or Sr. Engineer can complete"""
@@ -2216,19 +2265,21 @@ async def complete_site_visit(lead_id: str, user: User = Depends(get_current_use
         raise HTTPException(status_code=404, detail="Lead not found")
     
     now = datetime.now(timezone.utc)
+    target_stage = await _stage_after_visit(lead)
     stage_history = lead.get("stage_history", [])
-    stage_history.append({
-        "stage_id": "stg_re_requested",
-        "from_stage_id": lead.get("current_stage_id"),
-        "moved_at": now.isoformat(),
-        "moved_by": user.user_id,
-        "action": "site_visit_completed"
-    })
+    if target_stage != lead.get("current_stage_id"):
+        stage_history.append({
+            "stage_id": target_stage,
+            "from_stage_id": lead.get("current_stage_id"),
+            "moved_at": now.isoformat(),
+            "moved_by": user.user_id,
+            "action": "site_visit_completed"
+        })
     
     await db.leads.update_one(
         {"lead_id": lead_id},
         {"$set": {
-            "current_stage_id": "stg_re_requested",
+            "current_stage_id": target_stage,
             "site_visit_data.visit_status": "completed",
             "site_visit_data.completed_at": now.isoformat(),
             "site_visit_data.completed_by": user.user_id,
@@ -3207,7 +3258,7 @@ async def get_re_project(re_project_id: str, user: User = Depends(get_current_us
     # Get linked lead
     lead = await db.leads.find_one({"lead_id": project["lead_id"]}, {"_id": 0})
     
-    result = {**project, "lead": lead}
+    result = {**project, "lead": lead, "deal_block_reason": deal_block_reason(project)}
     if user.role not in PRIVILEGED_ROLES:
         from core.contact_visibility import get_approved_re_project_ids
         approved = await get_approved_re_project_ids(db, [re_project_id])
@@ -3682,6 +3733,9 @@ async def re_client_approve(lead_id: str, user: User = Depends(get_current_user)
     user_name = (user_doc or {}).get("name", "Unknown")
     re_project_id = lead.get("re_project_id")
     if re_project_id:
+        re_project = await db.re_projects.find_one({"re_project_id": re_project_id}, {"_id": 0})
+        if re_project and re_project.get("status") not in GM_APPROVED_RE:
+            raise HTTPException(status_code=400, detail=deal_block_reason(re_project))
         await db.re_projects.update_one(
             {"re_project_id": re_project_id},
             {"$set": {
