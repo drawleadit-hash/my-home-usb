@@ -5,7 +5,7 @@
 import {
   BarChart3, Briefcase, BriefcaseBusiness, Building2, Calculator, Calendar, CalendarClock, CalendarDays, ChartColumn, ClipboardList,
   FileText, Handshake, HardHat, Headset, Home, LayoutDashboard, LibraryBig, Map, MapPin, Phone, ReceiptText, Settings2, ShieldCheck,
-  Star, Target, Users, Wand2,
+  Star, Target, UserPlus, Users, Wand2,
 } from 'lucide-react';
 
 /** Icons a section can have (the server keeps the same list of names). */
@@ -17,6 +17,7 @@ export const ICONS = {
 
 // Where each section lives. `need`: one of these permissions shows it (the server checks again).
 // `tid`: the test id it always had, whatever the company calls it.
+// `menu`: the menu's own words for a section, until the company gives it another name in Creation.
 export const PLACES = {
   dashboard: { to: '/', end: true, icon: 'LayoutDashboard', tid: 'dashboard' },
   presale: { to: '/leads/pre-sale', icon: 'Headset', need: ['presale.view'], tid: 'pre-sale', lead: true },
@@ -28,7 +29,7 @@ export const PLACES = {
   proposals: { to: '/proposals', icon: 'FileText', need: ['proposals.view'], tid: 'proposals' },
   quotations: { to: '/quotations', icon: 'ReceiptText', need: ['quotations.view'], tid: 'quotations' },
   reports: { to: '/reports', icon: 'ChartColumn', need: ['reports.view'], tid: 'reports', manage: true },
-  people: { to: '/people', icon: 'Users', need: ['users.manage'], tid: 'people', manage: true },
+  people: { to: '/people', icon: 'Users', need: ['users.manage'], tid: 'people', manage: true, menu: { instead: 'People', label: 'Create user', icon: UserPlus } },
   audit: { to: '/audit', icon: 'ShieldCheck', need: ['audit.view'], tid: 'audit-log', manage: true },
   settings: { to: '/settings', icon: 'Settings2', need: ['settings.manage'], tid: 'settings', manage: true },
   creation: { to: '/creation', icon: 'Wand2', need: ['workspace.design'], tid: 'creation', pinned: true },
@@ -51,7 +52,9 @@ export function buildMenu(sections, can = () => true) {
   const list = sections?.length ? sections : STANDARD;
   const item = (s) => {
     const place = PLACES[s.key];
-    return { id: s.key, to: place.to, end: place.end, label: s.label, icon: iconOf(s.icon, place.icon), tid: place.tid };
+    const own = place.menu?.instead === s.label ? place.menu : null;
+    const icon = own && s.icon === place.icon ? own.icon : iconOf(s.icon, place.icon);
+    return { id: s.key, to: place.to, end: place.end, label: own?.label || s.label, icon, tid: place.tid };
   };
   const allowed = (s) => s.enabled && PLACES[s.key] && (!PLACES[s.key].need || PLACES[s.key].need.some(can));
   const top = ['dashboard', 'creation'].map((k) => list.find((s) => s.key === k)).filter((s) => s && allowed(s)).map(item);

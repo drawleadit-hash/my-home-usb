@@ -1,6 +1,7 @@
 /** Reports, people, the audit log, and a person's own account. */
 import { useState } from 'react';
-import { Download, KeyRound, Pencil, Trash2, UserPlus } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, Download, KeyRound, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Choice, Confirm, Empty, Field, Figure, Figures, Loaded, Modal, Notice, Page, Panel, Person, Pill, Segments, Table } from './ui';
@@ -71,12 +72,12 @@ const Split = ({ title, first, rows }) => (
   </Panel>
 );
 
-// ==================== People ====================
+// ==================== People: the "Create user" page ====================
 
 export function People() {
   const { options, user: me, refresh, isOwner } = useSession();
   const state = useLoad('/users');
-  const [box, setBox] = useState(null); // 'new' or a person
+  const [box, setBox] = useState(null); // the person being changed
   const [shown, setShown] = useState(null); // a new password, shown once
   const [reset, setReset] = useState(null);
   const [run, busy] = useAction();
@@ -87,8 +88,9 @@ export function People() {
     setReset(null);
   });
   return (
-    <Page title="People" about="Who can sign in, and their role. What each role may do is under Settings, Permissions." actions={<Button onClick={() => setBox('new')} data-testid="add-person"><UserPlus /> Add a person</Button>}>
-      <Panel flush>
+    <Page title="Create user" about="Give your employees their own login and role, and manage the ones they have.">
+      <CreateUser onCreated={(made) => { setShown(made); changed(); }} />
+      <Panel flush className="mt-6" title="Users" about="Everyone who has a login.">
         <Loaded state={state}>
           {(rows) => (
             <Table>
@@ -114,7 +116,7 @@ export function People() {
           )}
         </Loaded>
       </Panel>
-      {box && <PersonForm person={box === 'new' ? null : box} self={box.user_id === me.user_id} roles={Object.entries(options.roles)} onClose={() => setBox(null)} onSaved={(made) => { setBox(null); if (made) setShown(made); changed(); }} />}
+      {box && <PersonForm person={box} self={box.user_id === me.user_id} roles={Object.entries(options.roles)} onClose={() => setBox(null)} onSaved={() => { setBox(null); changed(); }} />}
       <Confirm open={!!reset} onClose={() => setReset(null)} busy={busy} title={`New password for ${reset?.name}?`} about="The old password stops working at once, and they are signed out." yes="Make a new password" onYes={newPassword} />
       {shown && (
         <Modal open onClose={() => setShown(null)} title={`First password for ${shown.name}`} about="Give it to them now. It is not shown again, and they choose their own at the first sign-in." footer={<Button onClick={() => setShown(null)}>Done</Button>}>
@@ -125,28 +127,91 @@ export function People() {
   );
 }
 
+const NEW_USER = { name: '', email: '', phone: '', role: 'presales_executive' };
+
+/** Name, email, phone and role: the same boxes for a new user and for changing one. */
+function UserFields({ id, form, set, roles, person, self }) {
+  return (
+    <>
+      <Field label="Name" htmlFor={`${id}_name`} required><Input id={`${id}_name`} required minLength={2} maxLength={100} value={form.name} onChange={set('name')} /></Field>
+      <Field label="Email" htmlFor={`${id}_email`} required hint={person ? 'The email cannot be changed.' : 'They sign in with this.'}><Input id={`${id}_email`} type="email" required maxLength={200} disabled={!!person} value={form.email} onChange={set('email')} /></Field>
+      <Field label="Phone" htmlFor={`${id}_phone`}><Input id={`${id}_phone`} type="tel" maxLength={24} value={form.phone} onChange={set('phone')} /></Field>
+      <Field label="Role" htmlFor={`${id}_role`} required><Choice id={`${id}_role`} required disabled={self} value={form.role} onChange={set('role')} options={roles} /></Field>
+    </>
+  );
+}
+
+/** The box at the top of the page: a login for an employee, next to what their role may do. */
+function CreateUser({ onCreated }) {
+  const { options, permissions, isOwner, can } = useSession();
+  const access = useLoad('/permissions');
+  const [form, setForm] = useState(NEW_USER);
+  const [run, busy] = useAction();
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e?.target ? e.target.value : e }));
+  // Nobody can give a role that may do more than they may themselves (the server checks it too).
+  const mayGive = (role) => isOwner || (role !== 'business_owner' && (access.data?.allowed[role] || []).every((p) => permissions.includes(p)));
+  const roles = Object.entries(options.roles).filter(([key]) => mayGive(key));
+  const role = roles.some(([key]) => key === form.role) ? form.role : roles[0]?.[0] || '';
+  const create = () => run(async () => {
+    const { data } = await api.post('/users', { ...form, role });
+    setForm({ ...NEW_USER, role });
+    onCreated({ name: data.user.name, email: data.user.email, password: data.password });
+  }, 'User created');
+  return (
+    <Panel title="New user" about="Enter the employee’s details and choose their role. You get a first password to give them." data-testid="create-user">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <form onSubmit={(e) => { e.preventDefault(); create(); }}>
+          <div className="grid gap-4 sm:grid-cols-2"><UserFields id="new" form={{ ...form, role }} set={set} roles={roles} /></div>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <BusyButton type="submit" busy={busy} disabled={!role} data-testid="save-person"><UserPlus /> Create user</BusyButton>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setForm(NEW_USER)}>Clear</Button>
+          </div>
+        </form>
+        <div className="rounded-xl bg-muted/50 p-4" data-testid="role-access">
+          <Loaded state={access}>
+            {(data) => (
+              <>
+                <h3 className="text-sm font-semibold">{options.roles[role] || 'This role'} can</h3>
+                <RoleAccess permissions={data.permissions} allowed={data.allowed[role] || []} />
+                {isOwner && can('settings.manage') && <Link to="/settings?tab=permissions" className="mt-3 inline-block text-sm font-medium text-primary-strong underline-offset-4 hover:underline">Change what roles may do</Link>}
+              </>
+            )}
+          </Loaded>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function RoleAccess({ permissions, allowed }) {
+  const mine = permissions.filter((p) => allowed.includes(p.key));
+  if (!mine.length) return <p className="mt-2 text-sm text-muted-foreground">Nothing yet.</p>;
+  return (
+    <dl className="mt-3 max-h-64 space-y-3 overflow-y-auto pr-1 text-sm" tabIndex={0} aria-label="What this role may do">
+      {[...new Set(mine.map((p) => p.group))].map((group) => (
+        <div key={group}>
+          <dt className="text-xs text-muted-foreground">{group}</dt>
+          {mine.filter((p) => p.group === group).map((p) => <dd key={p.key} className="mt-1 flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />{p.label}</dd>)}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function PersonForm({ person, self, roles, onClose, onSaved }) {
   const { isOwner } = useSession();
-  const [form, setForm] = useState({ name: person?.name || '', email: person?.email || '', phone: person?.phone || '', role: person?.role || 'presales_executive', is_active: person?.is_active ?? true });
+  const [form, setForm] = useState({ name: person.name, email: person.email || '', phone: person.phone || '', role: person.role, is_active: person.is_active });
   const [run, busy] = useAction();
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e?.target ? e.target.value : e }));
   const save = () => run(async () => {
-    if (person) {
-      await api.patch(`/users/${person.user_id}`, { name: form.name, phone: form.phone, ...(self ? {} : { role: form.role, is_active: form.is_active }) });
-      onSaved();
-    } else {
-      const { data } = await api.post('/users', { name: form.name, email: form.email, phone: form.phone, role: form.role });
-      onSaved({ name: data.user.name, email: data.user.email, password: data.password });
-    }
+    await api.patch(`/users/${person.user_id}`, { name: form.name, phone: form.phone, ...(self ? {} : { role: form.role, is_active: form.is_active }) });
+    onSaved();
   }, 'Saved');
   return (
-    <Modal open onClose={onClose} title={person ? person.name : 'Add a person'} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><BusyButton type="submit" form="person-form" busy={busy} data-testid="save-person">Save</BusyButton></>}>
+    <Modal open onClose={onClose} title={person.name} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><BusyButton type="submit" form="person-form" busy={busy}>Save</BusyButton></>}>
       <form id="person-form" className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <Field label="Name" htmlFor="p_name" required><Input id="p_name" required minLength={2} maxLength={100} value={form.name} onChange={set('name')} /></Field>
-        <Field label="Email" htmlFor="p_email" required hint={person ? 'The email cannot be changed.' : 'They sign in with this.'}><Input id="p_email" type="email" required disabled={!!person} value={form.email} onChange={set('email')} /></Field>
-        <Field label="Phone" htmlFor="p_phone"><Input id="p_phone" type="tel" maxLength={24} value={form.phone} onChange={set('phone')} /></Field>
-        <Field label="Role" htmlFor="p_role"><Choice id="p_role" disabled={self} value={form.role} onChange={set('role')} options={roles.filter(([k]) => isOwner || k !== 'business_owner' || form.role === k)} /></Field>
-        {person && !self && <Field label="Login" htmlFor="p_active"><Choice id="p_active" value={form.is_active ? 'on' : 'off'} onChange={(v) => set('is_active')(v === 'on')} options={[['on', 'On'], ['off', 'Off: they cannot sign in']]} /></Field>}
+        <UserFields id="p" form={form} set={set} person={person} self={self} roles={roles.filter(([k]) => isOwner || k !== 'business_owner' || form.role === k)} />
+        {!self && <Field label="Login" htmlFor="p_active"><Choice id="p_active" value={form.is_active ? 'on' : 'off'} onChange={(v) => set('is_active')(v === 'on')} options={[['on', 'On'], ['off', 'Off: they cannot sign in']]} /></Field>}
       </form>
     </Modal>
   );
