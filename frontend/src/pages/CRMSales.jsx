@@ -1423,13 +1423,13 @@ export default function CRMSales() {
               <table className="w-full table-fixed">
                 <thead className="bg-gray-50 border-b">
                   <tr>
-                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[20%]">Lead</th>
-                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[18%]">Contact</th>
+                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[17%]">Lead</th>
+                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[16%]">Contact</th>
                     <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">Assigned</th>
-                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[14%]">Stage</th>
-                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">RE Status</th>
-                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">Created</th>
-                    <th className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">Actions</th>
+                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[11%]">Stage</th>
+                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">RE Status</th>
+                    <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[15%]">Created</th>
+                    <th className="px-2 py-2 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-[20%]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -1542,8 +1542,8 @@ export default function CRMSales() {
                           );
                         })()}
                       </td>
-                      <td className="px-2 py-2 text-center">
-                        <div className="flex items-center gap-1 justify-center">
+                      <td className="px-2 py-2 text-right">
+                        <div className="flex flex-wrap items-center gap-1 justify-end">
                           {/* Follow-up Record / New buttons */}
                           {lead.current_stage_id === 'stg_sales_followup' && (
                             <>
@@ -1640,6 +1640,7 @@ export default function CRMSales() {
                           <Button 
                             variant="ghost" 
                             size="sm"
+                            className="h-7 w-7 p-0"
                             onClick={(e) => { e.stopPropagation(); openLeadDetail(lead); }}
                           >
                             <Eye className="h-4 w-4" />
