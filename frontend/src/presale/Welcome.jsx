@@ -7,7 +7,7 @@ import { AuthBackdrop } from '@/components/AuthLayout';
 import { AppMark } from '@/components/BrandMark';
 import { useBranding } from '@/hooks/useBranding';
 import { cn } from '@/lib/utils';
-import { Field, Loading, Notice } from './ui';
+import { Field, Loading, Notice, PasswordInput } from './ui';
 import { SLUG, api, chosenPlan, dayOnly, errorText, forgetPlan, openCompany, rememberPlan, rupees, showError, startTrial, useAction, useLoad } from './lib';
 import { BusyButton } from './kit';
 import { useSession } from './session';
@@ -122,7 +122,7 @@ export function SignIn() {
         {company.error && <Notice tone="wait">No company has the address <b>{SLUG}</b>. You can still sign in here.</Notice>}
         {problem && <Notice tone="bad" role="alert" data-testid="sign-in-problem">{problem}</Notice>}
         <Field label="Phone number or email" htmlFor="login"><Input id="login" autoComplete="username" required value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} data-testid="sign-in-login" /></Field>
-        <Field label="Password" htmlFor="password"><Input id="password" type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+        <Field label="Password" htmlFor="password"><PasswordInput id="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
         <BusyButton type="submit" size="lg" className="w-full" busy={busy} data-testid="sign-in">Sign in</BusyButton>
         <p className="text-center text-sm"><Link to="/forgot" className={LINK}>I forgot my password</Link></p>
       </form>
@@ -147,7 +147,7 @@ export function SignUp() {
         <Field label="Your name" htmlFor="name" required><Input {...box('name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'name' })} data-testid="sign-up-name" /></Field>
         <Field label="Phone number" htmlFor="phone" required hint="You sign in with this number."><Input {...box('phone', { required: true, type: 'tel', inputMode: 'tel', minLength: 10, maxLength: 20, autoComplete: 'tel', placeholder: '98765 43210' })} data-testid="sign-up-phone" /></Field>
         <Field label="Business name" htmlFor="business_name" required hint="Shown in your Pre-Sales and on your quotations."><Input {...box('business_name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'organization' })} data-testid="sign-up-business" /></Field>
-        <Field label="Password" htmlFor="password" required hint="8 or more characters, with letters and numbers."><Input {...box('password', { required: true, type: 'password', minLength: 8, maxLength: 72, autoComplete: 'new-password' })} data-testid="sign-up-password" /></Field>
+        <Field label="Password" htmlFor="password" required hint="8 or more characters, with letters and numbers."><PasswordInput {...box('password', { required: true, minLength: 8, maxLength: 72, autoComplete: 'new-password' })} data-testid="sign-up-password" /></Field>
         <BusyButton type="submit" size="lg" className="w-full" busy={busy} data-testid="sign-up">Continue</BusyButton>
       </form>
     </Frame>
@@ -293,7 +293,7 @@ export function Reset() {
   return (
     <Frame title="Choose a new password" foot={<Link to="/forgot" className={LINK}>Ask for a new link</Link>}>
       <form onSubmit={submit(save)} className="space-y-4">
-        <Field label="New password" htmlFor="password" hint="8 or more characters, with letters and numbers."><Input id="password" type="password" required minLength={8} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></Field>
+        <Field label="New password" htmlFor="password" hint="8 or more characters, with letters and numbers."><PasswordInput id="password" required minLength={8} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></Field>
         <BusyButton type="submit" size="lg" className="w-full" busy={busy}>Save</BusyButton>
       </form>
     </Frame>
@@ -310,12 +310,12 @@ export function PasswordForm({ first = false, onDone }) {
     setForm(empty);
     await onDone?.();
   }, 'Your password is changed');
-  const box = (name, autoComplete) => ({ id: name, type: 'password', required: true, maxLength: 72, autoComplete, value: form[name], onChange: (e) => setForm({ ...form, [name]: e.target.value }) });
+  const box = (name, autoComplete) => ({ id: name, required: true, maxLength: 72, autoComplete, value: form[name], onChange: (e) => setForm({ ...form, [name]: e.target.value }) });
   return (
     <form onSubmit={submit(save)} className="space-y-4">
-      <Field label={first ? 'First password' : 'Current password'} htmlFor="current_password"><Input {...box('current_password', 'current-password')} /></Field>
-      <Field label="New password" htmlFor="new_password" hint="8 or more characters, with letters and numbers."><Input {...box('new_password', 'new-password')} /></Field>
-      <Field label="New password again" htmlFor="again" error={differs ? 'The two passwords are different' : ''}><Input {...box('again', 'new-password')} /></Field>
+      <Field label={first ? 'First password' : 'Current password'} htmlFor="current_password"><PasswordInput {...box('current_password', 'current-password')} /></Field>
+      <Field label="New password" htmlFor="new_password" hint="8 or more characters, with letters and numbers."><PasswordInput {...box('new_password', 'new-password')} /></Field>
+      <Field label="New password again" htmlFor="again" error={differs ? 'The two passwords are different' : ''}><PasswordInput {...box('again', 'new-password')} /></Field>
       <BusyButton type="submit" busy={busy} disabled={!form.again || differs} data-testid="save-password">Save password</BusyButton>
     </form>
   );

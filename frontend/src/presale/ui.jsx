@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Eye, EyeOff, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -106,6 +106,27 @@ export function Field({ label, hint, error, required, htmlFor, children, classNa
       </Label>
       {children}
       {error ? <p className="text-xs text-destructive">{error}</p> : hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+/** Password box with an eye button that shows or hides what is typed. Edge's own eye is hidden. */
+export function PasswordInput({ className, ...props }) {
+  const [show, setShow] = useState(false);
+  const Icon = show ? EyeOff : Eye;
+  return (
+    <div className="relative">
+      <Input {...props} type={show ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} className={cn('pr-10 [&::-ms-reveal]:hidden', className)} />
+      <button
+        type="button"
+        onClick={() => setShow(!show)}
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        aria-label={show ? 'Hide password' : 'Show password'}
+        aria-controls={props.id}
+        data-testid={`${props.id}-eye`}
+      >
+        <Icon className="h-4 w-4" aria-hidden="true" />
+      </button>
     </div>
   );
 }
