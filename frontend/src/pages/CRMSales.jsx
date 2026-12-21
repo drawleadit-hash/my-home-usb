@@ -1175,61 +1175,8 @@ export default function CRMSales() {
   });
 
   const getLeadsByStage = (stageId) => {
-    let stageLeads;
-    if (stageId === 'revision') {
-      stageLeads = filteredLeads.filter(lead => (lead.re_revision_number || 0) > 0 && lead.current_stage_id === 'stg_re_requested');
-    } else if (stageId === 'P1' || stageId === 'P2' || stageId === 'P3') {
-      // Exclude onboarded / moved-to-planning / lost from P1/P2/P3 buckets — those
-      // priority chips are meant to surface *active* pipeline only.
-      stageLeads = filteredLeads.filter(lead =>
-        (lead.client_category || '') === stageId &&
-        !['stg_project_onboarded', 'stg_lost'].includes(lead.current_stage_id) &&
-        lead.onboarding_status !== 'moved_to_planning'
-      );
-    } else {
-      stageLeads = filteredLeads.filter(lead => lead.current_stage_id === stageId);
-    }
     // filteredLeads is already sorted by created_at per sortOrder; preserve that here.
-    return stageLeads;
-  };
-
-  // Pick the most meaningful "deal amount" for a lead — used in dashboard chip totals
-  const parseAmountFromText = (raw) => {
-    if (!raw) return 0;
-    const s = String(raw).toLowerCase().replace(/[₹,\s]/g, '');
-    // Match the first numeric portion (incl. decimals) optionally followed by k / l / lak(h) / c / cr
-    const m = s.match(/(\d+(?:\.\d+)?)\s*(cr|crore|crores|l|lak|lakh|lakhs|k|thousand|thousands)?/i);
-    if (!m) return 0;
-    const num = parseFloat(m[1]);
-    if (!isFinite(num) || num <= 0) return 0;
-    const unit = (m[2] || '').toLowerCase();
-    if (unit.startsWith('cr')) return num * 10000000;
-    if (unit.startsWith('l') || unit.startsWith('lak')) return num * 100000;
-    if (unit.startsWith('k') || unit.startsWith('thou')) return num * 1000;
-    return num;
-  };
-  const getLeadAmount = (lead) => {
-    if (!lead) return 0;
-    // 1) Salesperson's free-text "P1/P2/P3 value" — most explicit signal of the deal size
-    const fromCategory = parseAmountFromText(lead?.client_category_value);
-    if (fromCategory > 0) return fromCategory;
-    const advance = Number(lead?.advance_payment?.advance_amount) || 0;
-    const re = Number(lead?.re_total_amount) || Number(lead?.quoted_amount) || 0;
-    const direct = Number(lead?.amount) || Number(lead?.total_amount) || Number(lead?.deal_amount) || 0;
-    // 2) Fallback to budget custom field text ("50L - 1Cr" → 50L)
-    const cf = lead?.custom_fields || {};
-    const budgetText = cf.budget || cf.Budget || cf.cf_budget || '';
-    const fromBudget = parseAmountFromText(budgetText);
-    return advance || re || direct || fromBudget || 0;
-  };
-  const sumAmount = (leads) => leads.reduce((acc, l) => acc + getLeadAmount(l), 0);
-  // Short ₹ formatter: 1.2L / 12.5L / 1.05Cr
-  const formatINRShort = (n) => {
-    const v = Number(n) || 0;
-    if (v >= 10000000) return `₹${(v / 10000000).toFixed(v >= 100000000 ? 0 : 2)}Cr`;
-    if (v >= 100000) return `₹${(v / 100000).toFixed(v >= 1000000 ? 1 : 2)}L`;
-    if (v >= 1000) return `₹${(v / 1000).toFixed(0)}k`;
-    return `₹${v.toFixed(0)}`;
+    return filteredLeads.filter(lead => lead.current_stage_id === stageId);
   };
 
   const getStageName = (stageId) => {
@@ -1289,70 +1236,6 @@ export default function CRMSales() {
                       {stage.name}
                     </span>
                     <span className="text-base sm:text-xl font-bold mt-0.5 leading-tight">{count}</span>
-                  </button>
-                );
-              })}
-
-              {/* Revision chip — RE-Requested leads with revision > 0 */}
-              {(() => {
-                const revLeads = filteredLeads.filter(l => (l.re_revision_number || 0) > 0 && l.current_stage_id === 'stg_re_requested');
-                const revCount = revLeads.length;
-                const isActive = activeStage === 'revision';
-                const color = '#f97316';
-                return (
-                  <button
-                    onClick={() => setActiveStage('revision')}
-                    data-testid="stage-chip-revision"
-                    className={`flex flex-col items-center justify-center rounded-2xl px-1.5 py-2.5 sm:py-3 shadow-sm border transition-all hover:shadow-md hover:-translate-y-0.5 ${isActive ? 'ring-2' : ''}`}
-                    style={{
-                      backgroundColor: isActive ? color : color + '15',
-                      borderColor: color + '30',
-                      color: isActive ? '#ffffff' : color,
-                      '--tw-ring-color': color,
-                    }}
-                  >
-                    <span className="text-[9px] sm:text-[10px] font-medium text-center leading-tight line-clamp-2 w-full px-0.5 flex items-center gap-0.5 justify-center">
-                      <RefreshCw className="h-3 w-3" /> Revision
-                    </span>
-                    <span className="text-base sm:text-xl font-bold mt-0.5 leading-tight">{revCount}</span>
-                  </button>
-                );
-              })()}
-
-              {/* Client Category chips — P1 / P2 / P3 priority tiers */}
-              {[
-                { key: 'P1', color: '#dc2626' },  // red — hottest
-                { key: 'P2', color: '#f59e0b' },  // amber — warm
-                { key: 'P3', color: '#3b82f6' },  // blue — cold/info
-              ].map(({ key, color }) => {
-                // P1/P2/P3 chips count *active* pipeline only — exclude onboarded /
-                // lost / moved-to-planning so the priority view matches the list filter.
-                const catLeads = filteredLeads.filter(l =>
-                  (l.client_category || '') === key &&
-                  !['stg_project_onboarded', 'stg_lost'].includes(l.current_stage_id) &&
-                  l.onboarding_status !== 'moved_to_planning'
-                );
-                const count = catLeads.length;
-                const amount = sumAmount(catLeads);
-                const isActive = activeStage === key;
-                return (
-                  <button
-                    key={key}
-                    onClick={() => setActiveStage(key)}
-                    data-testid={`stage-chip-${key.toLowerCase()}`}
-                    className={`flex flex-col items-center justify-center rounded-2xl px-1.5 py-2.5 sm:py-3 shadow-sm border transition-all hover:shadow-md hover:-translate-y-0.5 ${isActive ? 'ring-2' : ''}`}
-                    style={{
-                      backgroundColor: isActive ? color : color + '15',
-                      borderColor: color + '30',
-                      color: isActive ? '#ffffff' : color,
-                      '--tw-ring-color': color,
-                    }}
-                  >
-                    <span className="text-[9px] sm:text-[10px] font-medium text-center leading-tight line-clamp-2 w-full px-0.5">
-                      {key}
-                    </span>
-                    <span className="text-base sm:text-xl font-bold mt-0.5 leading-tight">{count}</span>
-                    <span className="text-[9px] sm:text-[10px] font-medium opacity-80 mt-0.5">{formatINRShort(amount)}</span>
                   </button>
                 );
               })}
@@ -1523,18 +1406,6 @@ export default function CRMSales() {
                     </span>
                   </button>
                 ))}
-                {/* Revision tab */}
-                <button
-                  className={tabChipClass(activeStage === 'revision', 'px-4 py-2.5 text-xs whitespace-nowrap')}
-                  onClick={() => setActiveStage('revision')}
-                  data-testid="revision-tab"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <RefreshCw className="h-3 w-3" />
-                    Revision
-                    <span className="text-gray-400">({getLeadsByStage('revision').length})</span>
-                  </span>
-                </button>
               </div>
             </div>
 
