@@ -103,6 +103,12 @@ PERMISSIONS_VERSION = 2
 ADDED = {2: frozenset({"presale.view", "sale.view", "deals.approve"})}
 
 
+def role_names(company: dict) -> dict:
+    """Role key -> name: the standard roles, the ones this company made, then the owner."""
+    own = {r["key"]: r["name"] for r in company.get("custom_roles") or []}
+    return {**{r: n for r, n in ROLES.items() if r != OWNER}, **own, OWNER: ROLES[OWNER]}
+
+
 def role_permissions(company: dict, role: str) -> frozenset:
     """The company's own choice for a role, else the standard one. The owner has all."""
     if role == OWNER:
@@ -277,5 +283,5 @@ async def check_person(ctx: Ctx, user_id: str, permission: str = "") -> dict:
     if not user:
         raise HTTPException(status_code=400, detail="Choose an active person from your team")
     if permission and permission not in role_permissions(ctx.company, user["role"]):
-        raise HTTPException(status_code=400, detail=f"{user['name']} ({ROLES[user['role']]}) cannot do this work")
+        raise HTTPException(status_code=400, detail=f"{user['name']} ({role_names(ctx.company)[user['role']]}) cannot do this work")
     return user

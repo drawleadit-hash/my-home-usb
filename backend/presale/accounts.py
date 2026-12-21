@@ -2,7 +2,7 @@
 import os
 import secrets
 from datetime import timedelta
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, StringConstraints
@@ -11,8 +11,8 @@ from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
 from presale.mailer import clean_email, email_page, email_ready, send_email
-from presale.access import (COOKIE, COOKIE_PATH, OWNER, ROLES, SESSION_HOURS, Ctx, allow, audit, client_ip, current,
-                            hash_token, role_permissions, signed_in)
+from presale.access import (COOKIE, COOKIE_PATH, OWNER, SESSION_HOURS, Ctx, allow, audit, client_ip, current,
+                            hash_token, role_names, role_permissions, signed_in)
 from presale.engine import STANDARD_RATES
 from presale.fields import Body, Key, Name, Phone, phone_key
 from presale.plans import check_room, new_slug, plan_state
@@ -28,8 +28,6 @@ RESET_MINUTES = 60
 
 Password = Annotated[str, Field(max_length=72)]
 Token = Annotated[str, StringConstraints(min_length=20, max_length=200)]
-Role = Literal["presales_executive", "presales_manager", "estimation_engineer", "sales_executive", "sales_manager", "accountant",
-               "business_owner"]
 
 
 def site_url() -> str:
@@ -226,7 +224,7 @@ async def me(ctx: Ctx = Depends(signed_in)):
         await apply_sections(ctx, "")  # no permissions of sections switched off in Creation
     return {
         "user": {k: ctx.user.get(k) for k in ("user_id", "name", "email", "phone", "role")}
-        | {"role_name": ROLES[ctx.user["role"]], "must_change_password": bool(ctx.user.get("must_change_password"))},
+        | {"role_name": role_names(ctx.company)[ctx.user["role"]], "must_change_password": bool(ctx.user.get("must_change_password"))},
         "company": {"name": ctx.company["name"], "slug": ctx.company.get("slug", ""), "plan": plan_state(ctx.company)},
         "permissions": sorted(ctx.perms),
     }
@@ -304,7 +302,8 @@ PUBLIC = {"_id": 0, "password_hash": 0, "company_id": 0}
 async def team(ctx: Ctx = Depends(current)):
     """Names for the lists where work is given to a person."""
     users = await platform.users.find({"company_id": ctx.company["company_id"]}, PUBLIC).sort("name", 1).to_list(1000)
-    return [{"user_id": u["user_id"], "name": u["name"], "role": u["role"], "role_name": ROLES[u["role"]],
+    names = role_names(ctx.company)
+    return [{"user_id": u["user_id"], "name": u["name"], "role": u["role"], "role_name": names[u["role"]],
              "active": bool(u.get("is_active")), "can": sorted(
                  {"leads.edit", "boq.edit", "visits.report", "followups.manage", "presale.view", "sale.view", "deals.close"}
                  & role_permissions(ctx.company, u["role"]))}
@@ -314,15 +313,19 @@ async def team(ctx: Ctx = Depends(current)):
 @router.get("/users")
 async def list_users(ctx: Ctx = Depends(allow("users.manage"))):
     users = await platform.users.find({"company_id": ctx.company["company_id"]}, PUBLIC).sort("created_at", 1).to_list(1000)
-    return [{**u, "role_name": ROLES[u["role"]]} for u in users]
+    names = role_names(ctx.company)
+    return [{**u, "role_name": names[u["role"]]} for u in users]
 
 
 def _may_give(ctx: Ctx, role: str):
-    """Nobody can hand out more than they have themselves."""
+    """A role of this company, and nobody can hand out more than they have themselves."""
+    names = role_names(ctx.company)
+    if role not in names:
+        raise HTTPException(status_code=400, detail="Choose a role from the list")
     if ctx.is_owner:
         return
     if role == OWNER or not role_permissions(ctx.company, role) <= ctx.perms:
-        raise HTTPException(status_code=403, detail=f"Only the Business Owner can manage the {ROLES[role]} role")
+        raise HTTPException(status_code=403, detail=f"Only the Business Owner can manage the {names[role]} role")
 
 
 async def _person(ctx: Ctx, user_id: str) -> dict:
@@ -337,7 +340,7 @@ class NewUser(Body):
     name: Name
     email: Annotated[str, Field(max_length=200)]
     phone: Phone = ""
-    role: Role
+    role: Key
 
 
 @router.post("/users")
@@ -352,7 +355,7 @@ async def add_user(body: NewUser, ctx: Ctx = Depends(allow("users.manage"))):
         await platform.users.insert_one({**user, "password_hash": await hashed(password)})
     except DuplicateKeyError:
         raise HTTPException(status_code=409, detail="This email is already used for a login")
-    await audit(ctx, "user.added", "user", user["user_id"], f"Added {user['name']} as {ROLES[user['role']]}")
+    await audit(ctx, "user.added", "user", user["user_id"], f"Added {user['name']} as {role_names(ctx.company)[user['role']]}")
     # Shown once. They must choose their own at the first sign-in.
     return {"user": {k: v for k, v in user.items() if k != "company_id"}, "password": password}
 
@@ -360,16 +363,17 @@ async def add_user(body: NewUser, ctx: Ctx = Depends(allow("users.manage"))):
 class UserChange(Body):
     name: Optional[Name] = None
     phone: Optional[Phone] = None
-    role: Optional[Role] = None
+    role: Optional[Key] = None
     is_active: Optional[bool] = None
 
 
 @router.patch("/users/{user_id}")
 async def change_user(user_id: str, body: UserChange, ctx: Ctx = Depends(allow("users.manage"))):
     user = await _person(ctx, user_id)
+    names = role_names(ctx.company)
     change = {k: v for k, v in body.model_dump().items() if v is not None and v != user.get(k)}
     if not change:
-        return {**user, "role_name": ROLES[user["role"]]}
+        return {**user, "role_name": names[user["role"]]}
     if user_id == ctx.uid and ({"role", "is_active"} & change.keys()):
         raise HTTPException(status_code=400, detail="You cannot change your own role or switch off your own login")
     if "role" in change:
@@ -381,10 +385,10 @@ async def change_user(user_id: str, body: UserChange, ctx: Ctx = Depends(allow("
         return_document=ReturnDocument.AFTER)
     if "role" in change or change.get("is_active") is False:
         await platform.sessions.delete_many({"user_id": user_id})
-    words = {"role": f"role is now {ROLES[saved['role']]}", "is_active": "login switched " + ("on" if saved["is_active"] else "off"),
+    words = {"role": f"role is now {names[saved['role']]}", "is_active": "login switched " + ("on" if saved["is_active"] else "off"),
              "name": "name changed", "phone": "phone changed"}
     await audit(ctx, "user.changed", "user", user_id, f"{saved['name']}: " + ", ".join(words[k] for k in change), change)
-    return {**saved, "role_name": ROLES[saved["role"]]}
+    return {**saved, "role_name": names[saved["role"]]}
 
 
 

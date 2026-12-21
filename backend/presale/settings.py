@@ -3,14 +3,14 @@ from typing import Annotated, Dict, List
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
-from pydantic import Field
+from pydantic import Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
-from presale.access import (ALL, DEFAULTS, NEEDS, OWNER, PERMISSIONS, PERMISSIONS_VERSION, ROLES, Ctx, allow, audit, current,
-                            role_permissions)
+from presale.access import (ALL, DEFAULTS, NEEDS, OWNER, PERMISSIONS, PERMISSIONS_VERSION, Ctx, allow, audit, current,
+                            role_names, role_permissions)
 from presale.fields import Amount, Body, Email, Key, Line, Lines, Milestone, Name, Percent, Phase, Phone, Short, Text, \
     check_schedule, page_of, search_filter
-from presale.store import day_end, day_start, now_iso, platform
+from presale.store import day_end, day_start, new_id, now_iso, platform
 
 router = APIRouter()
 
@@ -189,7 +189,7 @@ async def options(ctx: Ctx = Depends(current)):
         "workspace": public(ctx.workspace),
         "lead_fields": await get_fields(ctx),
         "sources": settings["sources"], "lost_reasons": settings["lost_reasons"], "scoring": settings["scoring"],
-        "project_types": PROJECT_TYPES, "roles": ROLES, "require_site_visit": settings["require_site_visit"],
+        "project_types": PROJECT_TYPES, "roles": role_names(ctx.company), "require_site_visit": settings["require_site_visit"],
         "discount_limit_pct": settings["quotation"]["discount_limit_pct"],
     }
 
@@ -225,11 +225,13 @@ async def show_logo(ctx: Ctx = Depends(current)):
 
 @router.get("/permissions")
 async def read_permissions(ctx: Ctx = Depends(allow("users.manage", "settings.manage"))):
+    names = role_names(ctx.company)
     return {
-        "roles": [{"key": r, "name": n, "locked": r == OWNER} for r, n in ROLES.items()],
+        # A role the company made has no standard to go back to.
+        "roles": [{"key": r, "name": n, "locked": r == OWNER, "custom": r not in DEFAULTS} for r, n in names.items()],
         "permissions": [{"key": k, "group": g, "label": label, "needs": NEEDS.get(k)} for k, g, label in PERMISSIONS],
-        "allowed": {r: sorted(role_permissions(ctx.company, r)) for r in ROLES},
-        "standard": {r: sorted(DEFAULTS[r]) for r in ROLES},
+        "allowed": {r: sorted(role_permissions(ctx.company, r)) for r in names},
+        "standard": {r: sorted(DEFAULTS.get(r, ())) for r in names},
     }
 
 
@@ -237,22 +239,30 @@ class PermissionsBody(Body):
     allowed: Dict[Key, Annotated[List[Key], Field(max_length=len(ALL))]]
 
 
+def _checked(chosen: list, role_name: str) -> list:
+    """The permissions, when all of them exist and none misses another one it needs."""
+    have = set(chosen)
+    if have - ALL:
+        raise HTTPException(status_code=400, detail="Unknown role or permission")
+    for key in have:
+        if NEEDS.get(key) and NEEDS[key] not in have:
+            names = {k: label for k, _, label in PERMISSIONS}
+            raise HTTPException(status_code=400, detail=f"{role_name}: “{names[key]}” also needs “{names[NEEDS[key]]}”.")
+    return sorted(have)
+
+
 @router.put("/permissions")
 async def save_permissions(body: PermissionsBody, ctx: Ctx = Depends(current)):
     if not ctx.is_owner:
         raise HTTPException(status_code=403, detail="Only the Business Owner can change permissions")
+    names = role_names(ctx.company)
     new = {}
     for role, chosen in body.allowed.items():
         if role == OWNER:
             continue
-        if role not in ROLES or set(chosen) - ALL:
+        if role not in names:
             raise HTTPException(status_code=400, detail="Unknown role or permission")
-        chosen = set(chosen)
-        for key in chosen:
-            if NEEDS.get(key) and NEEDS[key] not in chosen:
-                names = {k: label for k, _, label in PERMISSIONS}
-                raise HTTPException(status_code=400, detail=f"{ROLES[role]}: “{names[key]}” also needs “{names[NEEDS[key]]}”.")
-        new[role] = sorted(chosen)
+        new[role] = _checked(chosen, names[role])
     before = {r: sorted(role_permissions(ctx.company, r)) for r in new}
     if new:
         await platform.companies.update_one({"company_id": ctx.company["company_id"]},
@@ -263,6 +273,40 @@ async def save_permissions(body: PermissionsBody, ctx: Ctx = Depends(current)):
     if changes:
         await audit(ctx, "permissions.changed", "permissions", None, "Changed what roles may do", changes)
     return {"saved": True}
+
+
+MAX_CUSTOM_ROLES = 30
+
+
+class NewRole(Body):
+    name: Annotated[str, StringConstraints(min_length=2, max_length=40)]
+    allowed: Annotated[List[Key], Field(min_length=1, max_length=len(ALL))]
+
+
+@router.post("/roles")
+async def add_role(body: NewRole, ctx: Ctx = Depends(current)):
+    """A role of the company's own, next to the standard ones."""
+    if not ctx.is_owner:
+        raise HTTPException(status_code=403, detail="Only the Business Owner can add roles")
+    name = " ".join(body.name.split())
+    allowed = _checked(body.allowed, name)
+    same = name.casefold()
+    taken = HTTPException(status_code=409, detail=f"There is already a role called {name}")
+    if same in {n.casefold() for n in role_names(ctx.company).values()}:
+        raise taken
+    if len(ctx.company.get("custom_roles") or []) >= MAX_CUSTOM_ROLES:
+        raise HTTPException(status_code=400, detail=f"You can add up to {MAX_CUSTOM_ROLES} roles")
+    key = new_id("role")
+    # The filter checks again, for two requests at the same moment.
+    done = await platform.companies.update_one(
+        {"company_id": ctx.company["company_id"], "custom_roles.same": {"$ne": same},
+         f"custom_roles.{MAX_CUSTOM_ROLES - 1}": {"$exists": False}},
+        {"$push": {"custom_roles": {"key": key, "name": name, "same": same, "created_at": now_iso()}},
+         "$set": {f"role_permissions.{key}": allowed}})
+    if not done.modified_count:
+        raise taken
+    await audit(ctx, "role.added", "permissions", key, f"Added the role {name}", {"allowed": allowed})
+    return {"key": key, "name": name}
 
 
 # ==================== Audit log ====================

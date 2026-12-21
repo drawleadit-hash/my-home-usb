@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { iconOf } from './menu';
 import { Loaded, Notice, Segments } from './ui';
 import { SaveBar } from './kit';
-import { api, sectionLabel, sectionOf, sectionOn, useAction, useLoad } from './lib';
+import { api, give, sectionLabel, sectionOf, sectionOn, take, useAction, useLoad } from './lib';
 import { useSession } from './session';
 
 // The key of the section in Creation, name, icon, what it is, first parts of its permission keys.
@@ -45,25 +45,6 @@ function sectionsOf(permissions) {
   return list.filter((s) => s.items.length);
 }
 
-/** Adds permissions, with everything they need. */
-function give(have, keys, needs) {
-  const set = new Set(have);
-  keys.forEach((key) => { for (let k = key; k; k = needs[k]) set.add(k); });
-  return [...set];
-}
-
-/** Takes permissions away, with everything that cannot work without them. */
-function take(have, keys, needs) {
-  const set = new Set(have);
-  const drop = [...keys];
-  while (drop.length) {
-    const gone = drop.pop();
-    set.delete(gone);
-    set.forEach((k) => { if (needs[k] === gone) drop.push(k); });
-  }
-  return [...set];
-}
-
 const sorted = (map) => JSON.stringify(Object.fromEntries(Object.entries(map).map(([k, v]) => [k, [...v].sort()])));
 
 /** `role`: the role to open first; `onRole`: another one was chosen. */
@@ -86,7 +67,7 @@ function Editor({ data, reload, role, onRole, chosen, setChosen }) {
   const names = Object.fromEntries(data.permissions.map((p) => [p.key, p.label]));
   const sections = sectionsOf(data.permissions);
   const section = sections.find((s) => s.key === chosen) || sections[0];
-  const { name, locked } = data.roles.find((r) => r.key === role);
+  const { name, locked, custom } = data.roles.find((r) => r.key === role);
   const mine = new Set(allowed[role]);
   const fixed = locked || !isOwner;
   const put = (next) => setAllowed((all) => ({ ...all, [role]: next }));
@@ -120,7 +101,7 @@ function Editor({ data, reload, role, onRole, chosen, setChosen }) {
               <p className="text-sm text-muted-foreground">{locked ? 'The Business Owner can always do everything.' : 'Switch on what this role needs. It changes for everyone with this role.'}</p>
             </div>
             <div className="flex items-center gap-2">
-              {!fixed && <Button variant="outline" size="sm" onClick={() => put(data.standard[role])} data-testid="use-standard">Use the standard</Button>}
+              {!fixed && !custom && <Button variant="outline" size="sm" onClick={() => put(data.standard[role])} data-testid="use-standard">Use the standard</Button>}
               <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{sections.filter(on).length} of {sections.length} on</span>
             </div>
           </div>

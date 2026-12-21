@@ -1,7 +1,7 @@
 /** Reports, people, the audit log, and a person's own account. */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Download, KeyRound, Pencil, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react';
+import { Check, Download, KeyRound, Pencil, Plus, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Choice, Confirm, Empty, Field, Figure, Figures, Loaded, Modal, Notice, Page, Panel, Person, Pill, Segments, Table } from './ui';
@@ -9,6 +9,7 @@ import { Bars } from './charts';
 import { ago, api, download, planText, plural, rupees, shortRupees, todayIst, useAction, useLoad, useSlow, when } from './lib';
 import { BusyButton, Facts, Pager, SearchBox } from './kit';
 import { PasswordForm } from './Welcome';
+import NewRole from './NewRole';
 import { useSession } from './session';
 
 // ==================== Reports ====================
@@ -129,23 +130,29 @@ export function People() {
 
 const NEW_USER = { name: '', email: '', phone: '', role: 'presales_executive' };
 
-/** Name, email, phone and role: the same boxes for a new user and for changing one. */
-function UserFields({ id, form, set, roles, person, self }) {
+/** Name, email, phone and role: the same boxes for a new user and for changing one. `onNewRole` shows a + next to the roles. */
+function UserFields({ id, form, set, roles, person, self, onNewRole }) {
   return (
     <>
       <Field label="Name" htmlFor={`${id}_name`} required><Input id={`${id}_name`} required minLength={2} maxLength={100} value={form.name} onChange={set('name')} /></Field>
       <Field label="Email" htmlFor={`${id}_email`} required hint={person ? 'The email cannot be changed.' : 'They sign in with this.'}><Input id={`${id}_email`} type="email" required maxLength={200} disabled={!!person} value={form.email} onChange={set('email')} /></Field>
       <Field label="Phone" htmlFor={`${id}_phone`}><Input id={`${id}_phone`} type="tel" maxLength={24} value={form.phone} onChange={set('phone')} /></Field>
-      <Field label="Role" htmlFor={`${id}_role`} required><Choice id={`${id}_role`} required disabled={self} value={form.role} onChange={set('role')} options={roles} /></Field>
+      <Field label="Role" htmlFor={`${id}_role`} required>
+        <div className="flex gap-2">
+          <Choice id={`${id}_role`} required disabled={self} value={form.role} onChange={set('role')} options={roles} />
+          {onNewRole && <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={onNewRole} aria-label="Add a new role" title="Add a new role" data-testid="add-role"><Plus /></Button>}
+        </div>
+      </Field>
     </>
   );
 }
 
 /** The box at the top of the page: a login for an employee, next to what their role may do. */
 function CreateUser({ onCreated }) {
-  const { options, permissions, isOwner, can } = useSession();
+  const { options, permissions, isOwner, can, refresh } = useSession();
   const access = useLoad('/permissions');
   const [form, setForm] = useState(NEW_USER);
+  const [adding, setAdding] = useState(false); // the box for a new role is open
   const [run, busy] = useAction();
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e?.target ? e.target.value : e }));
   // Nobody can give a role that may do more than they may themselves (the server checks it too).
@@ -157,11 +164,16 @@ function CreateUser({ onCreated }) {
     setForm({ ...NEW_USER, role });
     onCreated({ name: data.user.name, email: data.user.email, password: data.password });
   }, 'User created');
+  const roleAdded = async (made) => {
+    await Promise.all([access.reload(), refresh()]);
+    set('role')(made.key);
+    setAdding(false);
+  };
   return (
     <Panel title="New user" about="Enter the employee’s details and choose their role. You get a first password to give them." data-testid="create-user">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <form onSubmit={(e) => { e.preventDefault(); create(); }}>
-          <div className="grid gap-4 sm:grid-cols-2"><UserFields id="new" form={{ ...form, role }} set={set} roles={roles} /></div>
+          <div className="grid gap-4 sm:grid-cols-2"><UserFields id="new" form={{ ...form, role }} set={set} roles={roles} onNewRole={isOwner && access.data ? () => setAdding(true) : undefined} /></div>
           <div className="mt-5 flex flex-wrap gap-2">
             <BusyButton type="submit" busy={busy} disabled={!role} data-testid="save-person"><UserPlus /> Create user</BusyButton>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setForm(NEW_USER)}>Clear</Button>
@@ -179,6 +191,7 @@ function CreateUser({ onCreated }) {
           </Loaded>
         </div>
       </div>
+      {adding && <NewRole data={access.data} onClose={() => setAdding(false)} onAdded={roleAdded} />}
     </Panel>
   );
 }

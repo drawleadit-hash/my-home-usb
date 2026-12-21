@@ -49,6 +49,7 @@ ACTIONS = [
     ("GET", "/users", None, set()),
     ("POST", "/users", {"name": "Ann", "email": "bad", "role": "sales_manager"}, set()),
     ("PUT", "/permissions", {"allowed": {}}, set()),
+    ("POST", "/roles", {"name": "Helper", "allowed": ["everything"]}, set()),
     ("GET", "/audit", None, {"presales_manager"}),
 ]
 
@@ -155,6 +156,51 @@ def test_nobody_can_give_more_than_they_have(world):
     boss.refused(400, "PATCH", f"/users/{boss.id}", {"role": "presales_executive"})
     boss.refused(403, "PUT", "/permissions", {"allowed": {}})
     company.owner.refused(400, "PATCH", f"/users/{company.owner.id}", {"is_active": False})
+
+
+def test_owner_adds_a_role(world):
+    company = world.company()
+    owner = company.owner
+    role = owner.ok("POST", "/roles", {"name": "  Site   Coordinator ", "allowed": ["presale.view", "leads.view_all"]})
+    assert role["name"] == "Site Coordinator"
+    key = role["key"]
+    # It is in every list, and a person with it may do exactly what was chosen
+    assert owner.ok("GET", "/options")["roles"][key] == "Site Coordinator"
+    access = owner.ok("GET", "/permissions")
+    assert {"key": key, "name": "Site Coordinator", "locked": False, "custom": True} in access["roles"]
+    assert access["allowed"][key] == ["leads.view_all", "presale.view"] and access["standard"][key] == []
+    person = company.add(key, "Cora Coordinator")
+    me = person.ok("GET", "/auth/me")
+    assert me["user"]["role_name"] == "Site Coordinator" and me["permissions"] == ["leads.view_all", "presale.view"]
+    person.ok("GET", "/leads")
+    person.refused(403, "POST", "/leads", lead_body())
+    assert "Site Coordinator" in {p["role_name"] for p in owner.ok("GET", "/users")} & {p["role_name"] for p in owner.ok("GET", "/team")}
+    # Work the role may not do cannot be given to its people, and the message names the role
+    lead = company.executive.ok("POST", "/leads", lead_body())["lead_id"]
+    assert "Site Coordinator" in owner.refused(400, "POST", f"/leads/{lead}/assign", {"estimator_id": person.id})
+    # Its access can be changed later, and it can be given to someone who is already there
+    owner.ok("PUT", "/permissions", {"allowed": {key: ["presale.view", "leads.create"]}})
+    person.ok("POST", "/leads", lead_body())
+    assert owner.ok("PATCH", f"/users/{company.seller.id}", {"role": key})["role_name"] == "Site Coordinator"
+
+
+def test_a_new_role_is_checked(world, acme):
+    company = world.company()
+    owner = company.owner
+    owner.refused(409, "POST", "/roles", {"name": "sales executive", "allowed": ["sale.view"]})
+    key = owner.ok("POST", "/roles", {"name": "Trainee", "allowed": ["sale.view"]})["key"]
+    owner.refused(409, "POST", "/roles", {"name": "TRAINEE", "allowed": ["sale.view"]})
+    owner.refused(400, "POST", "/roles", {"name": "Builder", "allowed": ["boq.edit"]})  # needs cost.view
+    owner.refused(422, "POST", "/roles", {"name": "Nothing", "allowed": []})
+    # Another company neither sees nor can give it
+    person = {"name": "New Person", "email": f"{uuid.uuid4().hex[:8]}@example.com"}
+    assert key not in acme.owner.ok("GET", "/options")["roles"]
+    acme.owner.refused(400, "POST", "/users", {**person, "role": key})
+    acme.owner.refused(400, "PUT", "/permissions", {"allowed": {key: ["sale.view"]}})
+    # Someone who manages people can give it only when they may do all of it themselves
+    allowed = owner.ok("GET", "/permissions")["allowed"]
+    owner.ok("PUT", "/permissions", {"allowed": {"presales_manager": [*allowed["presales_manager"], "users.manage"]}})
+    company.manager.refused(403, "POST", "/users", {**person, "role": key})  # a Pre-Sales Manager has no Sale
 
 
 def test_people_can_delete_only_their_own_login(acme):

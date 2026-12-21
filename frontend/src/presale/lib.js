@@ -311,3 +311,22 @@ export function applyWorkspace(ws) {
 }
 export const UNITS = ['sqft', 'sqm', 'cft', 'cum', 'rft', 'rmt', 'kg', 'ton', 'nos', 'set', 'ls', 'bag', 'litre', 'day', 'month'].map((u) => [u, u]);
 export const nameOf = (pairs, key) => pairs.find(([k]) => k === key)?.[1] || key || '';
+
+/** Adds permissions, with everything they need. */
+export function give(have, keys, needs) {
+  const set = new Set(have);
+  keys.forEach((key) => { for (let k = key; k; k = needs[k]) set.add(k); });
+  return [...set];
+}
+
+/** Takes permissions away, with everything that cannot work without them. */
+export function take(have, keys, needs) {
+  const set = new Set(have);
+  const drop = [...keys];
+  while (drop.length) {
+    const gone = drop.pop();
+    set.delete(gone);
+    set.forEach((k) => { if (needs[k] === gone) drop.push(k); });
+  }
+  return [...set];
+}
