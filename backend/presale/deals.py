@@ -15,6 +15,7 @@ from presale.pdf import number
 from presale.settings import get_settings
 from presale.stages import CLOSED, book, set_stage, track_of
 from presale.store import now_iso, today
+from presale.workspace import sections_off
 
 router = APIRouter()
 
@@ -66,6 +67,8 @@ async def send_to_sale(lead_id: str, body: ToSale, ctx: Ctx = Depends(allow("lea
     lead = await load_lead(ctx, lead_id, change=True)
     if track_of(lead) != "presale" or lead["stage"] in CLOSED:
         raise HTTPException(status_code=409, detail="This lead is already in Sale")
+    if "sale" in sections_off(ctx.workspace):  # nobody could see the lead there
+        raise HTTPException(status_code=409, detail="Sale is switched off for this company. The Business Owner can switch it on in Creation.")
     change = {"track": "sale", "presale_owner_id": lead["owner_id"], "sent_to_sale_at": now_iso()}
     words = "Sent to Sale"
     if body.owner_id and body.owner_id != lead["owner_id"]:

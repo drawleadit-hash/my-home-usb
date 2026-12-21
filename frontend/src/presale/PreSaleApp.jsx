@@ -10,6 +10,7 @@ import './presale.css';
 import { BASE, sectionLabel, sectionOn } from './lib';
 import { SessionProvider, useSession } from './session';
 import { FirstPassword, Forgot, Reset, SignIn, SignUp, StartingTrial, TrialOver } from './Welcome';
+import Setup from './Setup';
 import Shell from './Shell';
 import Dashboard from './Dashboard';
 import Leads, { LeadsHome } from './Leads';
@@ -29,7 +30,7 @@ import Settings from './Settings';
 window.posthog?.set_config?.({ autocapture: false, disable_session_recording: true, capture_pageleave: false });
 
 function Pages() {
-  const { status, can, refresh } = useSession();
+  const { status, setup, can, refresh } = useSession();
   if (status === 'loading') return <Loading />;
   if (status === 'offline') return <Empty title="Cannot reach the server" action={<Button onClick={refresh}>Try again</Button>}>Check your internet and try again.</Empty>;
   if (status === 'new_password') return <FirstPassword />;
@@ -48,6 +49,7 @@ function Pages() {
       </Routes>
     );
   }
+  if (setup) return <Setup />;
   const allow = (permission, page) => (!permission || can(permission) ? page : <NoAccess />);
   // A section switched off in Creation: its data is kept, its pages wait until it is on again.
   const open = (section, standard, permission, page) => (sectionOn(section) ? allow(permission, page) : (

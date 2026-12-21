@@ -15,7 +15,8 @@ import { Mark } from './Welcome';
 // The menu follows the company's design from Creation (menu.js); the server checks every call again.
 
 const LINE = 'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
-// Leads (Pre-sale and Sale) and People follow Creation like the rest of the menu.
+// Leads (Pre-sale and Sale) and People follow Creation like the rest of the menu. These stay out
+// of it, except for a company that chose them itself in its first setup (Setup.jsx).
 const HIDDEN_MENU_ITEM_IDS = new Set(['followups', 'visits', 'reports', 'audit']);
 
 function MenuLink({ to, label, icon: Icon, end, onGo, inner, tid }) {
@@ -66,7 +67,8 @@ function MenuGroup({ item, onGo }) {
 }
 
 function SideMenu({ onGo }) {
-  const { company, can, signOut } = useSession();
+  const { company, can, signOut, options } = useSession();
+  const hidden = options.workspace.full_menu ? new Set() : HIDDEN_MENU_ITEM_IDS;
   return (
     <div className="presale-menu flex h-full flex-col bg-sidebar">
       <Link to="/" onClick={onGo} className="flex items-center gap-3 px-5 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -81,7 +83,7 @@ function SideMenu({ onGo }) {
       </Link>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
         {buildMenu(WORKSPACE.sections, can)
-          .map(({ title, items }) => ({ title, items: items.filter((item) => !HIDDEN_MENU_ITEM_IDS.has(item.id)) }))
+          .map(({ title, items }) => ({ title, items: items.filter((item) => !hidden.has(item.id)) }))
           .filter(({ items }) => items.length)
           .map(({ title, items }) => {
           return (

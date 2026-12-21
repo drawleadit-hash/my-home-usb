@@ -108,7 +108,7 @@ function Stages({ rows, onChange, counts, locked, closed = false }) {
   );
 }
 
-function StagesBlock({ part, design, setDesign, data }) {
+export function StagesBlock({ part, design, setDesign, data }) {
   const rows = design.stages[part];
   const set = (next) => setDesign({ ...design, stages: { ...design.stages, [part]: next } });
   const add = () => set([...rows, { key: newKey(), label: `New stage ${rows.length + 1}`, color: SWATCHES[(rows.length * 5) % SWATCHES.length], enabled: true }]);
@@ -127,7 +127,7 @@ function StagesBlock({ part, design, setDesign, data }) {
   );
 }
 
-function FieldsBlock({ design, setDesign }) {
+export function FieldsBlock({ design, setDesign }) {
   const fields = design.lead_fields;
   const set = (next) => setDesign({ ...design, lead_fields: next });
   const put = (i, change) => set(fields.map((f, n) => (n === i ? { ...f, ...change } : f)));
@@ -200,7 +200,7 @@ function KindsBlock({ design, setDesign }) {
   );
 }
 
-function ListBlock({ title, about, value, onChange, label }) {
+export function ListBlock({ title, about, value, onChange, label }) {
   return <Block title={title} about={about}><LinesEditor label={label} value={value} onChange={onChange} placeholder={`Add a ${label.toLowerCase()}`} /></Block>;
 }
 

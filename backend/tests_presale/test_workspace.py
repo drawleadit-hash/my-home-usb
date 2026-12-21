@@ -140,3 +140,59 @@ def test_other_companies_are_not_touched(co, zeta):
     section(design, "sale")["label"] = "Closing"
     apply(co.owner, design)
     assert section(zeta.owner.ok("GET", "/options")["workspace"], "sale")["label"] == "Sale"
+
+
+# ==================== The first setup of a new company ====================
+
+def test_new_company_sets_itself_up(world):
+    owner, business, _ = world.signup()
+    assert owner.ok("GET", "/workspace/setup") == {"open": True}
+    design, _ = design_of(owner)
+    section(design, "sale")["enabled"] = False
+    section(design, "audit")["enabled"] = section(design, "estimates")["enabled"] = True
+    section(design, "reports")["enabled"] = False
+    next(s for s in design["stages"]["presale"] if s["key"] == "new_rnr")["enabled"] = False
+    design["lead_fields"].append({"label": "Plot facing", "field_type": "text"})
+
+    # The important sections are not a choice.
+    section(design, "people")["enabled"] = False
+    owner.refused(400, "POST", "/workspace/setup", design)
+    assert owner.ok("GET", "/workspace/setup") == {"open": True}
+    section(design, "people")["enabled"] = True
+
+    assert owner.ok("POST", "/workspace/setup", design)["version"] == 1
+    ws = owner.ok("GET", "/options")["workspace"]
+    assert ws["full_menu"] and section(ws, "audit")["enabled"] and section(ws, "estimates")["enabled"]
+    assert not section(ws, "sale")["enabled"] and not section(ws, "reports")["enabled"]
+    assert any(f["label"] == "Plot facing" for f in owner.ok("GET", "/lead-fields"))
+
+    # Only once. After that Creation changes it, and the menu stays complete.
+    assert owner.ok("GET", "/workspace/setup") == {"open": False}
+    assert "already done" in owner.refused(409, "POST", "/workspace/setup", design)
+    design, _ = design_of(owner)
+    apply(owner, design)
+    assert owner.ok("GET", "/options")["workspace"]["full_menu"]
+
+    # Without Sale, a lead cannot be sent where nobody would see it.
+    lead = owner.ok("POST", "/leads", lead_body())["lead_id"]
+    assert "switched off" in owner.refused(409, "POST", f"/leads/{lead}/to-sale", {})
+
+
+def test_setup_can_be_skipped(world):
+    owner, _, _ = world.signup()
+    design, _ = design_of(owner)
+    owner.ok("PUT", "/workspace/draft", design)
+    owner.ok("POST", "/workspace/setup/skip")
+    assert owner.ok("GET", "/workspace/setup") == {"open": False}
+    data = owner.ok("GET", "/workspace")
+    assert data["version"] == 0 and data["draft"] is None
+
+
+def test_setup_is_only_for_new_companies_and_their_owner(world):
+    old = world.company()
+    old.manager.refused(403, "GET", "/workspace/setup")
+    # A company from before this setup existed has no mark, so it is never asked.
+    world.pdb.companies.update_one({"company_id": old.record["company_id"]}, {"$unset": {"setup_open": ""}})
+    assert old.owner.ok("GET", "/workspace/setup") == {"open": False}
+    old.owner.refused(409, "POST", "/workspace/setup", design_of(old.owner)[0])
+    assert old.owner.ok("GET", "/options")["workspace"]["full_menu"] is False

@@ -166,7 +166,8 @@ async def choose_plan(body: Choice, ctx=Depends(_owner)):
     ends = (now() + timedelta(days=TRIAL_DAYS)).isoformat()
     done = await platform.companies.update_one(
         {"company_id": ctx.company["company_id"], "plan": {"$in": [None, ""]}},
-        {"$set": {"plan": body.plan, "plan_status": "trial", "trial_started_at": now().isoformat(), "trial_ends_at": ends}})
+        {"$set": {"plan": body.plan, "plan_status": "trial", "trial_started_at": now().isoformat(), "trial_ends_at": ends,
+                  "setup_open": True}})  # the owner sets up the workspace next (workspace.py)
     if not done.modified_count:
         raise HTTPException(status_code=409, detail="Your plan is already chosen. Contact Drawlead to change it.")
     await audit(ctx, "plan.chosen", "company", ctx.company["company_id"],

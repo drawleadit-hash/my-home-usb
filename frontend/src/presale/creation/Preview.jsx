@@ -19,7 +19,7 @@ function Skeleton({ rows = 4 }) {
   );
 }
 
-function Board({ rows, counts }) {
+export function Board({ rows, counts }) {
   const on = rows.filter((r) => r.enabled);
   return (
     <div className="flex gap-2 overflow-x-auto pb-1" data-testid="preview-board">
@@ -41,7 +41,7 @@ function Board({ rows, counts }) {
   );
 }
 
-function LeadFormPreview({ fields }) {
+export function LeadFormPreview({ fields }) {
   const shown = fields.filter((f) => !f.hidden);
   return (
     <div className="rounded-xl border border-border bg-card p-3">

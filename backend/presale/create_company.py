@@ -24,7 +24,9 @@ async def run(args):
     given = os.environ.get("PRESALE_FIRST_PASSWORD", "")
     password = given or easy_password()
     check_password(password)
-    await create_company(args.company, args.owner, email, "", await hashed(password), must_change=not given)
+    company = await create_company(args.company, args.owner, email, "", await hashed(password), must_change=not given)
+    # The owner sets up the workspace at the first sign-in (workspace.py).
+    await platform.companies.update_one({"company_id": company["company_id"]}, {"$set": {"setup_open": True}})
     print(f"Company: {args.company}\nSign in: {site_url()}/login\nEmail: {email}\n"
           + ("Password: the one you set" if given else f"First password: {password}"))
 

@@ -11,6 +11,9 @@ kinds of follow-up.
     POST /workspace/apply            checks the design and makes it the company's workspace
     GET  /workspace/versions         every applied version
     POST /workspace/versions/{n}/restore   applies an earlier version again
+    GET  /workspace/setup            is the first setup still open (only for a new company)
+    POST /workspace/setup            the first setup: applies the design as version 1
+    POST /workspace/setup/skip       starts with the standard workspace instead
 
 Applying writes the lead fields, sources and lost reasons to where they always lived (settings),
 so every page and check keeps reading them from there. Every version is kept, and each apply
@@ -18,6 +21,9 @@ is in the audit log.
 
 A section that is off is hidden and its server pages answer "switched off"; nothing is deleted,
 and switching it on brings everything back. A company that never applied a design works as before.
+
+A new company (its `setup_open` is set when its trial starts, or by create_company.py) is asked
+for its design at the owner's first sign-in. Companies from before are never asked.
 """
 import re
 from typing import Annotated, List, Literal, Optional
@@ -28,7 +34,7 @@ from pydantic import Field, StringConstraints
 
 from presale.access import Ctx, allow, audit, current
 from presale.fields import Body
-from presale.store import new_id, now_iso
+from presale.store import new_id, now_iso, platform
 from presale.stages import CLOSED, CUSTOM_KEY, LOCKED, PRESALE, SALE, Book, default_stages
 
 router = APIRouter()
@@ -121,6 +127,8 @@ def public(workspace: Optional[dict]) -> dict:
                 for key, name, icon, *_ in sorted(SECTIONS, key=lambda s: _position(design, s[0]))]
     kinds = {k["key"]: k for k in design.get("followup_kinds", [])}
     return {"version": (workspace or {}).get("version", 0), "sections": sections, "stages": Book(workspace).public(),
+            # Chosen one by one in the first setup, so the menu shows every section that is on.
+            "full_menu": bool((workspace or {}).get("full_menu")),
             "followup_kinds": [{"key": k, "label": kinds.get(k, {}).get("label") or v, "enabled": kinds.get(k, {}).get("enabled", True)}
                                for k, v in FOLLOW_KINDS.items()]}
 
@@ -329,13 +337,13 @@ async def drop_draft(ctx: Ctx = Depends(allow("workspace.design"))):
     return {"dropped": True}
 
 
-async def _apply(ctx: Ctx, design: dict, note: str, restored_from: int = 0) -> dict:
+async def _apply(ctx: Ctx, design: dict, note: str, restored_from: int = 0, extra: dict = None) -> dict:
     from presale.lead_fields import _save as save_fields
     before = ctx.workspace or {}
     version = int(before.get("version", 0)) + 1
     stamp = now_iso()
     workspace = {"version": version, "sections": design["sections"], "stages": design["stages"],
-                 "followup_kinds": design["followup_kinds"], "applied_at": stamp, "applied_by": ctx.user["name"]}
+                 "followup_kinds": design["followup_kinds"], "applied_at": stamp, "applied_by": ctx.user["name"], **(extra or {})}
     # Only one apply wins when two people press it at once.
     busy = HTTPException(status_code=409, detail="Somebody else applied a design just now. Open Creation again to see it.")
     try:
@@ -364,6 +372,39 @@ async def _apply(ctx: Ctx, design: dict, note: str, restored_from: int = 0) -> d
 async def apply_design(body: ApplyBody, ctx: Ctx = Depends(allow("workspace.design"))):
     design = await check(ctx, Design(**body.model_dump(exclude={"note"})))
     return await _apply(ctx, design, body.note)
+
+
+# ==================== The first setup of a new company ====================
+
+def _setup_open(ctx: Ctx) -> bool:
+    return ctx.is_owner and bool(ctx.company.get("setup_open")) and not ctx.workspace
+
+
+async def _close_setup(ctx: Ctx):
+    await platform.companies.update_one({"company_id": ctx.company["company_id"]}, {"$unset": {"setup_open": ""}})
+
+
+@router.get("/workspace/setup")
+async def setup_state(ctx: Ctx = Depends(allow("workspace.design"))):
+    return {"open": _setup_open(ctx)}
+
+
+@router.post("/workspace/setup")
+async def finish_setup(body: Design, ctx: Ctx = Depends(allow("workspace.design"))):
+    if not _setup_open(ctx):
+        raise HTTPException(status_code=409, detail="The setup is already done. Change your workspace in Creation.")
+    done = await _apply(ctx, await check(ctx, body), "First setup", extra={"full_menu": True})
+    await _close_setup(ctx)
+    return done
+
+
+@router.post("/workspace/setup/skip")
+async def skip_setup(ctx: Ctx = Depends(allow("workspace.design"))):
+    if _setup_open(ctx):
+        await _close_setup(ctx)
+        await ctx.db.settings.delete_one({"_id": "workspace_draft"})
+        await audit(ctx, "workspace.setup_skipped", "settings", None, "Skipped the setup and started with the standard workspace")
+    return {"skipped": True}
 
 
 @router.get("/workspace/versions")

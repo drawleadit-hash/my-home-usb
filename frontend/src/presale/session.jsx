@@ -30,7 +30,10 @@ export function SessionProvider({ children }) {
       }
       const [options, team] = await Promise.all([api.get('/options', { quiet: true }), api.get('/team', { quiet: true })]);
       applyWorkspace(options.data.workspace);
-      setState({ status: 'in', ...me, options: options.data, team: team.data });
+      // The owner of a new company sets it up at the first sign-in (Setup.jsx).
+      const setup = me.user.role === 'business_owner' && !options.data.workspace.version
+        && (await api.get('/workspace/setup', { quiet: true })).data.open;
+      setState({ status: 'in', ...me, options: options.data, team: team.data, setup });
     } catch (error) {
       // Only a clear "no" signs a person out. A network problem keeps the page.
       const signedOut = [401, 403].includes(error.response?.status);

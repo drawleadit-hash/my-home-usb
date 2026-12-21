@@ -67,7 +67,7 @@ function LeadPage({ lead, reload }) {
           {mayLose && !locked && <Button variant="outline" onClick={() => setBox('lost')} data-testid="mark-lost"><ThumbsDown /> Lost</Button>}
           {can('deals.reopen') && closed && !lead.archived && <Button variant="outline" onClick={() => setBox('reopen')} data-testid="reopen"><RotateCcw /> Open again</Button>}
           {can('leads.archive') && <Button variant="outline" disabled={busy} onClick={() => (lead.archived ? run(() => api.post(`${url}/archive`, { archived: false }).then(reload), 'Lead restored') : setBox('archive'))}><Archive /> {lead.archived ? 'Restore' : 'Archive'}</Button>}
-          {!sale && can('leads.edit') && !locked && <Button onClick={() => setBox('to-sale')} data-testid="to-sale"><ArrowRightLeft /> Send to Sale</Button>}
+          {!sale && sectionOn('sale') && can('leads.edit') && !locked && <Button onClick={() => setBox('to-sale')} data-testid="to-sale"><ArrowRightLeft /> Send to Sale</Button>}
           {sale && can('deals.close') && !locked && !waiting && <Button variant={lead.stage === 'deal_close' ? 'outline' : 'default'} onClick={() => setBox('deal')} data-testid="close-deal"><Handshake /> {lead.stage === 'deal_close' ? 'Change amount' : 'Close deal'}</Button>}
           {sale && can('deals.close') && !locked && lead.stage === 'deal_close' && <Button onClick={() => setBox('to-accountant')} data-testid="to-accountant"><Send /> Send to accountant</Button>}
           {sale && can('deals.approve') && !locked && waiting && <Button onClick={() => setBox('accountant')} data-testid="accountant"><BadgeCheck /> Approve or send back</Button>}

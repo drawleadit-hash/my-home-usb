@@ -19,7 +19,7 @@ import Configure from './Configure';
 import Preview from './Preview';
 
 /** Only what the server takes. */
-function payload(d) {
+export function payload(d) {
   return {
     sections: d.sections.map(({ key, label, icon, enabled }) => ({ key, label: label.trim() || key, icon: icon || '', enabled })),
     stages: Object.fromEntries(['presale', 'sale', 'closed'].map((p) => [p, d.stages[p].map(({ key, label, color, enabled }) => ({ key, label: label.trim() || key, color, enabled }))])),
