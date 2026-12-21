@@ -193,6 +193,65 @@ def test_finished_visit_keeps_the_estimates_progress(erp, state, expected):
     assert erp.get(lead)["site_visit_data"]["visit_status"] == "completed"
 
 
+# ---------- client approval -> Client Land Visit -> Our Projects Visit -> Deal Close
+def book(erp, lead, visit_type):
+    erp.db.projects.update_one({"project_id": "p_show"}, {"$set": {"project_name": "Show house", "location": "Chennai"}}, upsert=True)
+    erp.ok("sales", "POST", f"/crm/leads/{lead}/assign-site-visit",
+           {"visit_type": visit_type, "sr_engineer_id": "u_sr_site_engineer", "project_id": "p_show"})
+
+
+def finish(erp, lead):
+    erp.ok("sr_site_engineer", "POST", f"/crm/leads/{lead}/complete-site-visit")
+    return erp.stage(lead)
+
+
+@pytest.mark.parametrize("button", ["lead", "estimate"])
+def test_approved_lead_goes_through_both_visits(erp, button):
+    lead, re_id = erp.gm_approved()
+    erp.ok("sales", "POST", f"/crm/re-projects/{re_id}/send-to-client")
+    path = f"/crm/leads/{lead}/re-client-approve" if button == "lead" else f"/crm/re-projects/{re_id}/client-approve"
+    assert erp.ok("sales", "POST", path)["stage"] == erp.stage(lead) == "stg_sv_client_land"
+    book(erp, lead, "client_land")
+    assert finish(erp, lead) == "stg_sv_our_projects"
+    assert finish(erp, lead) == "stg_sv_our_projects"  # clicked twice
+    book(erp, lead, "ongoing_project")
+    assert finish(erp, lead) == "stg_payment_collect"
+    assert "already at Deal Close" in erp.refused("sales", "POST", f"/crm/leads/{lead}/re-client-approve")
+    erp.ok("sales", "POST", f"/cre/convert-re-project/{re_id}", erp.money(50000))
+    assert erp.stage(lead) == "stg_accountant_approval"
+
+
+@pytest.mark.parametrize("before, after_approval", [
+    (["client_land"], "stg_sv_our_projects"), (["ongoing_project"], "stg_sv_client_land"),
+    (["client_land", "ongoing_project"], "stg_payment_collect")])
+def test_visits_done_before_the_approval_are_not_asked_again(erp, before, after_approval):
+    lead, _ = erp.gm_approved()
+    for visit_type in before:
+        book(erp, lead, visit_type)
+        assert finish(erp, lead) == "stg_re_from_planning"
+    assert erp.ok("sales", "POST", f"/crm/leads/{lead}/re-client-approve")["stage"] == after_approval
+    if before == ["ongoing_project"]:
+        book(erp, lead, "client_land")
+        assert finish(erp, lead) == "stg_payment_collect"
+
+
+def test_land_visit_can_be_left_out(erp):
+    lead, _ = erp.gm_approved()
+    erp.ok("sales", "POST", f"/crm/leads/{lead}/re-client-approve")
+    book(erp, lead, "ongoing_project")
+    assert finish(erp, lead) == "stg_payment_collect"
+
+
+def test_due_follow_up_does_not_undo_the_approval(erp):
+    lead, _ = erp.gm_approved()
+    erp.ok("sales", "POST", f"/crm/leads/{lead}/follow-ups", {"scheduled_date": TODAY.isoformat()})
+    erp.ok("sales", "POST", f"/crm/leads/{lead}/re-client-approve")
+    from routes import crm
+    crm._DASHBOARD_SCAN_CACHE.clear()
+    erp.ok("super_admin", "GET", "/crm/sales/leads")
+    assert erp.stage(lead) == "stg_sv_client_land"
+
+
 # ---------- 4: due follow-ups
 @pytest.mark.parametrize("stage, expected", [
     ("stg_rnr", "stg_follow_up"), ("stg_pre_lost", "stg_pre_lost"), ("stg_appointment", "stg_appointment"),
@@ -229,7 +288,7 @@ def test_deal_close_waits_for_the_gm(erp):
     erp.ok("sales", "POST", f"/crm/re-projects/{re_id}/send-to-client")
     blocked("answer to this Rough Estimate is not recorded")
     erp.ok("sales", "POST", f"/crm/leads/{lead}/re-client-approve")
-    assert erp.stage(lead) == "stg_payment_collect"
+    assert erp.stage(lead) == "stg_sv_client_land"
     assert erp.db.projects.count_documents({"lead_id": lead}) == 0
     erp.ok("sales", "POST", f"/cre/convert-re-project/{re_id}", erp.money(50000))
     assert "already created" in erp.refused("sales", "POST", f"/cre/convert-re-project/{re_id}", erp.money(50000))

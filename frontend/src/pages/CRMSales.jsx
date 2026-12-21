@@ -547,8 +547,8 @@ export default function CRMSales() {
   const handleClientApprove = async () => {
     if (!selectedREProject) return;
     try {
-      await axios.post(`${API}/crm/re-projects/${selectedREProject.re_project_id}/client-approve`);
-      toast.success('RE marked as client-approved!');
+      const res = await axios.post(`${API}/crm/re-projects/${selectedREProject.re_project_id}/client-approve`);
+      toast.success(res.data.message);
       setSelectedREProject({ ...selectedREProject, status: 'client_approved' });
       fetchData(false);
     } catch (error) {
@@ -701,8 +701,11 @@ export default function CRMSales() {
     if (!reClientLead || !reClientAction) return;
     try {
       if (reClientAction === 'approved') {
-        await axios.post(`${API}/crm/leads/${reClientLead.lead_id}/re-client-approve`);
-        toast.success('Client approved RE! Lead moved to Deal Close — collect the advance to send it to the Accountant.');
+        const res = await axios.post(`${API}/crm/leads/${reClientLead.lead_id}/re-client-approve`);
+        toast.success(res.data.message);
+        setViewLeadDialog(false);
+        // Go straight on to booking the visit; closing that popup leaves the lead in the visit stage
+        bookVisit({ ...reClientLead, current_stage_id: res.data.stage });
       } else if (reClientAction === 'revision') {
         if (!reClientRevisionReason.trim()) {
           toast.error('Please enter a revision reason');
@@ -721,6 +724,19 @@ export default function CRMSales() {
     } catch (error) {
       toast.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Action failed');
     }
+  };
+
+  // The visit a lead waits for in its stage: the button's words, or null when it is booked
+  const visitToBook = (lead) => {
+    const visit = lead?.site_visit_data?.visit_type;
+    if (lead?.current_stage_id === 'stg_sv_client_land' && visit !== 'client_land') return 'Book Land Visit';
+    if (lead?.current_stage_id === 'stg_sv_our_projects' && visit !== 'ongoing_project') return 'Book Project Visit';
+    return null;
+  };
+
+  const bookVisit = (lead) => {
+    if (lead.current_stage_id === 'stg_sv_client_land') openClientLandVisit(lead);
+    else if (lead.current_stage_id === 'stg_sv_our_projects') openOngoingProjectVisit(lead);
   };
 
   // Site Visit: Client Land - open popup with Sr. Engineers
@@ -1614,6 +1630,16 @@ export default function CRMSales() {
                               </Button>
                             </>
                           )}
+                          {visitToBook(lead) && (
+                            <Button
+                              size="sm"
+                              className="h-7 px-1.5 text-[10px] bg-primary hover:bg-primary-hover text-white"
+                              onClick={(e) => { e.stopPropagation(); bookVisit(lead); }}
+                              data-testid={`book-visit-btn-${lead.lead_id}`}
+                            >
+                              <MapPin className="h-3 w-3 mr-1" /> {visitToBook(lead)}
+                            </Button>
+                          )}
                           {/* Onboarding status indicators */}
                           {lead.current_stage_id === 'stg_accountant_approval' && (
                             <Badge className="bg-amber-100 text-amber-700 text-[10px]">Awaiting Accountant</Badge>
@@ -1851,8 +1877,18 @@ export default function CRMSales() {
                           </div>
                         )}
                         
+                        {visitToBook(lead) && (
+                          <Button
+                            size="sm"
+                            className="mt-2 h-7 w-full text-[11px] bg-primary hover:bg-primary-hover text-white"
+                            onClick={(e) => { e.stopPropagation(); bookVisit(lead); }}
+                            data-testid={`kanban-book-visit-${lead.lead_id}`}
+                          >
+                            <MapPin className="h-3 w-3 mr-1" /> {visitToBook(lead)}
+                          </Button>
+                        )}
                         {/* Site Visit info */}
-                        {lead.site_visit_data && ['stg_sv_client_land', 'stg_sv_our_projects'].includes(lead.current_stage_id) && (
+                        {lead.site_visit_data && !visitToBook(lead) && ['stg_sv_client_land', 'stg_sv_our_projects'].includes(lead.current_stage_id) && (
                           <div className="mt-1 p-2 rounded bg-purple-50 border border-purple-200 text-xs">
                             {lead.site_visit_data.sr_engineer_name && (
                               <p className="text-purple-700"><span className="font-medium">Engineer:</span> {lead.site_visit_data.sr_engineer_name}</p>
@@ -2024,6 +2060,11 @@ export default function CRMSales() {
                 
                 {/* Overview Tab */}
                 <TabsContent value="overview" className="space-y-4 mt-3">
+                  {visitToBook(selectedLead) && (
+                    <Button size="sm" className="w-full bg-primary hover:bg-primary-hover text-white" onClick={() => bookVisit(selectedLead)} data-testid="detail-book-visit-btn">
+                      <MapPin className="h-4 w-4 mr-1" /> {visitToBook(selectedLead)}
+                    </Button>
+                  )}
                   {/* RE-Client / RE-Planning stage actions (prominent banner) */}
                   {['stg_re_to_client', 'stg_re_from_planning'].includes(selectedLead.current_stage_id) && (
                     <div className="bg-green-50 border-2 border-dashed border-amber-300 rounded-lg p-3">
@@ -2107,7 +2148,7 @@ export default function CRMSales() {
                         <div><span className="text-xs text-green-600">Type</span><p className="font-medium capitalize">{(leadDetail || selectedLead).appointment.appointment_type?.replace('_', ' ')}</p></div>
                       </div>
                       {/* Site Visit / Our Project Visit details (engineer + project + visit date) */}
-                      {['stg_sv_client_land', 'stg_sv_our_projects'].includes((leadDetail || selectedLead).current_stage_id) && (leadDetail || selectedLead).site_visit_data && (
+                      {['stg_sv_client_land', 'stg_sv_our_projects'].includes((leadDetail || selectedLead).current_stage_id) && (leadDetail || selectedLead).site_visit_data && !visitToBook(leadDetail || selectedLead) && (
                         <div className="mt-3 pt-3 border-t border-green-200 grid grid-cols-2 gap-3 text-sm">
                           {((leadDetail || selectedLead).site_visit_data.sr_engineer_name || (leadDetail || selectedLead).site_visit_data.site_engineer_name) && (
                             <div>
@@ -3455,7 +3496,7 @@ export default function CRMSales() {
                   <CheckCircle className="h-5 w-5" /> Client Approved RE
                 </DialogTitle>
                 <DialogDescription>
-                  Confirm that the client has approved the current RE. The lead will be moved to <strong>Negotiation</strong> stage.
+                  Confirm that the client has approved the current RE. The lead goes to <strong>Client Land Visit</strong>, then <strong>Our Projects Visit</strong>, then <strong>Deal Close</strong>. A visit that is already done is skipped.
                 </DialogDescription>
               </>
             ) : (

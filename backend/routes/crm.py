@@ -2114,6 +2114,9 @@ async def get_ongoing_projects(search: Optional[str] = None, user: User = Depend
             p["site_engineer"] = None
     return projects
 
+VISIT_STAGES = {"client_land": "stg_sv_client_land", "ongoing_project": "stg_sv_our_projects"}
+
+
 @router.post("/crm/leads/{lead_id}/assign-site-visit")
 async def assign_site_visit(lead_id: str, data: AssignSiteVisitInput, user: User = Depends(get_current_user)):
     """Assign a site visit to a lead - either client land or ongoing project"""
@@ -2238,15 +2241,52 @@ async def get_jr_engineers(user: User = Depends(get_current_user)):
     ).to_list(100)
     return engineers
 
+def _stage_after_approval(lead: dict, finished: Optional[str] = None) -> str:
+    """The next stage once the client approved the estimate: Client Land Visit, Our Projects Visit, Deal Close.
+
+    A visit the lead already had is skipped. `finished` is the visit type that was done just now.
+    """
+    visit = lead.get("site_visit_data") or {}
+    done = {h.get("from_stage_id") for h in lead.get("stage_history") or [] if h.get("action") == "site_visit_completed"}
+    if visit.get("visit_status") == "completed":
+        done.add(VISIT_STAGES.get(visit.get("visit_type")))
+    done.add(VISIT_STAGES.get(finished))
+    # Sales may leave out the land visit by booking the project visit directly
+    if "stg_sv_client_land" not in done and finished != "ongoing_project":
+        return "stg_sv_client_land"
+    return "stg_payment_collect" if "stg_sv_our_projects" in done else "stg_sv_our_projects"
+
+
+async def _move_approved_lead(lead: dict, user_id: str, user_name: str) -> dict:
+    """Move a lead whose client approved the estimate to its next stage."""
+    now = datetime.now(timezone.utc)
+    stage_id = _stage_after_approval(lead)
+    await db.leads.update_one(
+        {"lead_id": lead["lead_id"]},
+        {"$set": {"current_stage_id": stage_id, "updated_at": now},
+         "$push": {"stage_history": {
+             "stage_id": stage_id,
+             "from_stage_id": lead.get("current_stage_id"),
+             "moved_at": now.isoformat(),
+             "moved_by": user_id,
+             "moved_by_name": user_name,
+             "action": "client_approved_re"
+         }}}
+    )
+    name = {"stg_sv_client_land": "Client Land Visit", "stg_sv_our_projects": "Our Projects Visit"}.get(stage_id, "Deal Close")
+    return {"message": f"Client approved RE. Lead moved to {name}.", "stage": stage_id}
+
+
 async def _stage_after_visit(lead: dict) -> str:
-    """Where a lead goes when its site visit is done: the stage its Rough Estimate has reached."""
+    """Where a lead goes when its site visit is done: the next step if the client approved, else the stage its Rough Estimate has reached."""
     current = lead.get("current_stage_id")
     if current not in ("stg_sv_client_land", "stg_sv_our_projects", "stg_new_appt", "stg_sales_office_visit", "stg_sales_followup"):
         return current  # Sales already moved it on (or marked it Lost) while the visit was open
     re_project = await db.re_projects.find_one({"re_project_id": lead["re_project_id"]}, {"_id": 0, "status": 1}) if lead.get("re_project_id") else None
     status = (re_project or {}).get("status")
-    if status in ("client_approved", "deal_closed"):
-        return "stg_payment_collect"
+    approved_without_re = not re_project and any(h.get("action") == "client_approved_re" for h in lead.get("stage_history") or [])
+    if status in ("client_approved", "deal_closed") or approved_without_re:
+        return _stage_after_approval(lead, (lead.get("site_visit_data") or {}).get("visit_type"))
     if status in ("sent_to_client", "client_feedback"):
         return "stg_re_to_client"
     if status == "re_approved":
@@ -2718,13 +2758,11 @@ async def get_sales_leads(
     
     # Auto-move leads with due follow-ups to the Follow-up stage
     # IMPORTANT: only kick the lead back to followup if it's still in an EARLY pipeline stage.
-    # Once a lead has progressed to RE / Negotiation / Deal Close / Onboarded / Lost, leave it alone —
+    # Once a lead has progressed to RE / site visits / Deal Close / Onboarded / Lost, leave it alone —
     # otherwise the auto-move silently undoes Sales/Planning/GM stage changes.
     EARLY_SALES_STAGES = [
         "stg_new_appt",
         "stg_sales_office_visit",
-        "stg_sv_client_land",
-        "stg_sv_our_projects",
     ]
     tomorrow_str = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d")
     followup_query = {
@@ -3667,7 +3705,13 @@ async def client_approve_re(re_project_id: str, user: User = Depends(get_current
             "updated_at": datetime.now(timezone.utc)
         }}
     )
-    return {"message": "RE marked as client-approved. Ready for deal closure."}
+    lead = await db.leads.find_one({
+        "re_project_id": re_project_id, "stage_type": "sales",
+        "current_stage_id": {"$in": ["stg_re_requested", "stg_re_from_planning", "stg_re_to_client"]},
+    }, {"_id": 0})
+    if lead:
+        return await _move_approved_lead(lead, user.user_id, (user_doc or {}).get("name", "Unknown"))
+    return {"message": "RE marked as client-approved."}
 
 
 class RevisionRequest(BaseModel):
@@ -3722,12 +3766,14 @@ class SalesRevisionReq(BaseModel):
 
 @router.post("/crm/leads/{lead_id}/re-client-approve")
 async def re_client_approve(lead_id: str, user: User = Depends(get_current_user)):
-    """Sales marks the RE-Client stage as APPROVED → moves lead to Negotiation and marks RE client-approved."""
+    """Sales marks the RE-Client stage as APPROVED → marks RE client-approved and moves the lead to its next visit."""
     if user.role not in [UserRole.SUPER_ADMIN, "sales", "cre"]:
         raise HTTPException(status_code=403, detail="Sales access required")
     lead = await db.leads.find_one({"lead_id": lead_id}, {"_id": 0})
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+    if lead.get("current_stage_id") in ("stg_payment_collect", "stg_accountant_approval", "stg_project_onboarded"):
+        raise HTTPException(status_code=400, detail="This lead is already at Deal Close or later.")
     now = datetime.now(timezone.utc)
     user_doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0, "name": 1})
     user_name = (user_doc or {}).get("name", "Unknown")
@@ -3745,20 +3791,7 @@ async def re_client_approve(lead_id: str, user: User = Depends(get_current_user)
                 "updated_at": now
             }}
         )
-    stage_history = lead.get("stage_history", [])
-    stage_history.append({
-        "stage_id": "stg_payment_collect",
-        "from_stage_id": lead.get("current_stage_id"),
-        "moved_at": now.isoformat(),
-        "moved_by": user.user_id,
-        "moved_by_name": user_name,
-        "action": "client_approved_re"
-    })
-    await db.leads.update_one(
-        {"lead_id": lead_id},
-        {"$set": {"current_stage_id": "stg_payment_collect", "stage_history": stage_history, "updated_at": now}}
-    )
-    return {"message": "Client approved RE. Lead moved to Deal Close."}
+    return await _move_approved_lead(lead, user.user_id, user_name)
 
 
 @router.post("/crm/leads/{lead_id}/re-client-revision")
