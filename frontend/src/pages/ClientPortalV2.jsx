@@ -265,6 +265,8 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
         </Card>
       </div>
 
+      {!loading && <PendingApprovalsBanner data={data} projectId={project.project_id} />}
+
       {/* Tab content */}
       <div className="px-3 pb-4">
         {loading ? (
@@ -302,6 +304,42 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
           })}
         </div>
       </nav>
+    </div>
+  );
+}
+
+// Additions / Deductions the GM has sent for the client's approval. This mobile
+// portal has no screens to approve them, so link to the full portal's tab where
+// the Approve / Reject buttons are (same login session).
+function PendingApprovalsBanner({ data, projectId }) {
+  const additionAmount = (c) => ((c.qty || 0) * (c.price || 0)) || c.estimated_amount || c.actual_amount || 0;
+  const additions = (data?.additional_costs || []).filter(c =>
+    c.client_approval_status === 'pending_client'
+    || (c.payment_requested && !c.client_approved && !c.client_rejected && !((c.income_received || 0) >= (c.estimated_amount || 0)))
+  );
+  const deductions = (data?.deductions || []).filter(d => d.client_approval_status === 'pending_client');
+  const rows = [
+    { tab: 'additional', label: 'Additional Work', items: additions, total: additions.reduce((s, c) => s + additionAmount(c), 0) },
+    { tab: 'deductions', label: 'Deductions', items: deductions, total: deductions.reduce((s, d) => s + (d.amount || d.estimated_amount || d.actual_amount || 0), 0) },
+  ].filter(r => r.items.length > 0);
+  if (rows.length === 0) return null;
+  return (
+    <div className="px-3 pb-3 space-y-2">
+      {rows.map(r => (
+        <a
+          key={r.tab}
+          href={`/client-portal/${projectId}?tab=${r.tab}`}
+          className="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 hover:bg-amber-100 transition-colors"
+          data-testid={`cp-pending-${r.tab}`}
+        >
+          <Clock className="h-5 w-5 text-amber-600 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-amber-900">{r.items.length} {r.label} item{r.items.length === 1 ? '' : 's'} awaiting your approval</p>
+            <p className="text-[11px] text-amber-700">{fmt(r.total)} · Tap to review and approve</p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-amber-600 shrink-0" />
+        </a>
+      ))}
     </div>
   );
 }

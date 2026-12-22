@@ -66,6 +66,7 @@ import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
+import { toastClientHandoff } from '@/lib/clientHandoff';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { generateREPDF } from '../utils/pdfGenerator';
 import { FileUpload, FileList } from '../components/FileUpload';
@@ -3415,14 +3416,15 @@ export default function ProjectDetail() {
     if (eligible.length === 0) { toast.info('No items awaiting GM approval here.'); return; }
     if (!window.confirm(`GM Approve ${eligible.length} item(s)? They will become visible to the Client immediately.`)) return;
     try {
+      let res = null;
       if (section.section_id) {
-        await axios.post(`${API}/projects/${projectId}/deduction-sections/${section.section_id}/gm-approve`);
+        res = await axios.post(`${API}/projects/${projectId}/deduction-sections/${section.section_id}/gm-approve`);
       } else {
         for (const d of eligible) {
-          try { await axios.post(`${API}/deductions/${d.deduction_id}/gm-approve`); } catch { /* skip */ }
+          try { res = await axios.post(`${API}/deductions/${d.deduction_id}/gm-approve`); } catch { /* skip */ }
         }
       }
-      toast.success(`GM approved ${eligible.length} item(s) — visible to Client`);
+      toastClientHandoff(res, `GM approved ${eligible.length} item(s) — visible to Client`);
       fetchData(false);
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to approve'); }
   };
@@ -3584,8 +3586,8 @@ export default function ProjectDetail() {
   const gmApproveAddition = async (cost) => {
     if (!window.confirm(`GM Approve "${cost.description || cost.name || 'this item'}"? It will become visible to the Client immediately.`)) return;
     try {
-      await axios.post(`${API}/additional-costs/${cost.cost_id}/gm-approve`);
-      toast.success('GM approved — visible to Client');
+      const res = await axios.post(`${API}/additional-costs/${cost.cost_id}/gm-approve`);
+      toastClientHandoff(res, 'GM approved — visible to Client');
       fetchData(false);
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to approve'); }
   };
@@ -3638,14 +3640,15 @@ export default function ProjectDetail() {
     if (eligible.length === 0) { toast.info('No items awaiting GM approval here.'); return; }
     if (!window.confirm(`GM Approve ${eligible.length} item(s)? They will become visible to the Client immediately.`)) return;
     try {
+      let res = null;
       if (section.section_id) {
-        await axios.post(`${API}/projects/${projectId}/addition-sections/${section.section_id}/gm-approve`);
+        res = await axios.post(`${API}/projects/${projectId}/addition-sections/${section.section_id}/gm-approve`);
       } else {
         for (const c of eligible) {
-          try { await axios.post(`${API}/additional-costs/${c.cost_id}/gm-approve`); } catch { /* skip */ }
+          try { res = await axios.post(`${API}/additional-costs/${c.cost_id}/gm-approve`); } catch { /* skip */ }
         }
       }
-      toast.success(`GM approved ${eligible.length} item(s) — visible to Client`);
+      toastClientHandoff(res, `GM approved ${eligible.length} item(s) — visible to Client`);
       fetchData(false);
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to approve'); }
   };
@@ -3717,8 +3720,8 @@ export default function ProjectDetail() {
   const gmApproveDeduction = async (d) => {
     if (!window.confirm(`GM Approve "${d.description || 'this deduction'}"? CRE will be notified and Client will be asked to approve.`)) return;
     try {
-      await axios.post(`${API}/deductions/${d.deduction_id}/gm-approve`);
-      toast.success('GM approved — sent to Client (CRE notified)');
+      const res = await axios.post(`${API}/deductions/${d.deduction_id}/gm-approve`);
+      toastClientHandoff(res, 'GM approved — sent to Client (CRE notified)');
       fetchData(false);
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to approve'); }
   };
@@ -4142,6 +4145,24 @@ export default function ProjectDetail() {
   }
 
   const { project, scope_items = [], additional_costs = [], deductions = [], summary, pre_construction = [] } = projectData || {};
+
+  // GM-approved items move to "Pending Client", but a client only sees them
+  // through a portal login linked to this project (CRE → Create Client Portal).
+  // Without one they wait on a client who can't see them, so say so here.
+  const renderNoClientLoginWarning = (items) => {
+    if (project?.client_user_id) return null;
+    const waiting = (items || []).filter(it => it.client_approval_status === 'pending_client').length;
+    if (!waiting) return null;
+    return (
+      <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="no-client-login-warning">
+        <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-600" />
+        <span>
+          <b>{waiting} item{waiting === 1 ? '' : 's'} pending client approval, but this client has no portal login</b>, so they can't see them.
+          {' '}CRE needs to create Client Portal access for this project (CRE Board → Create Client Portal).
+        </span>
+      </div>
+    );
+  };
 
   // Drawlead Marketing gets a stripped-down view: header info + Project
   // Process Image folders only — no financial cards, no other tabs. Kept as
@@ -7503,6 +7524,7 @@ export default function ProjectDetail() {
             {/* ==================== ADDITIONS TAB ==================== */}
             <TabsContent value="additions" className="p-6">
               {renderFeTopSection('additions')}
+              {renderNoClientLoginWarning(additional_costs)}
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <h3 className="text-lg font-bold">Additional Work</h3>
@@ -8444,6 +8466,7 @@ export default function ProjectDetail() {
             {/* ==================== DEDUCTIONS TAB ==================== */}
             <TabsContent value="deductions" className="p-6">
               {renderFeTopSection('deductions')}
+              {renderNoClientLoginWarning(deductions)}
               <div className="flex items-center justify-between mb-6">
                 <div>
                   <h3 className="text-lg font-bold">Deductions</h3>

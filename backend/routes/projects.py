@@ -6560,6 +6560,44 @@ async def _notify_role(role_or_roles, message: str, link: str = None, *, kind: s
         })
 
 
+NO_CLIENT_LOGIN_WARNING = (
+    "This project has no client portal login, so the client cannot see it yet. "
+    "CRE has been asked to create the client's portal access."
+)
+
+
+async def _hand_to_client(kind: str, project_id: str, section_id: Optional[str], what: str) -> Dict[str, Any]:
+    """After the GM approves additions/deductions (now `pending_client`): ask the
+    client to approve, linking to the portal tab where they can.
+
+    A project only reaches its client through `client_user_id`, which the
+    RE → project conversion does not set; CRE adds it with "Create Client
+    Portal". Without it the items wait on a client who cannot see them, so CRE
+    is told to create that access and the caller is warned.
+    """
+    noun = "Additional Work" if kind == "addition" else "Deductions"
+    project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "client_user_id": 1}) or {}
+    client_user_id = project.get("client_user_id")
+    if not client_user_id:
+        await _notify_role(
+            "cre",
+            f"GM approved {what} for the client, but the client has no portal login — create Client Portal access so they can approve",
+            kind=kind, project_id=project_id, section_id=section_id,
+        )
+        return {"client_linked": False, "warning": NO_CLIENT_LOGIN_WARNING}
+    await _notify_role("cre", f"GM approved {what} — awaiting client approval", kind=kind, project_id=project_id, section_id=section_id)
+    await db.notifications.insert_one({
+        "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
+        "user_id": client_user_id,
+        "title": noun,
+        "message": InputValidator.sanitize_string(f"{what} ready for your approval", 500),
+        "link": f"/client-portal/{project_id}?tab={'additional' if kind == 'addition' else 'deductions'}",
+        "read": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    return {"client_linked": True}
+
+
 @router.post("/additional-costs/{cost_id}/submit-for-review")
 async def submit_addition_for_ph_review(cost_id: str, user: User = Depends(get_current_user)):
     if user.role not in [UserRole.PLANNING_PERSON, UserRole.PLANNING, UserRole.SUPER_ADMIN]:
@@ -6619,12 +6657,11 @@ async def gm_approve_addition(cost_id: str, user: User = Depends(get_current_use
         "client_approval_sent_at": now,
         "client_approval_sent_by": user.user_id,
     })
-    project = await db.projects.find_one({"project_id": cost["project_id"]}, {"_id": 0, "client_user_id": 1, "name": 1}) or {}
-    # Notify CRE + client (if linked)
-    await _notify_role("cre", f"New Additional Cost (GM-approved) awaiting client: {cost.get('description', cost.get('name', ''))[:60]}", kind="addition", project_id=cost["project_id"], section_id=cost.get("section_id"))
-    if project.get("client_user_id"):
-        await create_notification(project["client_user_id"], f"New Additional Work for your approval: {cost.get('description', cost.get('name', ''))[:60]}")
-    return {"message": "GM approved — visible to Client & CRE", "approval_status": "awaiting_client"}
+    handoff = await _hand_to_client(
+        "addition", cost["project_id"], cost.get("section_id"),
+        f"Additional Work: {(cost.get('description') or cost.get('name') or '')[:60]}",
+    )
+    return {"message": "GM approved — visible to Client & CRE", "approval_status": "awaiting_client", **handoff}
 
 
 @router.post("/additional-costs/{cost_id}/gm-reject")
@@ -6680,12 +6717,10 @@ async def section_gm_approve(project_id: str, section_id: str, user: User = Depe
             "client_approval_sent_at": now,
             "client_approval_sent_by": user.user_id,
         })
-    project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "client_user_id": 1, "name": 1}) or {}
+    handoff = {}
     if items:
-        await _notify_role("cre", f"{len(items)} Additional Costs (GM-approved) awaiting client", kind="addition", project_id=project_id, section_id=section_id)
-        if project.get("client_user_id"):
-            await create_notification(project["client_user_id"], f"{len(items)} new Additional Works ready for your approval")
-    return {"message": f"GM approved {len(items)} items", "count": len(items)}
+        handoff = await _hand_to_client("addition", project_id, section_id, f"{len(items)} Additional Work item(s)")
+    return {"message": f"GM approved {len(items)} items", "count": len(items), **handoff}
 
 
 # ── GM Dashboard: Additions / Deductions awaiting GM ──
@@ -7255,12 +7290,12 @@ async def gm_approve_deduction(deduction_id: str, user: User = Depends(get_curre
         "client_approval_sent_at": now,
         "client_approval_sent_by": user.user_id,
     })
-    project = await db.projects.find_one({"project_id": d["project_id"]}, {"_id": 0, "client_user_id": 1, "name": 1}) or {}
     # CRE is NOTIFIED (informational), client is asked to approve.
-    await _notify_role("cre", f"Deduction (GM-approved) sent to client: {d.get('description', '')[:60]}", kind="deduction", project_id=d["project_id"], section_id=d.get("section_id"))
-    if project.get("client_user_id"):
-        await create_notification(project["client_user_id"], f"New Deduction for your approval: {d.get('description', '')[:60]}")
-    return {"message": "GM approved — visible to Client (CRE notified)", "approval_status": "awaiting_client"}
+    handoff = await _hand_to_client(
+        "deduction", d["project_id"], d.get("section_id"),
+        f"Deduction: {(d.get('description') or '')[:60]}",
+    )
+    return {"message": "GM approved — visible to Client (CRE notified)", "approval_status": "awaiting_client", **handoff}
 
 
 @router.post("/deductions/{deduction_id}/gm-reject")
@@ -7430,12 +7465,10 @@ async def section_gm_approve_deductions(project_id: str, section_id: str, user: 
             "client_approval_sent_at": now,
             "client_approval_sent_by": user.user_id,
         })
-    project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "client_user_id": 1, "name": 1}) or {}
+    handoff = {}
     if items:
-        await _notify_role("cre", f"{len(items)} Deductions (GM-approved) sent to client", kind="deduction", project_id=project_id, section_id=section_id)
-        if project.get("client_user_id"):
-            await create_notification(project["client_user_id"], f"{len(items)} new Deductions ready for your approval")
-    return {"message": f"GM approved {len(items)} items", "count": len(items)}
+        handoff = await _hand_to_client("deduction", project_id, section_id, f"{len(items)} Deduction(s)")
+    return {"message": f"GM approved {len(items)} items", "count": len(items), **handoff}
 
 
 # ── Deduction Section Attachments (mirror addition_section attachments) ──

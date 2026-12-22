@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
+import { toastClientHandoff } from '@/lib/clientHandoff';
 import MobileBottomNav from '../components/MobileBottomNav';
 import LabourAdvanceQueue from '../components/LabourAdvanceQueue';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
@@ -225,14 +226,16 @@ const GMDashboard = () => {
     const key = `${group.kind}-${group.project_id}-${group.section_id || 'ungrouped'}`;
     setAdBusyKey(key);
     let failed = 0;
+    let res = null;
     for (const it of group.items) {
       try {
-        await axios.post(`${API}/${base}/${it.id}/gm-${action}`, action === 'reject' ? { reason } : undefined);
+        res = await axios.post(`${API}/${base}/${it.id}/gm-${action}`, action === 'reject' ? { reason } : undefined);
       } catch { failed += 1; }
     }
     setAdBusyKey(null);
     if (failed) toast.error(`${failed}/${n} row(s) failed to ${action}`);
-    else toast.success(action === 'approve' ? `GM approved ${n} ${kindLabel}(s) — visible to Client` : `Rejected ${n} ${kindLabel}(s) back to Planning Person`);
+    else if (action === 'approve') toastClientHandoff(res, `GM approved ${n} ${kindLabel}(s) — visible to Client`);
+    else toast.success(`Rejected ${n} ${kindLabel}(s) back to Planning Person`);
     fetchAllData(false);
   };
 
