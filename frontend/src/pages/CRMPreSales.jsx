@@ -22,6 +22,7 @@ import {
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
+import { AppointmentDateTimePicker } from '../components/AppointmentDateTimePicker';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -2727,7 +2728,7 @@ export default function CRMPreSales() {
 
       {/* Appointment Edit Dialog */}
       <Dialog open={apptEditDialog} onOpenChange={setApptEditDialog}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Calendar className="h-5 w-5 text-green-600" />
@@ -2738,27 +2739,12 @@ export default function CRMPreSales() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div>
-              <Label className="text-sm font-medium">Appointment Date *</Label>
-              <Input 
-                type="date"
-                value={apptEditForm.date}
-                onChange={(e) => setApptEditForm({...apptEditForm, date: e.target.value})}
-                min={new Date().toISOString().split('T')[0]}
-                className="mt-1"
-                data-testid="edit-appt-date"
-              />
-            </div>
-            <div>
-              <Label className="text-sm font-medium">Appointment Time *</Label>
-              <Input 
-                type="time"
-                value={apptEditForm.time}
-                onChange={(e) => setApptEditForm({...apptEditForm, time: e.target.value})}
-                className="mt-1"
-                data-testid="edit-appt-time"
-              />
-            </div>
+            <AppointmentDateTimePicker
+              date={apptEditForm.date}
+              time={apptEditForm.time}
+              onChange={({ date, time }) => setApptEditForm({...apptEditForm, date, time})}
+              testIdPrefix="edit-appt"
+            />
             <div>
               <Label className="text-sm font-medium">Visit Type *</Label>
               <div className="grid grid-cols-3 gap-2 mt-2">
@@ -2802,7 +2788,7 @@ export default function CRMPreSales() {
 
       {/* Appointment Booking Dialog */}
       <Dialog open={appointmentDialog} onOpenChange={setAppointmentDialog}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Calendar className="h-5 w-5 text-green-600" />
@@ -2814,28 +2800,12 @@ export default function CRMPreSales() {
           </DialogHeader>
           
           <div className="space-y-4 py-2">
-            <div>
-              <Label className="text-sm font-medium">Appointment Date *</Label>
-              <Input 
-                type="date"
-                value={appointmentForm.date}
-                onChange={(e) => setAppointmentForm({...appointmentForm, date: e.target.value})}
-                min={new Date().toISOString().split('T')[0]}
-                className="mt-1"
-                data-testid="appointment-date"
-              />
-            </div>
-            
-            <div>
-              <Label className="text-sm font-medium">Appointment Time *</Label>
-              <Input 
-                type="time"
-                value={appointmentForm.time}
-                onChange={(e) => setAppointmentForm({...appointmentForm, time: e.target.value})}
-                className="mt-1"
-                data-testid="appointment-time"
-              />
-            </div>
+            <AppointmentDateTimePicker
+              date={appointmentForm.date}
+              time={appointmentForm.time}
+              onChange={({ date, time }) => setAppointmentForm({...appointmentForm, date, time})}
+              testIdPrefix="appointment"
+            />
             
             <div>
               <Label className="text-sm font-medium">Visit Type *</Label>
