@@ -554,7 +554,7 @@ function ProjectCashflowTab({ projectId, isAdmin }) {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Project Value Calculation</h3>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 min-[1360px]:grid-cols-4 gap-3">
             <ChannelCard compact label="Scope Value" dot="bg-blue-500" value={fmtINR(scopeTotal)} />
             <ChannelCard compact label="Additions" dot="bg-primary" value={fmtINR(additionsTotal)} />
             <ChannelCard compact label="Deductions" dot="bg-orange-500" value={fmtINR(deductionsTotal)} />
@@ -565,7 +565,7 @@ function ProjectCashflowTab({ projectId, isAdmin }) {
         {/* RIGHT — Financial Performance */}
         <Card className="p-4">
           <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Financial Performance</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 min-[1360px]:grid-cols-4 gap-3">
             <ChannelCard compact label="Total Income" dot="bg-primary" value={fmtINR(totalIncome)}>
               <p className="mt-1 text-[11px] text-primary-strong">{collectionPct.toFixed(1)}% of value</p>
             </ChannelCard>
@@ -4274,7 +4274,7 @@ export default function ProjectDetail() {
           </div>
         )}
         {canSeeFinancials && (
-          <div className="mb-4 flex items-center gap-1 border-b" data-testid={`fe-subnav-${current}-strip`}>
+          <div className="mb-4 flex flex-wrap items-center gap-1 border-b" data-testid={`fe-subnav-${current}-strip`}>
             {tabBtn('scope', 'Final Estimate')}
             {tabBtn('additions', 'Additional')}
             {tabBtn('deductions', 'Deductions')}
@@ -4683,7 +4683,7 @@ export default function ProjectDetail() {
                     </Badge>
                   )}
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 min-[1360px]:grid-cols-4 gap-3">
                   <ChannelCard compact label="Scope Value" dot="bg-blue-500" value={fmtINR(scopeTotal)} />
                   <ChannelCard compact label="Additions" dot="bg-primary" value={fmtINR(additionsTotal)} />
                   <ChannelCard compact label="Deductions" dot="bg-orange-500" value={fmtINR(deductionsTotal)} />
@@ -4694,7 +4694,7 @@ export default function ProjectDetail() {
               {/* RIGHT — Financial Performance */}
               <Card className="p-4">
                 <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Financial Performance</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 min-[1360px]:grid-cols-4 gap-3">
                   <ChannelCard compact label="Total Income" dot="bg-primary" value={fmtINR(totalIncome)}>
                     <p className="mt-1 text-[11px] text-primary-strong">{collectionPct.toFixed(1)}% of value</p>
                   </ChannelCard>
@@ -4765,7 +4765,7 @@ export default function ProjectDetail() {
 
             {/* ==================== ROUGH ESTIMATE TAB ==================== */}
             <TabsContent value="rough-estimate" className="p-3 sm:p-6">
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-base sm:text-lg font-bold flex items-center gap-2">
                     <FileText className="h-5 w-5 text-primary" />
@@ -4774,7 +4774,7 @@ export default function ProjectDetail() {
                   <p className="text-xs sm:text-sm text-gray-500">Original rough estimate from Planning department</p>
                 </div>
                 {reProject && (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {(projectData?.scope_items || []).some(s => s.remarks?.includes('From RE:')) ? (
                       <Button 
                         disabled
@@ -4895,7 +4895,7 @@ export default function ProjectDetail() {
                   {/* Inner tabs: Scope of Work / Payment Schedule — each with its own Convert action */}
                   {((reProject.rough_scope_items || reProject.scope_items)?.length > 0 || (reProject.payment_schedule || []).length > 0) && (
                     <div className="border rounded-lg overflow-hidden" data-testid="re-inner-tabs">
-                      <div className="flex gap-2 border-b p-2">
+                      <div className="flex gap-2 overflow-x-auto border-b p-2 scrollbar-hide">
                         <button
                           className={tabChipClass(reInnerTab === 'scope', 'flex-1 px-4 py-2.5 text-sm')}
                           onClick={() => setReInnerTab('scope')}
@@ -5241,7 +5241,7 @@ export default function ProjectDetail() {
                   {/* Bulk-add dialog (kept available; trigger removed in favor of inline add) */}
                   {canManage && (
                     <Dialog open={bulkScopeDialog} onOpenChange={setBulkScopeDialog}>
-                      <DialogContent className="max-w-5xl max-h-[90vh] mx-4 sm:mx-auto">
+                      <DialogContent className="max-w-5xl max-h-[90vh]">
                         <DialogHeader>
                           <DialogTitle>Add Multiple Scope Items</DialogTitle>
                           <DialogDescription>Add rows as needed. Use X to remove empty rows.</DialogDescription>
@@ -5359,7 +5359,7 @@ export default function ProjectDetail() {
                             </tbody>
                           </table>
                         </div>
-                        <div className="flex justify-between items-center pt-2">
+                        <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
                           <div className="flex gap-2">
                             <Button 
                               type="button" 
@@ -5514,7 +5514,7 @@ export default function ProjectDetail() {
                             <td className="px-4 py-3 text-center">
                               <WorkflowBadge status={item.workflow_status || 'draft'} />
                             </td>
-                            <td className="px-4 py-3 text-sm text-gray-500">
+                            <td className="min-w-[9rem] px-4 py-3 text-sm text-gray-500">
                               {isEditing ? (
                                 <Input
                                   data-testid={`edit-scope-remarks-${item.scope_id}`}
@@ -6303,11 +6303,11 @@ export default function ProjectDetail() {
                 const advancePct = totalValue > 0 ? (advanceAmount / totalValue * 100) : 0;
                 const remPct = Math.max(0, 100 - advancePct);
                 return (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6" data-testid="payment-balance-info">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6" data-testid="payment-balance-info">
                     {/* 1. PROJECT VALUE */}
                     <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">Project Value</p>
-                      <p className="text-xl font-bold text-blue-700 mt-1">₹{totalValue.toLocaleString()}</p>
+                      <p className="text-base sm:text-xl font-bold text-blue-700 mt-1">₹{totalValue.toLocaleString()}</p>
                       {!feClientApproved && (
                         <p className="text-[10px] text-amber-700 mt-0.5">Pending client approval</p>
                       )}
@@ -6315,7 +6315,7 @@ export default function ProjectDetail() {
                     {/* 2. TOTAL INCOME — sum of RECEIVED across payment schedule rows */}
                     <div className="bg-emerald-50 rounded-lg p-4 border border-emerald-200" data-testid="total-income-card">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Total Income</p>
-                      <p className="text-xl font-bold text-emerald-700 mt-1">₹{scheduleIncome.toLocaleString()}</p>
+                      <p className="text-base sm:text-xl font-bold text-emerald-700 mt-1">₹{scheduleIncome.toLocaleString()}</p>
                       {totalValue > 0 && (
                         <p className="text-[10px] text-emerald-600 mt-0.5">{((scheduleIncome / totalValue) * 100).toFixed(1)}% of value</p>
                       )}
@@ -6323,7 +6323,7 @@ export default function ProjectDetail() {
                     {/* 3. TOTAL EXPENDITURE — material + labour + vendor expenses */}
                     <div className="bg-rose-50 rounded-lg p-4 border border-rose-200" data-testid="total-expenditure-card">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-rose-700">Total Expenditure</p>
-                      <p className="text-xl font-bold text-rose-700 mt-1">₹{(projectExpenseSummary.total_expenses || 0).toLocaleString()}</p>
+                      <p className="text-base sm:text-xl font-bold text-rose-700 mt-1">₹{(projectExpenseSummary.total_expenses || 0).toLocaleString()}</p>
                       <p className="text-[10px] text-rose-600 mt-0.5">Paid: ₹{(projectExpenseSummary.total_paid || 0).toLocaleString()}</p>
                     </div>
                     {/* 4. YET TO RECEIVE — sum of Balance across schedule rows (Amount − Received) */}
@@ -6333,8 +6333,8 @@ export default function ProjectDetail() {
                       return (
                         <div className={`rounded-lg p-4 border ${yetToReceive > 0 ? 'bg-amber-50 border-amber-200' : 'bg-green-50 border-green-200'}`} data-testid="yet-to-receive-card">
                           <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-600">Yet To Receive</p>
-                          <div className="flex items-end justify-between mt-1">
-                            <p className={`text-xl font-bold ${yetToReceive > 0 ? 'text-amber-700' : 'text-green-600'}`}>
+                          <div className="flex flex-wrap items-end justify-between gap-x-2 mt-1">
+                            <p className={`text-base sm:text-xl font-bold ${yetToReceive > 0 ? 'text-amber-700' : 'text-green-600'}`}>
                               {!isPM && `₹${yetToReceive.toLocaleString()}`}
                             </p>
                             <span className={`text-sm font-semibold ${yetToReceive > 0 ? 'text-amber-600' : 'text-green-600'}`}>{remPct.toFixed(1)}%</span>
@@ -6569,7 +6569,7 @@ export default function ProjectDetail() {
                             </tbody>
                           </table>
                         </div>
-                        <div className="flex justify-between items-center pt-2">
+                        <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
                           <div className="flex gap-2">
                             <Button 
                               type="button" 
@@ -7593,7 +7593,7 @@ export default function ProjectDetail() {
                             </tfoot>
                           </table>
                         </div>
-                        <div className="flex justify-between items-center">
+                        <div className="flex flex-wrap justify-between items-center gap-2">
                           <Button type="button" variant="outline" onClick={() => setBulkAdditionRows([...bulkAdditionRows, ...createEmptyRows('addition', 6)])}>
                             + Add 6 Rows
                           </Button>
@@ -8481,7 +8481,7 @@ export default function ProjectDetail() {
                             </tfoot>
                           </table>
                         </div>
-                        <div className="flex justify-between items-center">
+                        <div className="flex flex-wrap justify-between items-center gap-2">
                           <Button type="button" variant="outline" onClick={() => setBulkDeductionRows([...bulkDeductionRows, ...createEmptyRows('deduction', 6)])}>
                             + Add 6 Rows
                           </Button>
@@ -9341,7 +9341,7 @@ export default function ProjectDetail() {
                           </Button>
                         </PopoverTrigger>
                         <PopoverContent className="w-auto p-0 rounded-xl shadow-xl border-0" align="end">
-                          <div className="flex">
+                          <div className="date-pop flex">
                             <div className="w-32 border-r bg-gray-50 p-2 space-y-0.5 rounded-l-xl">
                               {[
                                 { label: 'Today', fn: () => { const d = new Date().toLocaleDateString('en-CA'); setStockDateFrom(d); setStockDateTo(''); } },
@@ -9976,7 +9976,7 @@ export default function ProjectDetail() {
               <Dialog open={woDialog} onOpenChange={(o) => { setWoDialog(o); if (!o) { setEditingTemplate(null); setEditingTemplateName(''); } }}>
                 <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto">
                   <DialogHeader>
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2 sm:pr-6">
                       <div className="flex-1 min-w-0">
                         <DialogTitle>
                           {editingTemplate ? (
@@ -10239,7 +10239,7 @@ export default function ProjectDetail() {
                           return (
                             <div className="rounded-lg border-2 border-violet-200 bg-white p-3" data-testid="wo-summary-card">
                               <div className="flex items-end justify-between gap-3 flex-wrap">
-                                <div className="flex-1 min-w-0">
+                                <div className="min-w-0 flex-1 basis-[15rem]">
                                   <div className="text-[10px] font-semibold uppercase tracking-wide text-violet-700 mb-1">Work Order Total</div>
                                   <div className="grid grid-cols-3 gap-3 text-[11px]">
                                     <div><div className="text-gray-500">Scope</div><div className="font-semibold text-gray-900">{formatCurrency(scopeTotal)}</div></div>
@@ -10395,7 +10395,7 @@ export default function ProjectDetail() {
                           return (
                             <div className="rounded-lg border-2 border-violet-200 bg-white p-3" data-testid="wo-payment-summary-card">
                               <div className="flex items-end justify-between gap-3 flex-wrap mb-3">
-                                <div className="flex-1 min-w-0">
+                                <div className="min-w-0 flex-1 basis-[15rem]">
                                   <div className="text-[10px] font-semibold uppercase tracking-wide text-violet-700 mb-1">Work Order Total</div>
                                   <div className="grid grid-cols-3 gap-3 text-[11px]">
                                     <div><div className="text-gray-500">Scope</div><div className="font-semibold text-gray-900">{formatCurrency(scopeTotal)}</div><div className="text-[9px] text-gray-400">% stages base</div></div>
@@ -11475,7 +11475,7 @@ export default function ProjectDetail() {
                                   {pendingRequests > 0 && <Badge className="bg-amber-100 text-amber-700 text-[10px]">{pendingRequests} pending approval</Badge>}
                                   {wo.status === 'frozen' && <Badge className="bg-red-600 text-white text-[10px]">Frozen</Badge>}
                                 </div>
-                                <div className="flex gap-4 text-xs text-gray-500">
+                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
                                   <span>{wo.scope_items?.length || 0} scope items</span>
                                   <span>{paidStages}/{totalStages} stages paid</span>
                                   <span>{wo.additional_work?.length || 0} additional</span>

@@ -877,7 +877,7 @@ function PettyCashManagement({ onBack }) {
           </Button>
           <h3 className="text-sm font-semibold">{seCashbook.user?.name}'s Mini Cashbook</h3>
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-2 sm:gap-3">
           <ChannelCard compact label="Total Issued" dot="bg-primary" value={<MaskedValue value={seCashbook.summary?.total_issued} />} />
           <ChannelCard compact label="Total Spent" dot="bg-red-500" value={<MaskedValue value={seCashbook.summary?.total_spent} />} />
           <ChannelCard compact label="Balance" dot="bg-ink-700" danger={(seCashbook.summary?.balance || 0) < 0} value={<MaskedValue value={seCashbook.summary?.balance} />} />
@@ -1473,7 +1473,7 @@ function IndirectExpenseSection({ userRole }) {
   return (
     <div className="space-y-3" data-testid="indirect-expense-section">
       {/* Feb 19 2026 — Mini summary cards sourced from Cashflow Engine */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3" data-testid="indirect-summary-cards">
+      <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-2 sm:gap-3" data-testid="indirect-summary-cards">
         <ChannelCard compact label="Total Indirect Cost" dot="bg-violet-500" value={<span data-testid="indirect-total-in"><MaskedValue value={cashflowSummary?.indirect_in || 0} /></span>} />
         <ChannelCard compact label="Indirect Out" dot="bg-red-500" value={<span data-testid="indirect-total-out"><MaskedValue value={cashflowSummary?.indirect_out || 0} /></span>} />
         <ChannelCard compact label="Balance" dot="bg-primary" danger={(cashflowSummary?.indirect_balance || 0) < 0} value={<span data-testid="indirect-balance"><MaskedValue value={cashflowSummary?.indirect_balance || 0} /></span>} />
@@ -4916,7 +4916,7 @@ function IncomeTabsView({ incomeEntries, classifyMode, onView, onPrint, onDelete
   };
   return (
     <div className="space-y-3" data-testid="income-tabs-view">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => setTab('main')}
@@ -5367,7 +5367,7 @@ function ProjectSummaryTab({ overview, userRole, onRefresh }) {
             {/* Project Value Calculation */}
             <Card className="p-4 sm:p-5">
               <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Project Value Calculation</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 min-[1360px]:grid-cols-4 gap-3">
                 <ChannelCard compact label="Scope Value" dot="bg-blue-500" testId="pw-scope-value" value={<MaskedValue value={sv} testId="masked-scope" />} />
                 <ChannelCard compact label="Additions" dot="bg-primary" testId="pw-additions" value={<MaskedValue value={ad} testId="masked-additions" />} />
                 <ChannelCard compact label="Deductions" dot="bg-orange-500" testId="pw-deductions" value={<MaskedValue value={dd} testId="masked-deductions" />} />
@@ -5378,7 +5378,7 @@ function ProjectSummaryTab({ overview, userRole, onRefresh }) {
             {/* Financial Performance */}
             <Card className="p-4 sm:p-5">
               <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Financial Performance</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 min-[1360px]:grid-cols-4 gap-3">
                 <ChannelCard compact label="Total Income" dot="bg-primary" testId="pw-total-income" value={<MaskedValue value={ti} testId="masked-proj-income" />}>
                   <p className="mt-1 text-[11px] text-muted-foreground">{pctOfValue}% of value</p>
                 </ChannelCard>
@@ -5845,13 +5845,13 @@ function CarryForwardTab({ userRole }) {
 
       {/* ─── Project-wise Carry Forward Table (Feb 2026) ─────────────── */}
       <Card className="mt-6">
-        <CardHeader className="pb-2 flex flex-row items-center justify-between gap-3">
+        <CardHeader className="pb-2 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="min-w-0">
             <CardTitle className="text-base">Project-wise Carry Forward</CardTitle>
             <p className="text-[11px] text-gray-500">Manual one-time adjustments to align live ledger with offline records.</p>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="relative w-56 sm:w-64">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative w-full sm:w-64">
               <Input
                 type="text"
                 placeholder="Search project…"
@@ -5871,7 +5871,7 @@ function CarryForwardTab({ userRole }) {
               )}
             </div>
             {projectTotals && (
-              <div className="text-right text-[11px] text-gray-600">
+              <div className="text-[11px] text-gray-600 sm:text-right">
                 <div>Total Income: <span className="font-semibold text-emerald-700">₹{projectTotals.grand_income.toLocaleString('en-IN')}</span></div>
                 <div>Total Expense: <span className="font-semibold text-rose-700">₹{projectTotals.grand_expense.toLocaleString('en-IN')}</span></div>
                 <div>Difference: <span className={`font-semibold ${projectTotals.difference >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>₹{projectTotals.difference.toLocaleString('en-IN')}</span></div>
@@ -6330,8 +6330,8 @@ export default function AccountsBoard() {
   // Cashflow Engine quick-link for Accountant/SuperAdmin
   const cashflowLinkButton = (
     <Link to="/cashflow-engine">
-      <Button size="sm" className="h-9 px-3 bg-primary hover:bg-primary-hover text-white" data-testid="accounts-cashflow-engine-link">
-        <Wallet className="h-4 w-4 mr-1.5" /> Cashflow Engine
+      <Button size="sm" className="h-9 px-2.5 sm:px-3 bg-primary hover:bg-primary-hover text-white" title="Cashflow Engine" aria-label="Cashflow Engine" data-testid="accounts-cashflow-engine-link">
+        <Wallet className="h-4 w-4 sm:mr-1.5" /> <span className="hidden sm:inline">Cashflow Engine</span>
       </Button>
     </Link>
   );

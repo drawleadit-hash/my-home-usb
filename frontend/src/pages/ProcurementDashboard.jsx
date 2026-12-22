@@ -509,7 +509,7 @@ export default function ProcurementDashboard() {
 
       {/* Pricing Dialog */}
       <Dialog open={pricingDialog} onOpenChange={setPricingDialog}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto mx-4 sm:mx-auto">
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base sm:text-lg">Material Pricing</DialogTitle>
             <DialogDescription className="text-xs sm:text-sm">Compare vendors and select the best price</DialogDescription>
@@ -727,7 +727,7 @@ export default function ProcurementDashboard() {
 
       {/* New Vendor Dialog */}
       <Dialog open={newVendorDialog} onOpenChange={setNewVendorDialog}>
-        <DialogContent className="max-w-md mx-4 sm:mx-auto">
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add New Vendor</DialogTitle>
             <DialogDescription>Quick add a vendor to the master list</DialogDescription>

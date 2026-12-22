@@ -241,16 +241,16 @@ export default function VendorMasterManagement({ embedded = false }) {
             {filtered.map(v => (
               <Card key={v.vendor_id} data-testid={`vendor-card-${v.vendor_id}`} className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => openView(v)}>
                 <CardContent className="p-4">
-                  <div className="flex justify-between items-start mb-2">
-                    <div className="flex items-center gap-2">
+                  <div className="flex justify-between items-start gap-2 mb-2">
+                    <div className="flex min-w-0 items-center gap-2 pt-1.5">
                       <Building2 className="h-5 w-5 text-blue-600 flex-shrink-0" />
                       <h3 className="font-semibold text-gray-900 truncate">{v.name}</h3>
                     </div>
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); setBookVendor(v); }} data-testid={`vendor-book-${v.vendor_id}`} title="Vendor Book" className="text-primary-strong hover:bg-brand-50">
+                    <div className="-mr-2 flex shrink-0">
+                      <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); setBookVendor(v); }} data-testid={`vendor-book-${v.vendor_id}`} title="Vendor Book" className="px-2.5 text-primary-strong hover:bg-brand-50">
                         <FileText className="h-3.5 w-3.5" />
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); openEdit(v); }} data-testid={`edit-vendor-${v.vendor_id}`} title="Edit vendor">
+                      <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); openEdit(v); }} data-testid={`edit-vendor-${v.vendor_id}`} title="Edit vendor" className="px-2.5">
                         <Edit className="h-3.5 w-3.5" />
                       </Button>
                       <Button
@@ -258,7 +258,7 @@ export default function VendorMasterManagement({ embedded = false }) {
                         size="sm"
                         onClick={e => { e.stopPropagation(); handleDelete(v.vendor_id); }}
                         data-testid={`delete-vendor-${v.vendor_id}`}
-                        className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                        className="px-2.5 text-red-600 hover:bg-red-50 hover:text-red-700"
                         title="Delete vendor"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -476,10 +476,10 @@ export default function VendorMasterManagement({ embedded = false }) {
             {viewVendor && (
               <>
                 <DialogHeader>
-                  <div className="flex justify-between items-start">
-                    <div>
+                  <div className="flex flex-wrap justify-between items-start gap-2 text-left sm:pr-6">
+                    <div className="min-w-0">
                       <DialogTitle className="text-xl">{viewVendor.name}</DialogTitle>
-                      <DialogDescription className="flex items-center gap-2 mt-1">
+                      <DialogDescription className="flex flex-wrap items-center gap-2 mt-1">
                         {viewVendor.vendor_type && <Badge variant="outline">{viewVendor.vendor_type}</Badge>}
                         {viewVendor.gst_number && <span className="text-xs font-mono">GST: {viewVendor.gst_number}</span>}
                       </DialogDescription>
@@ -514,13 +514,13 @@ export default function VendorMasterManagement({ embedded = false }) {
                   </TabsList>
 
                   <TabsContent value="details" className="mt-4">
-                    <div className="grid grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                       <div className="space-y-3">
                         <h4 className="font-semibold text-sm text-gray-700">Contact</h4>
                         <div className="space-y-2 text-sm">
                           {viewVendor.contact_person && <p><span className="text-gray-500">Person:</span> {viewVendor.contact_person}</p>}
                           {viewVendor.phone && <p className="flex items-center gap-1"><Phone className="h-3.5 w-3.5 text-gray-400" />{viewVendor.phone}</p>}
-                          {viewVendor.email && <p className="flex items-center gap-1"><Mail className="h-3.5 w-3.5 text-gray-400" />{viewVendor.email}</p>}
+                          {viewVendor.email && <p className="flex items-center gap-1"><Mail className="h-3.5 w-3.5 shrink-0 text-gray-400" /><span className="min-w-0 [overflow-wrap:anywhere]">{viewVendor.email}</span></p>}
                           {viewVendor.address && <p className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-gray-400" />{viewVendor.address}</p>}
                         </div>
                       </div>

@@ -281,7 +281,7 @@ export default function ArchitectDashboard() {
 
               {/* Status Summary */}
               {sitePlans.length > 0 && (
-                <div className="grid grid-cols-4 gap-3 mt-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
                   {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
                     <div key={key} className={`rounded-lg p-3 text-center border ${cfg.color}`}>
                       <p className="text-xl font-bold">{sitePlans.filter(p => p.status === key).length}</p>

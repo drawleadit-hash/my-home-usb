@@ -691,3 +691,83 @@ html.has-app-sidebar.app-sidebar-collapsed { --app-sidebar-w: 5.5rem; }
 .dark [data-state="active"][class$="active]:text-slate-700"],
 .dark [data-state="active"][class*="active]:text-slate-800 "],
 .dark [data-state="active"][class$="active]:text-slate-800"] { color: hsl(35 8% 92%); }
+
+/* ================================================================
+ * SMALL SCREENS — shared rules for phones and small tablets
+ * ================================================================ */
+@layer components {
+  /* A grid with no column count for this width gets one column that can shrink.
+   * (The browser default, `auto`, lets a long name push the page sideways.) */
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 1023.98px) {
+  /* A table wider than its box scrolls inside the box. */
+  div:has(> table),
+  div.overflow-hidden:has(> table) { overflow-x: auto; }
+}
+
+@media (max-width: 767.98px) {
+  /* Tab strips laid out as 3+ equal columns squash their labels on a phone:
+   * let them scroll sideways at their natural width instead. */
+  [role="tablist"].grid:not(.grid-cols-2) {
+    display: flex;
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+  [role="tablist"].grid:not(.grid-cols-2) > [role="tab"] { flex: 1 0 auto; }
+
+  /* <table className="table-cards">: every row becomes a card. Each <td> takes
+   * its heading from data-label; `cell-full` spans the whole card. */
+  .table-cards,
+  .table-cards > tbody { display: block; width: 100%; }
+  .table-cards > thead { display: none; }
+  .table-cards > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem 0.75rem;
+    padding: 0.875rem 0.75rem;
+  }
+  .table-cards > tbody > tr > td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+  }
+  .table-cards > tbody > tr > td.cell-full,
+  .table-cards > tbody > tr > td[colspan] { grid-column: 1 / -1; }
+  .table-cards > tbody > tr > td[colspan] { text-align: center; }
+  .table-cards > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: hsl(var(--muted-foreground));
+  }
+}
+
+@media (max-width: 639.98px) {
+  /* Date pop-ups: quick ranges sit above the calendar, and two months stack. */
+  .date-pop {
+    flex-direction: column;
+    max-height: min(75vh, var(--radix-popover-content-available-height, 75vh));
+    overflow-y: auto;
+  }
+  .date-pop > :first-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem;
+    width: auto;
+    border-right-width: 0;
+    border-bottom-width: 1px;
+    border-radius: 0.75rem 0.75rem 0 0;
+  }
+  .date-pop > :first-child > button { width: auto; margin: 0; }
+  .date-pop .rdp > div { flex-direction: column; }
+
+  /* Entry tables inside pop-ups: keep the boxes wide enough to type in; the table scrolls. */
+  [role="dialog"] td input:not([type="checkbox"]):not([type="radio"]) { min-width: 6rem; }
+}

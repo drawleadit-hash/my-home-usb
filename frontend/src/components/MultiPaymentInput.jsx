@@ -93,8 +93,8 @@ export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial
   return (
     <div className="space-y-2" data-testid="multi-payment-input">
       {/* Summary Bar */}
-      <div className="flex items-center justify-between bg-gray-50 rounded-lg p-2 border">
-        <div className="flex items-center gap-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-gray-50 rounded-lg p-2 border">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <span className="text-gray-500">{allowPartial ? 'Balance' : 'Total'}: <span className="font-bold text-gray-800">{fmtCurrency(totalAmount)}</span></span>
           <span className="text-gray-400">|</span>
           <span className="text-gray-500">Entered: <span className={`font-bold ${isOver ? 'text-red-600' : totalEntered > 0 ? 'text-green-600' : 'text-orange-600'}`}>{fmtCurrency(totalEntered)}</span></span>

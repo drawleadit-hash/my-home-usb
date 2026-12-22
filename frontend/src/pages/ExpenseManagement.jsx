@@ -363,7 +363,7 @@ export default function ExpenseManagement() {
                             <Plus className="h-3 w-3 sm:h-4 sm:w-4" /><span className="hidden sm:inline">Add </span>Material
                           </Button>
                         </DialogTrigger>
-                        <DialogContent className="max-w-lg mx-4 sm:mx-auto">
+                        <DialogContent className="max-w-lg">
                           <DialogHeader>
                             <DialogTitle className="text-base sm:text-lg">New Material Request</DialogTitle>
                             <DialogDescription className="text-xs sm:text-sm">Create a material expense request</DialogDescription>
@@ -419,7 +419,7 @@ export default function ExpenseManagement() {
                             <Plus className="h-3 w-3 sm:h-4 sm:w-4" /><span className="hidden sm:inline">Add </span>Labour
                           </Button>
                         </DialogTrigger>
-                        <DialogContent className="max-w-lg mx-4 sm:mx-auto">
+                        <DialogContent className="max-w-lg">
                           <DialogHeader>
                             <DialogTitle className="text-base sm:text-lg">New Labour Expense</DialogTitle>
                             <DialogDescription className="text-xs sm:text-sm">Record labour work expense</DialogDescription>
@@ -487,7 +487,7 @@ export default function ExpenseManagement() {
                             <Plus className="h-3 w-3 sm:h-4 sm:w-4" /><span className="hidden sm:inline">Add </span>Vendor
                           </Button>
                         </DialogTrigger>
-                        <DialogContent className="max-w-lg mx-4 sm:mx-auto">
+                        <DialogContent className="max-w-lg">
                           <DialogHeader>
                             <DialogTitle className="text-base sm:text-lg">New Vendor/Service Expense</DialogTitle>
                             <DialogDescription className="text-xs sm:text-sm">Record vendor or service expense</DialogDescription>

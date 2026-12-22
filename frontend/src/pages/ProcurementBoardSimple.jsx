@@ -1560,9 +1560,9 @@ function RequestCard({ req, onClick, stockInfo = null }) {
               <p className="text-xs font-medium tabular-nums">{fmt(totalAmt)} / {fmt(paidAmt)}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 sm:shrink-0">
             {req.vendor_name && (
-              <span className="text-[11px] text-gray-600 whitespace-nowrap"><span className="text-gray-400 mr-1">Vendor:</span><strong>{req.vendor_name}</strong></span>
+              <span className="text-[11px] text-gray-600 min-w-0 break-words sm:whitespace-nowrap"><span className="text-gray-400 mr-1">Vendor:</span><strong>{req.vendor_name}</strong></span>
             )}
             {isActionable ? (
               <Button

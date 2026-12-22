@@ -707,11 +707,11 @@ const GMDashboard = () => {
                         re.status === 're_submitted' ? 'bg-orange-50 border-orange-200' : 'bg-gray-50'
                       }`}
                     >
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="flex items-center gap-2 mb-1">
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
                             {re.re_number && (
-                              <span className="font-mono text-xs bg-purple-100 text-purple-800 px-2 py-0.5 rounded">
+                              <span className="font-mono text-xs bg-purple-100 text-purple-800 px-2 py-0.5 rounded whitespace-nowrap">
                                 {re.re_number}
                               </span>
                             )}
@@ -728,7 +728,7 @@ const GMDashboard = () => {
                           </div>
                           <p className="text-sm text-gray-600">Client: {re.client_name}</p>
                           <p className="text-sm text-gray-500">Location: {re.location || '-'}</p>
-                          <div className="flex items-center gap-4 mt-2">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2">
                             <span className="text-sm">
                               <strong>Scope Items:</strong> {re.rough_scope_items?.length || 0}
                             </span>
@@ -740,7 +740,7 @@ const GMDashboard = () => {
                             </span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 flex-shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
                           <Button 
                             type="button"
                             size="sm" 
@@ -1152,7 +1152,7 @@ const GMDashboard = () => {
                       const isRejected = fe.status === 'rejected_by_gm';
                       return (
                         <div key={p.project_id} className="border rounded-lg p-4 hover:shadow-sm transition-shadow" data-testid={`fe-card-${p.project_id}`}>
-                          <div className="flex items-start justify-between gap-3 flex-wrap">
+                          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <h4 className="font-semibold">{p.name}</h4>
@@ -1173,7 +1173,7 @@ const GMDashboard = () => {
                                 </div>
                               )}
                             </div>
-                            <div className="flex flex-col sm:flex-row gap-2">
+                            <div className="flex flex-wrap gap-2 lg:shrink-0">
                               <Button size="sm" variant="outline" onClick={() => window.open(`/projects/${p.project_id}?tab=scope`, '_blank')} data-testid={`fe-view-${p.project_id}`}>
                                 <Eye className="h-3.5 w-3.5 mr-1" /> View FE
                               </Button>
@@ -1432,7 +1432,7 @@ const GMDashboard = () => {
                   <Card>
                     <CardContent className="p-4">
                       <h4 className="font-semibold mb-2 text-gray-700">Project Details</h4>
-                      <div className="grid grid-cols-4 gap-3 text-sm">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                         <div>
                           <span className="text-gray-500">Project Name:</span>
                           <p className="font-medium">{viewItem.project_name || '-'}</p>

@@ -942,7 +942,7 @@ export default function CREBoard() {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900" data-testid="cre-board-loading">
         <div className="max-w-7xl mx-auto px-4 py-6">
-          <div className="grid grid-cols-4 gap-4 mb-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
             {[...Array(4)].map((_, i) => <div key={i} className="bg-white rounded-lg border p-4 animate-pulse"><div className="h-4 bg-gray-200 rounded w-20 mb-2" /><div className="h-8 bg-gray-200 rounded w-12" /></div>)}
           </div>
           <div className="bg-white rounded-lg border p-8 animate-pulse"><div className="h-6 bg-gray-200 rounded w-64" /></div>
@@ -1306,9 +1306,9 @@ export default function CREBoard() {
                   <Card>
                     <CardContent className="p-3">
                       <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                           <Button size="sm" variant="outline" onClick={() => shiftPsMonth(-1)} data-testid="ps-prev-month">‹ Prev</Button>
-                          <div className="text-center min-w-[140px]">
+                          <div className="text-center min-w-[7.5rem] sm:min-w-[140px]">
                             <p className="text-lg font-bold text-gray-900" data-testid="ps-current-month">
                               {psAllMonths ? 'All Months' : `${MONTHS[psMonth - 1]} ${psYear}`}
                             </p>
@@ -1502,23 +1502,8 @@ export default function CREBoard() {
                                       />
                                     </td>
                                     <td className="px-4 py-2.5">
-                                      {e.project_id ? (
-                                        <button
-                                          type="button"
-                                          onClick={() => navigate(`/projects/${e.project_id}`)}
-                                          className="text-left group"
-                                          title="Open project details"
-                                          data-testid={`ps-open-project-${e.entry_id || e.stage_id}`}
-                                        >
-                                          <p className="font-medium text-red-700 group-hover:underline">{e.project_name}</p>
-                                          <p className="text-[11px] text-gray-400">{e.client_name || ''}</p>
-                                        </button>
-                                      ) : (
-                                        <>
-                                          <p className="font-medium">{e.project_name}</p>
-                                          <p className="text-[11px] text-gray-400">{e.client_name || ''}</p>
-                                        </>
-                                      )}
+                                      <p className="font-medium">{e.project_name}</p>
+                                      <p className="text-[11px] text-gray-400">{e.client_name || ''}</p>
                                     </td>
                                     <td className="px-4 py-2.5 text-sm">
                                       {e.stage_name}
@@ -1931,7 +1916,7 @@ export default function CREBoard() {
                           }} className="w-20" data-testid="input-num-cheques" />
                         </div>
                         {(form.cheque_details || []).map((cheque, idx) => (
-                          <div key={idx} className="grid grid-cols-4 gap-2 bg-white p-2 rounded" data-testid={`cheque-entry-${idx}`}>
+                          <div key={idx} className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-2 rounded" data-testid={`cheque-entry-${idx}`}>
                             <div><Label className="text-xs">Cheque #{idx + 1}</Label><Input value={cheque.cheque_number} onChange={(e) => { const c = [...(form.cheque_details || [])]; c[idx] = { ...c[idx], cheque_number: e.target.value }; setForm({ ...form, cheque_details: c }); }} placeholder="Number" className="text-xs" /></div>
                             <div><Label className="text-xs">Bank</Label><Input value={cheque.bank_name} onChange={(e) => { const c = [...(form.cheque_details || [])]; c[idx] = { ...c[idx], bank_name: e.target.value }; setForm({ ...form, cheque_details: c }); }} placeholder="Bank" className="text-xs" /></div>
                             <div><Label className="text-xs">Amount</Label><NumericInput value={cheque.amount} onChange={(e) => { const c = [...(form.cheque_details || [])]; c[idx] = { ...c[idx], amount: e.target.value }; setForm({ ...form, cheque_details: c }); }} placeholder="0" className="text-xs" /></div>
@@ -1975,7 +1960,7 @@ export default function CREBoard() {
             {/* Top tri-card kept only as a quick at-a-glance header. The
                 full stage breakdown (Pending / Allocated / Remaining /
                 Result) lives in the Smart Collect block below. */}
-            <div className="grid grid-cols-3 gap-3 bg-gray-50 p-3 rounded-lg">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-gray-50 p-3 rounded-lg max-sm:text-xs">
               <div><p className="text-xs text-gray-500">Stage Amount</p><p className="font-semibold">{formatCurrency(selectedPaymentStage?.amount)}</p></div>
               <div><p className="text-xs text-gray-500">Already Received</p><p className="font-semibold text-green-600">{formatCurrency(selectedPaymentStage?.amount_received || 0)}</p></div>
               <div><p className="text-xs text-gray-500">Balance</p><p className="font-semibold text-red-600">{formatCurrency((selectedPaymentStage?.amount || 0) - (selectedPaymentStage?.amount_received || 0))}</p></div>
@@ -2241,7 +2226,7 @@ export default function CREBoard() {
               {selectedDealRE && (
                 <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
                   <h4 className="font-semibold text-foreground flex items-center gap-2 mb-2"><FileText className="h-4 w-4" />Rough Estimate Reference</h4>
-                  <div className="grid grid-cols-4 gap-4 text-sm">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
                     <div><p className="text-xs text-purple-600">Project</p><p className="font-medium">{selectedDealRE.project_name}</p></div>
                     <div><p className="text-xs text-purple-600">Area</p><p className="font-medium">{selectedDealRE.sqft?.toLocaleString()} sqft</p></div>
                     <div><p className="text-xs text-purple-600">Timeline</p><p className="font-medium">{selectedDealRE.handover_months || 12} months</p></div>

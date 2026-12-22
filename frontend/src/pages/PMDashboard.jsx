@@ -667,7 +667,7 @@ export default function PMDashboard() {
                     { label: 'DLR Entry Count', value: dlrEntryCount, cls: 'bg-violet-50 border-violet-200 text-violet-700' },
                   ];
                   return (
-                    <div className="flex gap-1.5 sm:gap-3 px-4 pb-4 overflow-x-auto" data-testid="dlrdpr-summary-pills">
+                    <div className="grid grid-cols-3 gap-2 px-4 pb-4 md:flex md:gap-3" data-testid="dlrdpr-summary-pills">
                       {pills.map(p => (
                         <div key={p.label} className={`flex-1 min-w-0 flex flex-col items-center justify-center rounded-2xl px-2 py-3 sm:py-5 shadow-sm border ${p.cls}`}>
                           <span className="text-[9px] sm:text-xs font-medium text-center leading-tight">{p.label}</span>
@@ -696,7 +696,7 @@ export default function PMDashboard() {
                             <th className="px-3 py-2 text-left text-[10px] font-semibold text-gray-500 uppercase">Contractor</th>
                             <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Works Count</th>
                             <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Skilled</th>
-                            <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Semi-Skilled</th>
+                            <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase whitespace-nowrap">Semi-Skilled</th>
                             <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Unskilled</th>
                             <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Amount</th>
                           </tr>

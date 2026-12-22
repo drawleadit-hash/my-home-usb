@@ -25,6 +25,7 @@ import { AppHeader } from '../components/AppHeader';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
+import LabourAdvanceQueue from '../components/LabourAdvanceQueue';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 

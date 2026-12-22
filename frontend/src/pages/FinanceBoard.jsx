@@ -34,8 +34,8 @@ export default function FinanceBoard() {
     <div className="min-h-screen bg-gray-50 flex flex-col" data-testid="finance-board">
       <AppHeader user={user} headerActions={
         <Link to="/cashflow-engine">
-          <Button className="h-10 px-4 shadow-brand" data-testid="finance-cashflow-engine-btn">
-            <Zap className="h-4 w-4" /> Cashflow Engine
+          <Button className="h-10 px-3 shadow-brand sm:px-4" title="Cashflow Engine" aria-label="Cashflow Engine" data-testid="finance-cashflow-engine-btn">
+            <Zap className="h-4 w-4" /> <span className="hidden sm:inline">Cashflow Engine</span>
           </Button>
         </Link>
       } />

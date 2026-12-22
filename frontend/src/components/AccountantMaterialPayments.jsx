@@ -329,7 +329,7 @@ export default function AccountantMaterialPayments({ onRefresh, legacyExpenses =
                     </div>
                   );
                 })()}
-                <div className="flex justify-end items-center gap-2 mt-2">
+                <div className="flex flex-wrap justify-end items-center gap-2 mt-2">
                   <Button
                     size="sm"
                     variant="outline"

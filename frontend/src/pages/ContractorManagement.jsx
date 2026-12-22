@@ -353,8 +353,8 @@ export default function ContractorManagement() {
             {viewContractor && (
               <>
                 <DialogHeader>
-                  <div className="flex justify-between items-start">
-                    <div>
+                  <div className="flex flex-wrap justify-between items-start gap-2 text-left sm:pr-6">
+                    <div className="min-w-0">
                       <DialogTitle className="text-xl">{viewContractor.name}</DialogTitle>
                       <DialogDescription asChild>
                         <div className="flex items-center gap-2 mt-1">
@@ -375,13 +375,13 @@ export default function ContractorManagement() {
                   </TabsList>
 
                   <TabsContent value="details" className="mt-4">
-                    <div className="grid grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                       <div className="space-y-3">
                         <h4 className="font-semibold text-sm text-gray-700">Contact</h4>
                         <div className="space-y-2 text-sm">
                           {viewContractor.contact_person && <p><span className="text-gray-500">Person:</span> {viewContractor.contact_person}</p>}
                           {viewContractor.phone && <p className="flex items-center gap-1"><Phone className="h-3.5 w-3.5 text-gray-400" />{viewContractor.phone}</p>}
-                          {viewContractor.email && <p className="flex items-center gap-1"><Mail className="h-3.5 w-3.5 text-gray-400" />{viewContractor.email}</p>}
+                          {viewContractor.email && <p className="flex items-center gap-1"><Mail className="h-3.5 w-3.5 shrink-0 text-gray-400" /><span className="min-w-0 [overflow-wrap:anywhere]">{viewContractor.email}</span></p>}
                           {viewContractor.address && <p className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-gray-400" />{viewContractor.address}</p>}
                         </div>
                       </div>

@@ -204,7 +204,7 @@ export default function UserManagement() {
                   <Plus className="h-4 w-4" />Add User
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-md mx-4 sm:mx-auto">
+              <DialogContent className="max-w-md">
                 <DialogHeader>
                   <DialogTitle className="text-base sm:text-lg">{editingUser ? 'Edit User' : 'Add New User'}</DialogTitle>
                   <DialogDescription className="text-xs sm:text-sm">
@@ -368,7 +368,7 @@ export default function UserManagement() {
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
                                 </AlertDialogTrigger>
-                                <AlertDialogContent className="mx-4">
+                                <AlertDialogContent>
                                   <AlertDialogHeader>
                                     <AlertDialogTitle>Delete User</AlertDialogTitle>
                                     <AlertDialogDescription>

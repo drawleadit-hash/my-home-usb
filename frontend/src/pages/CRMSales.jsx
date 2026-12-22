@@ -1270,7 +1270,7 @@ export default function CRMSales() {
 
         {/* Search + Date Filter + View Toggle */}
         <div className="flex gap-3 mb-6 items-center flex-wrap">
-          <div className="relative flex-1 max-w-md">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <Input
               placeholder="Search leads..."
@@ -1314,7 +1314,7 @@ export default function CRMSales() {
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0 rounded-xl shadow-xl border-0" align="start">
-              <div className="flex">
+              <div className="date-pop flex">
                 <div className="w-32 border-r bg-gray-50 p-2 space-y-0.5 rounded-l-xl">
                   {[
                     { label: 'Today', fn: () => { const d = new Date().toISOString().split('T')[0]; setDateFilter(d); setDateFilterEnd(''); } },
@@ -1436,7 +1436,7 @@ export default function CRMSales() {
 
             {/* List Table */}
             <div className="w-full">
-              <table className="w-full table-fixed">
+              <table className="table-cards w-full table-fixed">
                 <thead className="bg-gray-50 border-b">
                   <tr>
                     <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[17%]">Lead</th>
@@ -1455,7 +1455,7 @@ export default function CRMSales() {
                       className="hover:bg-gray-50 cursor-pointer transition-colors"
                       onClick={() => openLeadDetail(lead)}
                     >
-                      <td className="px-2 py-2">
+                      <td className="cell-full px-2 py-2">
                         <div className="flex items-center gap-2">
                           <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-xs font-semibold flex-shrink-0">
                             {lead.name?.charAt(0)?.toUpperCase()}
@@ -1487,12 +1487,12 @@ export default function CRMSales() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="Contact" className="px-2 py-2">
                         <MaskedContact phone={lead.phone} email={lead.email} lost={isLeadLost(lead)} compact />
                       </td>
                       {/* Assigned — mirrors the Pre-Sales CRM column so Super Admin can
                           see at a glance who owns each sales lead. */}
-                      <td className="px-2 py-2">
+                      <td data-label="Assigned" className="px-2 py-2">
                         {lead.assigned_to_name ? (
                           <div className="flex items-center gap-1.5 min-w-0">
                             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-semibold flex-shrink-0">
@@ -1504,18 +1504,19 @@ export default function CRMSales() {
                           <span className="text-xs text-gray-400">—</span>
                         )}
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="Stage" className="px-2 py-2">
                         <Badge 
                           variant="outline" 
-                          className="text-[10px] px-1.5 truncate"
+                          className="text-[10px] px-1.5 max-w-full"
                           style={{ borderColor: stages.find(s => s.stage_id === lead.current_stage_id)?.color }}
+                          title={getStageName(lead.current_stage_id)}
                         >
-                          {getStageName(lead.current_stage_id)?.substring(0, 12)}
+                          <span className="truncate">{getStageName(lead.current_stage_id)}</span>
                         </Badge>
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="RE Status" className="px-2 py-2">
                         {lead.re_project_id ? (
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1">
                             <Badge 
                               className="bg-purple-100 text-purple-700 text-[10px] px-1.5 cursor-pointer"
                               onClick={(e) => { e.stopPropagation(); handleViewREProject(lead.re_project_id); }}
@@ -1532,7 +1533,7 @@ export default function CRMSales() {
                           <span className="text-xs text-gray-400">-</span>
                         )}
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="Created" className="px-2 py-2">
                         <span className="text-xs text-gray-500">
                           {new Date(lead.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })} {new Date(lead.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                         </span>
@@ -1558,7 +1559,7 @@ export default function CRMSales() {
                           );
                         })()}
                       </td>
-                      <td className="px-2 py-2 text-right">
+                      <td className="cell-full px-2 py-2 text-right">
                         <div className="flex flex-wrap items-center gap-1 justify-end">
                           {/* Follow-up Record / New buttons */}
                           {lead.current_stage_id === 'stg_sales_followup' && (
@@ -2012,14 +2013,14 @@ export default function CRMSales() {
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col p-0">
           <div className="overflow-y-auto flex-1 px-6 pt-6">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-3">
+            <DialogTitle className="flex flex-wrap items-center gap-3 text-left sm:flex-nowrap">
 
-              <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-white font-bold">
+              <div className="w-10 h-10 shrink-0 rounded-full bg-primary flex items-center justify-center text-white font-bold">
                 {selectedLead?.name?.charAt(0)?.toUpperCase()}
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <span>{selectedLead?.name}</span>
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex flex-wrap items-center gap-2 mt-1">
                   <Badge variant="outline" className="text-xs">{getStageName(selectedLead?.current_stage_id)}</Badge>
                   {(leadDetail || selectedLead)?.appointment && (
                     <Badge className="bg-green-100 text-green-700 text-xs">
@@ -2028,7 +2029,7 @@ export default function CRMSales() {
                   )}
                 </div>
               </div>
-              <div className="ml-auto flex items-center gap-1">
+              <div className="ml-auto flex items-center gap-1 max-sm:w-full max-sm:justify-end">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -2198,7 +2199,7 @@ export default function CRMSales() {
                   )}
                   
                   <div className="grid grid-cols-2 gap-3">
-                    {selectedLead.email && (<div><Label className="text-xs text-gray-500">Email</Label><p className="text-sm flex items-center gap-1"><Mail className="h-3 w-3 text-gray-400" /> {selectedLead.email}</p></div>)}
+                    {selectedLead.email && (<div><Label className="text-xs text-gray-500">Email</Label><p className="text-sm flex items-center gap-1"><Mail className="h-3 w-3 shrink-0 text-gray-400" /> <span className="min-w-0 [overflow-wrap:anywhere]">{selectedLead.email}</span></p></div>)}
                     {selectedLead.phone && (<div><Label className="text-xs text-gray-500">Phone</Label><p className="text-sm flex items-center gap-1"><Phone className="h-3 w-3 text-gray-400" /> {selectedLead.phone}</p></div>)}
                     {selectedLead.alternative_phone && (<div><Label className="text-xs text-gray-500">Alt. Phone</Label><p className="text-sm flex items-center gap-1"><Phone className="h-3 w-3 text-gray-300" /> {selectedLead.alternative_phone}</p></div>)}
                     {selectedLead.address && (<div className="col-span-2"><Label className="text-xs text-gray-500">Address</Label><p className="text-sm">{[selectedLead.address, selectedLead.city, selectedLead.location].filter(Boolean).join(', ')}</p></div>)}
@@ -2886,7 +2887,7 @@ export default function CRMSales() {
               <Card>
                 <CardContent className="p-4">
                   <h4 className="font-semibold mb-2">Project Details</h4>
-                  <div className="grid grid-cols-4 gap-3 text-sm">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                     <div>
                       <span className="text-gray-500">Project Name:</span>
                       <p className="font-medium">{selectedREProject.project_name || '-'}</p>
@@ -3683,7 +3684,7 @@ export default function CRMSales() {
               {convertDealRE && (
                 <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
                   <h4 className="font-semibold text-foreground flex items-center gap-2 mb-2"><FileText className="h-4 w-4" />Rough Estimate Reference</h4>
-                  <div className="grid grid-cols-4 gap-4 text-sm">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
                     <div><p className="text-xs text-purple-600">Project</p><p className="font-medium">{convertDealRE.project_name}</p></div>
                     <div><p className="text-xs text-purple-600">Area</p><p className="font-medium">{convertDealRE.sqft?.toLocaleString()} sqft</p></div>
                     <div><p className="text-xs text-purple-600">Timeline</p><p className="font-medium">{convertDealRE.handover_months || 12} months</p></div>

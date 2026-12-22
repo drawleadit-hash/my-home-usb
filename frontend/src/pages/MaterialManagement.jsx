@@ -185,7 +185,7 @@ export default function MaterialManagement() {
                   <Plus className="h-4 w-4" /> Add Material
                 </Button>
               </DialogTrigger>
-              <DialogContent className="sm:max-w-lg mx-4 sm:mx-auto">
+              <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
                   <DialogTitle>{editingMaterial ? 'Edit Material' : 'Add New Material'}</DialogTitle>
                   <DialogDescription>
@@ -329,7 +329,7 @@ export default function MaterialManagement() {
                                 <Trash2 className="h-4 w-4" />
                               </Button>
                             </AlertDialogTrigger>
-                            <AlertDialogContent className="mx-4">
+                            <AlertDialogContent>
                               <AlertDialogHeader>
                                 <AlertDialogTitle>Delete Material</AlertDialogTitle>
                                 <AlertDialogDescription>

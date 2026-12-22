@@ -20,7 +20,8 @@ const TabsList = React.forwardRef(({ className, ...props }, ref) => (
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex h-auto items-center gap-2 text-muted-foreground",
+      // Too many tabs for the screen: the strip scrolls sideways, the page does not.
+      "inline-flex h-auto max-w-full items-center gap-2 overflow-x-auto text-muted-foreground scrollbar-hide",
       className
     )}
     {...props} />

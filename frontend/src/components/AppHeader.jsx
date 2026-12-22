@@ -671,14 +671,14 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
                 </Button>
               )}
               <div
-                className={`flex shrink-0 cursor-pointer items-center gap-2.5 ${hasSidebar ? 'lg:hidden' : ''}`}
+                className={`flex cursor-pointer items-center gap-2.5 ${backTo ? 'shrink-0' : "h-9 min-w-0 flex-wrap content-start overflow-hidden before:-mr-2.5 before:h-9 before:w-0 before:content-['']"} ${hasSidebar ? 'lg:hidden' : ''}`}
                 onClick={goHome}
                 data-testid={hasSidebar ? 'header-brand-mobile' : 'header-brand'}
               >
                 <AppMark branding={branding} className="h-8 w-8 shrink-0" />
-                <div className={`min-w-0 leading-tight ${backTo ? 'hidden sm:block' : ''}`}>
+                <div className={`leading-tight ${backTo ? 'hidden min-w-0 sm:block' : 'min-w-[3.25rem] flex-1'}`}>
                   <span className="block max-w-[11rem] truncate text-[15px] font-bold tracking-tight text-foreground sm:max-w-[18rem]" title={appName}>{appName}</span>
-                  <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-primary-strong">
+                  <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-primary-strong">
                     {roleLabel(role)}
                   </span>
                 </div>
@@ -695,8 +695,8 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
                 </Button>
               )}
               {hasSidebar && (
-                <div className="hidden min-w-0 lg:block">
-                  <p className="flex min-w-0 items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                <div className="hidden min-w-0 overflow-hidden lg:block">
+                  <p className={`${headerActions ? 'hidden xl:flex' : 'flex'} min-w-0 items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground`}>
                     <span className="truncate">{pageParent}</span>
                     <span className="h-1 w-1 shrink-0 rounded-full bg-ink-300" aria-hidden="true" />
                     <span className="shrink-0 text-primary-strong" data-testid="header-financial-year">Financial Year {financialYear()}</span>
@@ -707,16 +707,16 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
             </div>
 
             {/* Right: lookup · page actions · theme · notifications · profile */}
-            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-0.5 min-[375px]:gap-1 sm:gap-2">
               {role === 'super_admin' && <USBLookupBar />}
               {headerActions}
               {(headerActions || role === 'super_admin') && <div className="mx-1 hidden h-6 w-px bg-border sm:block" />}
-              <AttendanceClock role={role} />
+              <AttendanceClock role={role} compact={!!headerActions} />
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={toggleTheme}
-                className="h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"
+                className="h-8 w-8 rounded-full text-muted-foreground hover:text-foreground max-[359px]:hidden sm:h-9 sm:w-9"
                 data-testid="header-theme-toggle"
                 title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
                 aria-label="Toggle theme"
@@ -727,7 +727,7 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
                 variant="ghost"
                 size="icon"
                 onClick={() => navigate('/notifications')}
-                className="relative h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"
+                className="relative h-8 w-8 rounded-full text-muted-foreground hover:text-foreground sm:h-9 sm:w-9"
                 data-testid="header-notifications"
                 aria-label="Notifications"
               >

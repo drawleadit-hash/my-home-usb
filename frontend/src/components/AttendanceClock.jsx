@@ -18,7 +18,7 @@ const PILL = {
   break: 'border-[#FEDF89] bg-[#FFFAEB] text-[#B54708] dark:border-[#B54708]/50 dark:bg-[#B54708]/15 dark:text-[#FEC84B]',
   done: 'border-border bg-muted text-muted-foreground',
 };
-const BTN = 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:px-3';
+const BTN = 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-1.5 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 min-[375px]:px-2 sm:px-3';
 
 const fmtClock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).toUpperCase() : '');
 const fmtDur = (mins) => {
@@ -54,7 +54,10 @@ function getPosition() {
 }
 
 /** Check In · Break Out / Break In · Clock Out, with GPS on every punch. */
-export default function AttendanceClock({ role }) {
+export default function AttendanceClock({ role, compact = false }) {
+  // `compact` = the page adds its own header buttons, so wait for a wider screen before showing words.
+  const detailCls = compact ? 'hidden xl:inline' : 'hidden sm:inline';
+  const labelCls = compact ? 'hidden xl:inline' : 'hidden md:inline';
   const enabled = !!role && !NON_EMPLOYEE_ROLES.has(role);
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(null); // 'check-in' | 'break-start' | 'break-end' | 'check-out'
@@ -131,7 +134,7 @@ export default function AttendanceClock({ role }) {
     return (
       <span className={`${BTN} cursor-default ${PILL.done}`} data-testid="attendance-done" title={`In ${fmtClock(status.check_in_time)} · Out ${fmtClock(status.check_out_time)} · Break ${fmtDur(brkMins)}`}>
         <CheckCircle2 className="h-4 w-4" />
-        <span className="hidden sm:inline">Out {fmtClock(status.check_out_time)} ·</span>
+        <span className={detailCls}>Out {fmtClock(status.check_out_time)} ·</span>
         <span>{fmtDur(workedMins)}</span>
       </span>
     );
@@ -139,17 +142,17 @@ export default function AttendanceClock({ role }) {
 
   // ── Working / on break ──
   return (
-    <div className="flex items-center gap-1.5 sm:gap-2" data-testid="attendance-clock">
+    <div className="flex items-center gap-1 sm:gap-2" data-testid="attendance-clock">
       {status.on_break ? (
         <span className={`${BTN} cursor-default ${PILL.break}`} data-testid="attendance-status" title={`Checked in ${fmtClock(status.check_in_time)} · worked ${fmtDur(workedMins)}`}>
-          <Coffee className="h-4 w-4" />
-          <span className="hidden sm:inline">On Break ·</span>
+          <Coffee className="hidden h-4 w-4 sm:block" />
+          <span className={detailCls}>On Break ·</span>
           <span>{fmtDur(currentBreakMins)}</span>
         </span>
       ) : (
         <span className={`${BTN} cursor-default ${PILL.working}`} data-testid="attendance-status" title={brkMins ? `Breaks today: ${fmtDur(brkMins)}` : 'Worked time excludes breaks'}>
-          <LogIn className="h-4 w-4" />
-          <span className="hidden sm:inline">In {fmtClock(status.check_in_time)} ·</span>
+          <LogIn className="hidden h-4 w-4 sm:block" />
+          <span className={detailCls}>In {fmtClock(status.check_in_time)} ·</span>
           <span>{fmtDur(workedMins)}</span>
         </span>
       )}
@@ -162,9 +165,10 @@ export default function AttendanceClock({ role }) {
           className={`${BTN} ${PILL.working} hover:brightness-95`}
           data-testid="attendance-break-end"
           title="End break"
+          aria-label="End break"
         >
           {busy === 'break-end' ? spin : <Play className="h-4 w-4" />}
-          <span className="hidden md:inline">Break In</span>
+          <span className={labelCls}>Break In</span>
         </button>
       ) : (
         <button
@@ -174,9 +178,10 @@ export default function AttendanceClock({ role }) {
           className={`${BTN} border-[#FEDF89] bg-card text-[#B54708] hover:bg-[#FFFAEB] dark:border-[#B54708]/50 dark:text-[#FEC84B] dark:hover:bg-[#B54708]/15`}
           data-testid="attendance-break-start"
           title="Start a break"
+          aria-label="Start a break"
         >
           {busy === 'break-start' ? spin : <Coffee className="h-4 w-4" />}
-          <span className="hidden md:inline">Break Out</span>
+          <span className={labelCls}>Break Out</span>
         </button>
       )}
 
@@ -187,9 +192,10 @@ export default function AttendanceClock({ role }) {
         className={`${BTN} border-border bg-card text-muted-foreground hover:border-red-200 hover:bg-red-50 hover:text-red-600`}
         data-testid="attendance-check-out"
         title="Clock out for the day"
+        aria-label="Clock out for the day"
       >
         {busy === 'check-out' ? spin : <LogOut className="h-4 w-4" />}
-        <span className="hidden md:inline">Clock Out</span>
+        <span className={labelCls}>Clock Out</span>
       </button>
 
       <AlertDialog open={confirmOut} onOpenChange={setConfirmOut}>

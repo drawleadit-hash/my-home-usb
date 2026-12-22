@@ -682,7 +682,7 @@ export default function HRPortal() {
           {/* ===== EMPLOYEE PROFILES TAB ===== */}
           <TabsContent value="employees">
             {/* Active / Left Employees Toggle */}
-            <div className="flex gap-2 mb-4">
+            <div className="flex flex-wrap gap-2 mb-4">
               <button type="button" onClick={() => setEmpListView('active')} data-testid="emp-view-active" className={tabChipClass(empListView === 'active')}>
                 <Users className="h-4 w-4" /> Active Employees ({staff.filter(s => s.status === 'active').length})
               </button>
@@ -1774,10 +1774,10 @@ function AttendanceTab({ monthlyAtt, attMonth, attYear, setAttMonth, setAttYear,
 function LeaveTab({ requests, filter, setFilter, onAction }) {
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">{['pending', 'approved', 'rejected', ''].map(f => (
+      <div className="flex flex-wrap gap-2">{['pending', 'approved', 'rejected', ''].map(f => (
         <Button key={f} variant={filter === f ? 'default' : 'outline'} size="sm" onClick={() => setFilter(f)} data-testid={`leave-filter-${f || 'all'}`}>{f ? f.charAt(0).toUpperCase() + f.slice(1) : 'All'}</Button>
       ))}</div>
-      <Card><CardContent className="p-0"><table className="w-full text-sm">
+      <Card><CardContent className="overflow-x-auto p-0"><table className="w-full text-sm">
         <thead className="bg-gray-50 border-b"><tr>
           <th className="px-4 py-3 text-left text-xs font-semibold">Employee</th><th className="px-4 py-3 text-left text-xs font-semibold">Type</th>
           <th className="px-4 py-3 text-left text-xs font-semibold">Dates</th><th className="px-4 py-3 text-center text-xs font-semibold">Days</th>
@@ -1861,7 +1861,7 @@ function PayslipView({ data }) {
         <p className="text-sm text-gray-500">{company?.address}</p>
         <div className="mt-2 bg-amber-50 border border-amber-200 rounded-lg py-2"><p className="font-semibold text-amber-800">Payslip for {monthName} {p?.year}</p></div>
       </div>
-      <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm border-b pb-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-sm border-b pb-4">
         <div className="flex justify-between"><span className="text-gray-500">Name:</span><span className="font-medium">{p?.staff_name}</span></div>
         <div className="flex justify-between"><span className="text-gray-500">Employee Code:</span><span className="font-medium">{p?.employee_code}</span></div>
         <div className="flex justify-between"><span className="text-gray-500">Department:</span><span className="font-medium">{p?.department}</span></div>
@@ -1871,7 +1871,7 @@ function PayslipView({ data }) {
       </div>
       <div className="border-b pb-4">
         <h4 className="font-semibold text-gray-700 mb-2">Attendance Summary</h4>
-        <div className="grid grid-cols-4 gap-2 text-sm">
+        <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
           <div className="bg-gray-50 p-2 rounded text-center"><p className="text-xs text-gray-500">Working Days</p><p className="font-bold">{p?.working_days}</p></div>
           <div className="bg-green-50 p-2 rounded text-center"><p className="text-xs text-gray-500">Net Present</p><p className="font-bold text-green-600">{p?.net_days_present}</p></div>
           <div className="bg-red-50 p-2 rounded text-center"><p className="text-xs text-gray-500">LOP Days</p><p className="font-bold text-red-600">{p?.lop_days}</p></div>
@@ -2008,8 +2008,8 @@ function SettingsTab({ settings, setSettings, onSave, user }) {
 
       <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><Clock className="h-5 w-5" />Department Timings</CardTitle></CardHeader>
         <CardContent><div className="space-y-3">{Object.entries(settings.department_timings || {}).map(([dept, timing]) => (
-          <div key={dept} className="grid grid-cols-4 gap-3 items-center">
-            <Label className="font-medium">{dept}</Label>
+          <div key={dept} className="grid grid-cols-3 gap-2 items-center sm:grid-cols-4 sm:gap-3">
+            <Label className="col-span-3 font-medium sm:col-span-1">{dept}</Label>
             <div><Label className="text-xs text-gray-500">Start</Label><Input type="time" value={timing.start || ''} onChange={e => updateTiming(dept, 'start', e.target.value)} /></div>
             <div><Label className="text-xs text-gray-500">End</Label><Input type="time" value={timing.end || ''} onChange={e => updateTiming(dept, 'end', e.target.value)} /></div>
             <div><Label className="text-xs text-gray-500">Grace (min)</Label><Input type="number" value={timing.grace_minutes || 0} onChange={e => updateTiming(dept, 'grace_minutes', e.target.value)} /></div>

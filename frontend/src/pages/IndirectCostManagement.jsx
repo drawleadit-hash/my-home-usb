@@ -190,7 +190,7 @@ export default function IndirectCostManagement() {
       <AppHeader user={user} />
       <div className="max-w-7xl mx-auto px-4 py-6 sm:px-6">
         {/* Page Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
             <h1 className="text-xl font-bold text-gray-900">Indirect Cost Management</h1>
             <p className="text-sm text-gray-500">{100 - (bo?.indirect_cost_percent || 20)}% Direct / {bo?.indirect_cost_percent || 20}% Indirect+Profit per project</p>

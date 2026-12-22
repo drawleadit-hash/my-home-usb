@@ -304,7 +304,7 @@ export default function PayApprovalDialog({ open, onOpenChange, reqType, request
             {/* Live math summary */}
             <Card className={`${isExact ? 'bg-emerald-50 border-emerald-300' : isOver ? 'bg-blue-50 border-blue-300' : 'bg-amber-50 border-amber-300'} border-2`}>
               <CardContent className="p-3">
-                <div className="grid grid-cols-4 gap-2 text-sm">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
                   <div className="text-center bg-white rounded-md p-2">
                     <p className="text-[10px] text-gray-500 uppercase">Vendor Suspense</p>
                     {(() => {
@@ -450,7 +450,7 @@ function LegEditor({ leg, idx, canRemove, ctx, allCheques, claimedByOther, updat
   return (
     <Card className="border-l-4 border-l-emerald-400">
       <CardContent className="p-3 space-y-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
           <Badge className="bg-emerald-600 text-white text-[10px]">Leg {idx + 1}</Badge>
           <Select value={leg.method} onValueChange={(v) => update({ method: v, chequeIds: [], transactionId: '', denoms: {}, amount: '' })}>
             <SelectTrigger className="h-8 text-xs w-44" data-testid={`leg-method-${idx}`}>
@@ -462,7 +462,7 @@ function LegEditor({ leg, idx, canRemove, ctx, allCheques, claimedByOther, updat
               ))}
             </SelectContent>
           </Select>
-          <div className="flex items-center gap-2 flex-1">
+          <div className="flex min-w-0 items-center gap-2 max-sm:order-last max-sm:w-full sm:flex-1">
             <Label className="text-xs text-gray-500">Amount</Label>
             <Input
               type="number"
@@ -471,7 +471,7 @@ function LegEditor({ leg, idx, canRemove, ctx, allCheques, claimedByOther, updat
               value={leg.amount}
               onChange={e => update({ amount: e.target.value })}
               disabled={leg.method === 'cheque'}
-              className="h-8 text-xs w-36"
+              className="h-8 text-xs min-w-0 flex-1 sm:w-36 sm:flex-none"
               data-testid={`leg-amount-${idx}`}
             />
             {leg.method === 'cheque' && <span className="text-[10px] text-gray-400 italic">auto = cheques total</span>}

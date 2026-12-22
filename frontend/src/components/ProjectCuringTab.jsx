@@ -65,7 +65,7 @@ export default function ProjectCuringTab({ projectId, projectName, user }) {
   return (
     <div data-testid="project-curing-tab">
       <Card>
-        <CardHeader className="p-3 sm:p-6 flex flex-row items-center justify-between">
+        <CardHeader className="p-3 sm:p-6 flex flex-row flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle className="text-base sm:text-lg flex items-center gap-2 text-foreground">
               <Video className="h-5 w-5" /> Curing Video Log

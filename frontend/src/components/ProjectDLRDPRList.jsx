@@ -119,7 +119,7 @@ const ProjectDLRDPRList = ({ projectId }) => {
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-auto p-0 rounded-xl shadow-xl border-0" align="end">
-            <div className="flex">
+            <div className="date-pop flex">
               <div className="w-32 border-r bg-gray-50 p-2 space-y-0.5 rounded-l-xl">
                 {presets.map(p => (
                   <button

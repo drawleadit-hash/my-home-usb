@@ -907,7 +907,7 @@ function ApproveReviewDialog({ state, onCancel, onSubmit, onRevision, onReject, 
                         </table>
                       </>
                     ) : (
-                      <div className="grid grid-cols-4 gap-2 mt-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-1.5">
                         <div>
                           <p className="text-[9px] uppercase text-gray-500">Diameter</p>
                           <p className="font-bold text-sm text-slate-800">Ø {req.steel_specs.diameter_mm} mm</p>

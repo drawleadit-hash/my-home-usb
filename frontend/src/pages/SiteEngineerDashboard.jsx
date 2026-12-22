@@ -1410,7 +1410,7 @@ export default function SiteEngineerDashboard() {
                               <th className="px-3 py-2 text-left text-[10px] font-semibold text-gray-500 uppercase">Contractor</th>
                               <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Works Count</th>
                               <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Skilled</th>
-                              <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Semi-Skilled</th>
+                              <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase whitespace-nowrap">Semi-Skilled</th>
                               <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Unskilled</th>
                               <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Amount</th>
                             </tr>
@@ -2589,7 +2589,7 @@ export default function SiteEngineerDashboard() {
 
               {/* PETROL ALLOWANCE */}
               <TabsContent value="petrol_allowance" data-testid="petrol-allowance-tab">
-                <div className="flex justify-between items-center mb-3">
+                <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
                   <p className="text-xs text-gray-500">Petrol allowance requests go directly to Accountant.</p>
                   <Button size="sm" className="bg-primary hover:bg-primary-hover h-8 text-xs" onClick={() => { setPetrolDialog(true); setPetrolAmount(''); setPetrolKm(''); }} data-testid="req-petrol-btn">
                     <Plus className="h-3.5 w-3.5 mr-1" /> Request Petrol Allowance

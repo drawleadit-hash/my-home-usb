@@ -776,7 +776,7 @@ export default function CRMPreSales() {
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0 rounded-xl shadow-xl border-0" align="start">
-              <div className="flex">
+              <div className="date-pop flex">
                 {/* Quick Presets - Left sidebar */}
                 <div className="w-32 border-r bg-gray-50 p-2 space-y-0.5 rounded-l-xl">
                   {[
@@ -866,7 +866,7 @@ export default function CRMPreSales() {
           )}
 
           {/* View Toggle */}
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             <Button
               size="sm"
               onClick={() => setCreateLeadDialog(true)}
@@ -943,7 +943,7 @@ export default function CRMPreSales() {
 
             {/* List Table */}
             <div className="w-full">
-              <table className="w-full table-fixed">
+              <table className="table-cards w-full table-fixed">
                 <thead className="bg-gray-50 border-b">
                   <tr>
                     <th className="px-2 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[16%]">Lead</th>
@@ -964,7 +964,7 @@ export default function CRMPreSales() {
                       onClick={() => openLeadDetail(lead)}
                       data-testid={(lead.tags || []).includes('client_office_visit') ? 'client-office-visit-lead-row' : undefined}
                     >
-                      <td className="px-2 py-2">
+                      <td className="cell-full px-2 py-2">
                         <div className="flex items-center gap-2">
                           <div className="w-8 h-8 rounded-full bg-gray-800 flex items-center justify-center text-white text-xs font-semibold flex-shrink-0">
                             {lead.name?.charAt(0)?.toUpperCase()}
@@ -980,15 +980,15 @@ export default function CRMPreSales() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="Contact" className="px-2 py-2">
                         <MaskedContact phone={lead.phone} email={lead.email} lost={isLeadLost(lead)} compact />
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="Source" className="px-2 py-2">
                         <Badge className={`text-[10px] px-1.5 truncate ${SOURCE_COLORS[lead.source] || SOURCE_COLORS.other}`}>
                           {lead.source?.replace('_', ' ').substring(0, 10)}
                         </Badge>
                       </td>
-                      <td className="px-2 py-2" data-testid={`lead-assignee-${lead.lead_id}`}>
+                      <td data-label="Assigned" className="px-2 py-2" data-testid={`lead-assignee-${lead.lead_id}`}>
                         {lead.assigned_to_name ? (
                           <div className="flex items-center gap-1.5 min-w-0">
                             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0" title={lead.assigned_to_name}>
@@ -1000,13 +1000,14 @@ export default function CRMPreSales() {
                           <span className="text-[10px] text-gray-300 italic">Unassigned</span>
                         )}
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="Stage" className="px-2 py-2">
                         <Badge 
                           variant="outline" 
-                          className="text-[10px] px-1.5 truncate"
+                          className="text-[10px] px-1.5 max-w-full"
                           style={{ borderColor: stages.find(s => s.stage_id === lead.current_stage_id)?.color }}
+                          title={getStageName(lead.current_stage_id)}
                         >
-                          {getStageName(lead.current_stage_id)?.substring(0, 12)}
+                          <span className="truncate">{getStageName(lead.current_stage_id)}</span>
                         </Badge>
                         {lead.current_stage_id === 'stg_appointment' && lead.appointment_date && (
                           <div className="mt-1 flex items-center gap-1 text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1 py-0.5 w-fit" data-testid={`appt-date-list-${lead.lead_id}`}>
@@ -1015,7 +1016,7 @@ export default function CRMPreSales() {
                           </div>
                         )}
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="Follow-up" className="px-2 py-2">
                         {(() => {
                           const pendingFups = (lead.follow_ups || []).filter(f => !f.completed);
                           const lastFup = (lead.follow_ups || []).slice(-1)[0];
@@ -1041,13 +1042,13 @@ export default function CRMPreSales() {
                           );
                         })()}
                       </td>
-                      <td className="px-2 py-2">
+                      <td data-label="Created" className="px-2 py-2">
                         <span className="text-xs text-gray-500">
                           {new Date(lead.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })}
                         </span>
                       </td>
-                      <td className="px-2 py-2 text-center">
-                        <div className="flex items-center justify-center gap-1">
+                      <td className="cell-full px-2 py-2 text-center">
+                        <div className="flex items-center justify-end md:justify-center gap-1">
                           {lead.current_stage_id === 'stg_follow_up' && (
                             <>
                               {/* Show Record button if there's a pending follow-up */}
@@ -1304,7 +1305,7 @@ export default function CRMPreSales() {
       <Dialog open={createLeadDialog} onOpenChange={setCreateLeadDialog}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between">
+            <DialogTitle className="flex items-center justify-between gap-2 sm:pr-6">
               <span>Add New Lead</span>
               <Button 
                 variant="outline" 
@@ -1613,14 +1614,14 @@ export default function CRMPreSales() {
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col p-0">
           <div className="overflow-y-auto flex-1 px-6 pt-6">
           <DialogHeader>
-            <DialogTitle className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-gray-800 flex items-center justify-center text-white text-xl font-bold">
+            <DialogTitle className="flex flex-wrap items-center justify-between gap-2 text-left sm:flex-nowrap sm:pr-6">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="w-12 h-12 shrink-0 rounded-full bg-gray-800 flex items-center justify-center text-white text-xl font-bold">
                   {selectedLead?.name?.charAt(0)?.toUpperCase()}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-xl font-bold">{selectedLead?.name}</h3>
-                  <div className="flex items-center gap-2 mt-1">
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
                     <Badge className={SOURCE_COLORS[selectedLead?.source] || SOURCE_COLORS.other}>
                       {selectedLead?.source}
                     </Badge>
@@ -1677,11 +1678,11 @@ export default function CRMPreSales() {
                   <CardHeader className="pb-2">
                     <CardTitle className="text-sm font-medium text-gray-600">Contact Information</CardTitle>
                   </CardHeader>
-                  <CardContent className="grid grid-cols-2 gap-4">
+                  <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                     {selectedLead.email && (
                       <div className="flex items-center gap-2">
-                        <Mail className="h-4 w-4 text-gray-400" />
-                        <span className="text-sm">{selectedLead.email}</span>
+                        <Mail className="h-4 w-4 shrink-0 text-gray-400" />
+                        <span className="text-sm min-w-0 [overflow-wrap:anywhere]">{selectedLead.email}</span>
                       </div>
                     )}
                     {selectedLead.phone && (
@@ -1697,8 +1698,8 @@ export default function CRMPreSales() {
                       </div>
                     )}
                     {(selectedLead.address || selectedLead.city || selectedLead.location) && (
-                      <div className="flex items-center gap-2 col-span-2">
-                        <MapPin className="h-4 w-4 text-gray-400" />
+                      <div className="flex items-center gap-2 sm:col-span-2">
+                        <MapPin className="h-4 w-4 shrink-0 text-gray-400" />
                         <span className="text-sm">{[selectedLead.address, selectedLead.city, selectedLead.state, selectedLead.location].filter(Boolean).join(', ')}</span>
                       </div>
                     )}

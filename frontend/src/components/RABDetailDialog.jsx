@@ -248,7 +248,7 @@ export function RABDetailDialog({ open, onOpenChange, projectId, workOrderId, hi
             {/* Footer summary — pinned at bottom of content area. Shows this
                 bill's own stage totals when a single RAB is highlighted;
                 otherwise the work-order-wide ladder summary. */}
-            <div className="mt-2 rounded-lg bg-violet-600 text-white p-2.5 grid grid-cols-4 gap-2 shrink-0">
+            <div className="mt-2 rounded-lg bg-violet-600 text-white p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
               {stageTotals ? (
                 <>
                   <FooterTile label="Stage Total" value={inr(stageTotals.stageTotal)} />

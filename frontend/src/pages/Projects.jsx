@@ -503,7 +503,7 @@ export default function Projects({ embedded = false }) {
                         <td className="px-6 py-4 font-semibold text-gray-900">
                           {project?.fe?.status === 'approved'
                             ? <>₹{((project.total_value || 0) / 100000).toFixed(2)}L</>
-                            : <span className="text-gray-400">— <span className="text-[10px] text-amber-700 ml-1">pending client approval</span></span>}
+                            : <span className="text-gray-400">— <span className="block whitespace-nowrap text-[10px] text-amber-700">pending client approval</span></span>}
                         </td>
                         <td className="px-6 py-4 text-green-600 font-medium">₹{((project.total_received || 0) / 100000).toFixed(2)}L</td>
                         <td className="px-6 py-4 text-gray-700">₹{((project.total_spent || 0) / 100000).toFixed(2)}L</td>

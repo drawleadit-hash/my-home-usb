@@ -491,10 +491,10 @@ export default function Income({ embedded = false }) {
                         </td>
                         <td className="px-4 py-4 text-sm">
                           {entry.cheque_number && (
-                            <span className="text-gray-600">Chq: {entry.cheque_number}</span>
+                            <span className="block whitespace-nowrap text-gray-600">Chq: {entry.cheque_number}</span>
                           )}
                           {entry.reference_number && (
-                            <span className="text-gray-600">Ref: {entry.reference_number}</span>
+                            <span className="block whitespace-nowrap text-gray-600">Ref: {entry.reference_number}</span>
                           )}
                           {!entry.cheque_number && !entry.reference_number && '-'}
                         </td>

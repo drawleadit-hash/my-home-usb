@@ -62,7 +62,7 @@ export default function ProjectFinance() {
         <p className="text-sm text-gray-500 mb-5">Project-wise income and expense breakdown</p>
 
         {/* Summary Row */}
-        <div className="grid grid-cols-3 gap-3 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1 gap-2 sm:gap-3 mb-5">
           <ChannelCard compact label="Total Income" dot="bg-primary" value={fmt(totalIncome)} />
           <ChannelCard compact label="Total Expense" dot="bg-red-500" value={fmt(totalExpense)} />
           <ChannelCard compact label="Net Profit" dot="bg-ink-700" danger={totalIncome - totalExpense < 0} value={fmt(totalIncome - totalExpense)} />

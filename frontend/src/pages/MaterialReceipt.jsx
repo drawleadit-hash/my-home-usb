@@ -201,22 +201,22 @@ export default function MaterialReceipt() {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Navigation */}
-      <nav className="bg-white border-b border-gray-200 px-6 py-4">
-        <div className="flex items-center justify-between">
+      <nav className="bg-white border-b border-gray-200 px-4 py-3 sm:px-6 sm:py-4">
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="bg-orange-500 p-2 rounded-lg">
               <Package className="h-6 w-6 text-white" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-gray-900">Material Receipt</h1>
+              <h1 className="text-base font-bold text-gray-900 sm:text-xl">Material Receipt</h1>
               <p className="text-xs text-gray-500">Site Engineer Portal</p>
             </div>
           </div>
-          <div className="flex items-center gap-4">
-            <Button variant="outline" onClick={() => window.location.href = '/site-engineer'}>
-              Back to Dashboard
+          <div className="flex shrink-0 items-center gap-1 sm:gap-4">
+            <Button variant="outline" className="px-3 sm:px-4" onClick={() => window.location.href = '/site-engineer'}>
+              Back<span className="hidden sm:inline">to Dashboard</span>
             </Button>
-            <div className="text-right">
+            <div className="hidden text-right md:block">
               <p className="text-sm font-semibold text-gray-900">{user?.name}</p>
               <p className="text-xs text-gray-500 uppercase">{user?.role}</p>
             </div>
@@ -227,7 +227,7 @@ export default function MaterialReceipt() {
         </div>
       </nav>
 
-      <div className="max-w-4xl mx-auto px-6 py-8">
+      <div className="max-w-4xl mx-auto px-4 py-6 sm:px-6 sm:py-8">
         {/* Stats */}
         <div className="grid grid-cols-2 gap-4 mb-8">
           <Card className="bg-orange-50 border-orange-200">
@@ -253,7 +253,7 @@ export default function MaterialReceipt() {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-2 mb-6">
+        <div className="flex flex-wrap gap-2 mb-6">
           <button type="button" onClick={() => setActiveTab('pending')} className={tabChipClass(activeTab === 'pending')} data-testid="pending-tab">
             <Truck className="h-4 w-4" /> Pending Receipt ({transitOrders.length})
           </button>
@@ -282,8 +282,8 @@ export default function MaterialReceipt() {
                     <Badge className="bg-white text-orange-600">{order.order_id}</Badge>
                   </div>
                   <CardContent className="p-4">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 flex-1">
                         <h3 className="text-lg font-bold">{order.material_name}</h3>
                         <p className="text-sm text-gray-600 mt-1">Project: {order.project_name || order.project_id}</p>
                         <div className="grid grid-cols-2 gap-4 mt-4">
