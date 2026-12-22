@@ -697,14 +697,14 @@ export default function CRMPreSales() {
 
       <div className="max-w-full mx-auto px-2 py-2 sm:px-6 sm:py-3">
         {/* Stats Cards - Single row (clickable to filter the list) */}
-        <div className="flex gap-1.5 sm:gap-3 mb-3 overflow-x-auto pb-1">
+        <div className="grid grid-cols-3 gap-2 mb-3 pb-1 sm:grid-cols-5 sm:gap-3 lg:flex">
           <button
             type="button"
             onClick={() => { setActiveStage('all'); setViewMode('list'); }}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center bg-emerald-500 text-white rounded-2xl px-2 py-3 sm:py-5 shadow-sm transition-transform hover:-translate-y-0.5 ${activeStage === 'all' ? 'ring-2 ring-emerald-700 ring-offset-1' : ''}`}
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center bg-emerald-500 text-white rounded-2xl border-2 px-2 py-3 sm:py-5 transition-all hover:-translate-y-0.5 ${activeStage === 'all' ? 'border-emerald-800 shadow-md' : 'border-transparent shadow-sm'}`}
             data-testid="filter-tile-all"
           >
-            <span className="text-[8px] sm:text-xs font-medium opacity-90">Total Leads</span>
+            <span className="text-[10px] sm:text-xs font-medium opacity-90">Total Leads</span>
             <span className="text-lg sm:text-3xl font-bold mt-0.5">{dashboard?.total_leads || 0}</span>
           </button>
           {stages.map(stage => {
@@ -715,15 +715,14 @@ export default function CRMPreSales() {
               type="button"
               key={stage.stage_id}
               onClick={() => { setActiveStage(stage.stage_id); setViewMode('list'); }}
-              className={`flex-1 min-w-0 flex flex-col items-center justify-center rounded-2xl px-1 py-3 sm:py-5 shadow-sm border transition-transform hover:-translate-y-0.5 ${active ? 'ring-2 ring-offset-1' : ''}`}
-              style={{ 
+              className={`flex-1 min-w-0 flex flex-col items-center justify-center rounded-2xl border-2 px-1 py-3 sm:py-5 transition-all hover:-translate-y-0.5 ${active ? 'shadow-md' : 'shadow-sm'}`}
+              style={{
                 backgroundColor: stage.color + '15',
-                borderColor: stage.color + '30',
-                ...(active ? { '--tw-ring-color': stage.color } : {})
+                borderColor: active ? stage.color : stage.color + '30',
               }}
               data-testid={`stage-count-${stage.stage_id}`}
             >
-              <span className="text-[6px] sm:text-[11px] font-medium text-center leading-tight truncate w-full px-0.5" style={{ color: stage.color }}>{stage.name}</span>
+              <span className="text-[10px] sm:text-[11px] font-medium text-center leading-tight truncate w-full px-0.5" title={stage.name} style={{ color: stage.color }}>{stage.name}</span>
               <span className="text-base sm:text-3xl font-bold mt-0.5" style={{ color: stage.color }}>{count}</span>
             </button>
             );
