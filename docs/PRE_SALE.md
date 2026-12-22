@@ -26,10 +26,14 @@ SaaS Super Admin.
 
 ## SaaS Super Admin (`/saas-admin`)
 
-Drawlead's page for all SaaS products; today only Pre-Sales. It shows every company with its owner, phone number,
+Drawlead's page for all ten SaaS products; today only Pre-Sales is live. It shows every Pre-Sales company with its owner, phone number,
 plan, trial days left, logins and number of leads. There you can change the plan, add days to a trial or set its end
 date, mark a company as paid, switch it off or on, and make a new password for its owner. Every change is listed
 under "Recent changes".
+
+The catalog also lists these planned products, which do not accept sign-ups yet: Sale, HR, Project Delivery,
+Procurement, Finance, Inventory, Vendor Management, Customer Portal and Site Operations. Their entries are
+roadmap placeholders; each will need its own live account, company list and plan handling before launch.
 
 - Code: `backend/saas_admin/` (API `/api/saas-admin`) and `frontend/src/saasadmin/`
 - Its own logins and cookie, in its own database `drawlead_saas_admin` (`SAAS_ADMIN_DB_NAME`). The ERP Super Admin

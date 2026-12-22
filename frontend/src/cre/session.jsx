@@ -1,0 +1,58 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { BASE, SLUG, api, applyWorkspace, forgetPlan, onSignInAgain, openCompany } from './lib';
+
+const Session = createContext(null);
+export const useSession = () => useContext(Session);
+
+/** Who is signed in, what they may do, and the lists of their company. */
+export function SessionProvider({ children }) {
+  const [state, setState] = useState({ status: 'loading' });
+
+  const refresh = useCallback(async () => {
+    try {
+      const { data: me } = await api.get('/auth/me', { quiet: true });
+      if (me.user.must_change_password) {
+        setState({ status: 'new_password', ...me });
+        return;
+      }
+      const plan = me.company.plan?.status;
+      if (plan !== 'choose') forgetPlan();
+      if (plan === 'choose' || plan === 'trial_over') {
+        setState({ status: plan === 'choose' ? 'choose_plan' : 'trial_over', ...me });
+        return;
+      }
+      // The work pages are under the company's own address: /client-relations/<address>/...
+      if (me.company.slug && me.company.slug !== SLUG) {
+        const { pathname, search } = window.location;
+        openCompany(me.company.slug, (pathname.slice(BASE.length) || '/') + search);
+        return;
+      }
+      const [options, team] = await Promise.all([api.get('/options', { quiet: true }), api.get('/team', { quiet: true })]);
+      applyWorkspace(options.data.workspace);
+      setState({ status: 'in', ...me, options: options.data, team: team.data });
+    } catch (error) {
+      const signedOut = [401, 403].includes(error.response?.status);
+      setState((s) => (signedOut ? { status: 'out' } : s.status === 'loading' ? { status: 'offline' } : s));
+    }
+  }, []);
+
+  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => onSignInAgain(refresh), [refresh]);
+
+  const signOut = useCallback(async () => {
+    try { await api.post('/auth/logout', null, { quiet: true }); } finally { setState({ status: 'out' }); }
+  }, []);
+
+  const value = useMemo(() => {
+    const allowed = new Set(state.permissions || []);
+    return { ...state, can: (p) => allowed.has(p), isOwner: state.user?.role === 'business_owner', refresh, signOut };
+  }, [state, refresh, signOut]);
+  return <Session.Provider value={value}>{children}</Session.Provider>;
+}
+
+/** People who can get this work: [id, name] pairs for a list box. */
+export function usePeople(permission) {
+  const { team = [] } = useSession();
+  return useMemo(() => team.filter((p) => p.active && (!permission || p.can.includes(permission)))
+    .map((p) => [p.user_id, `${p.name} (${p.role_name})`]), [team, permission]);
+}

@@ -141,6 +141,10 @@ app.include_router(demo_gate_router, prefix="/api")
 from presale import install as install_presale
 install_presale(app)
 
+# Client Relations (CRE) SaaS at /client-relations: its own logins and databases, not part of the ERP.
+from cre import install as install_cre
+install_cre(app)
+
 # SaaS Super Admin at /saas-admin: Drawlead's view of the SaaS products and their companies.
 from saas_admin import install as install_saas_admin
 install_saas_admin(app)

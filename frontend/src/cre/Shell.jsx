@@ -1,0 +1,167 @@
+import { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Bell, LogOut, Menu, Moon, Sun } from 'lucide-react';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Button } from '@/components/ui/button';
+import { useTheme } from '@/hooks/useTheme';
+import { cn } from '@/lib/utils';
+import '@/presale/presale.css';
+import { PRODUCT, WORKSPACE, api, dateText, hourIst, initials, planText, rupees, when } from './lib';
+import { buildMenu } from './menu';
+import { useSession } from './session';
+import { Mark } from './Welcome';
+
+const LINE = 'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+
+function MenuLink({ to, label, icon: Icon, end, onGo, id }) {
+  return (
+    <NavLink to={to} end={end} onClick={onGo} data-testid={`menu-${id}`}
+      className={({ isActive }) => cn(LINE, isActive ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground' : 'font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong')}>
+      <Icon className="h-[18px] w-[18px] shrink-0" /><span className="truncate">{label}</span>
+    </NavLink>
+  );
+}
+
+function SideMenu({ onGo }) {
+  const { company, can, signOut } = useSession();
+  return (
+    <div className="presale-menu flex h-full flex-col bg-sidebar">
+      <Link to="/" onClick={onGo} className="flex items-center gap-3 px-5 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        <Mark className="h-9 w-9 shrink-0" />
+        <span className="min-w-0 leading-tight">
+          <span className="line-clamp-2 text-[15px] font-semibold text-sidebar-strong" data-testid="company-name">{company.name}</span>
+          <span className="block text-xs text-sidebar-muted">{PRODUCT} (CRE)</span>
+          {company.plan?.status === 'trial' && <span className="mt-1 block text-xs font-medium text-primary-strong" data-testid="trial-days">{planText(company.plan)}</span>}
+        </span>
+      </Link>
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
+        {buildMenu(WORKSPACE.sections, can).map(({ title, items }) => (
+          <div key={title} className="space-y-0.5">
+            <p className="px-3 pb-1 text-xs font-medium text-sidebar-muted">{title}</p>
+            {items.map((item) => <MenuLink key={item.to} {...item} onGo={onGo} />)}
+          </div>
+        ))}
+      </nav>
+      <div className="border-t border-sidebar-border p-3">
+        <button type="button" onClick={signOut} data-testid="sign-out" className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <LogOut className="h-[18px] w-[18px]" /> Sign out
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The bell: payments to collect, approvals, estimates, cheques and transfers that need this person. */
+function Reminders() {
+  const { pathname } = useLocation();
+  const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const load = () => api.get('/reminders', { quiet: true }).then((r) => live && setData(r.data)).catch(() => {});
+    load();
+    const timer = setInterval(load, 60000);
+    return () => { live = false; clearInterval(timer); };
+  }, [pathname, open]);
+  const total = data?.count || 0;
+  const row = 'block rounded-lg px-3 py-2 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  const close = () => setOpen(false);
+  const late = 'font-medium text-[#B42318] dark:text-[#FDA29B]';
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" className="relative" aria-label={total ? `${total} reminders` : 'Reminders'} data-testid="reminders">
+          <Bell />
+          {total > 0 && <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">{total > 9 ? '9+' : total}</span>}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="max-h-[70vh] w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto p-2">
+        <p className="px-3 py-2 text-sm font-semibold">Needs you now</p>
+        {!total && <p className="px-3 pb-3 text-sm text-muted-foreground">Nothing is due. Well done.</p>}
+        {data?.payments.map((s) => (
+          <Link key={s.stage_id} to={`/projects/${s.project.project_id}?tab=payments`} onClick={close} className={row}>
+            <span className="font-medium">Collect {rupees(s.balance)} from {s.project.client_name}</span>
+            <span className={cn('block text-xs', s.overdue ? late : 'text-muted-foreground')}>{s.name}{s.workflow === 'requested' ? ' · requested' : ''}{s.due_date ? ` · ${s.overdue ? 'late, ' : ''}due ${dateText(s.due_date)}` : ''}</span>
+          </Link>
+        ))}
+        {data?.approvals.map((r) => (
+          <Link key={r.receipt_id} to="/collections" onClick={close} className={row}>
+            <span className="font-medium">Approve {r.number}: {rupees(r.amount)}</span><span className="block text-xs text-muted-foreground">{r.project.name}, {when(r.at)}</span>
+          </Link>
+        ))}
+        {data?.estimates.map((p) => (
+          <Link key={p.project_id} to={`/estimates/${p.project_id}`} onClick={close} className={row}>
+            <span className="font-medium">Final estimate: {p.name}</span><span className="block text-xs text-muted-foreground">{p.fe.status === 'pending_cre_review' ? 'Waiting for your approval' : 'Review to work on'}</span>
+          </Link>
+        ))}
+        {data?.cheques.map((c) => (
+          <Link key={c.cheque_id} to="/cheques" onClick={close} className={row}>
+            <span className="font-medium">Deposit cheque {c.number}: {rupees(c.amount)}</span><span className="block text-xs text-muted-foreground">{c.bank}, dated {dateText(c.cheque_date)}</span>
+          </Link>
+        ))}
+        {data?.transfers.map((t) => (
+          <Link key={t.dt_id} to="/transfers" onClick={close} className={row}>
+            <span className="font-medium">{t.number}: {t.vendor_name}, {rupees(t.amount)}</span><span className="block text-xs text-muted-foreground">{t.status === 'pending_cre_recv' ? 'Mark it received when the client has paid' : 'Waiting for your approval'}</span>
+          </Link>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const greeting = () => { const h = hourIst(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+
+export default function Shell() {
+  const [open, setOpen] = useState(false);
+  const { isDark, toggleTheme } = useTheme();
+  const { company, user, can } = useSession();
+  const { pathname } = useLocation();
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const look = () => setScrolled(window.scrollY > 8);
+    window.addEventListener('scroll', look, { passive: true });
+    return () => window.removeEventListener('scroll', look);
+  }, []);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    const item = buildMenu(WORKSPACE.sections).flatMap((g) => g.items).find((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to)));
+    document.title = `${item?.label || PRODUCT} | ${company.name}`;
+  }, [pathname, company.name]);
+  return (
+    <div className="presale-frame min-h-screen lg:pl-[17rem]">
+      <a href="#page" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">Skip the menu</a>
+      <aside className="fixed inset-y-4 left-4 z-30 hidden w-60 overflow-hidden rounded-3xl border border-border shadow-md lg:block"><SideMenu /></aside>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="left" className="presale-menu w-72 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground sm:max-w-72">
+          <SheetTitle className="sr-only">Menu</SheetTitle>
+          <SheetDescription className="sr-only">Pages you can open</SheetDescription>
+          <SideMenu onGo={() => setOpen(false)} />
+        </SheetContent>
+      </Sheet>
+      <header className={cn('sticky top-0 z-20 transition-colors', scrolled && 'bg-canvas/85 shadow-sm backdrop-blur-md')}>
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-2 px-3 sm:px-6 lg:h-20 lg:px-8">
+          <Button variant="ghost" size="icon" onClick={() => setOpen(true)} className="lg:hidden" aria-label="Open the menu" data-testid="open-menu"><Menu /></Button>
+          {pathname === '/' ? (
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl" data-testid="page-title">{greeting()}, {user.name.split(' ')[0]}</h1>
+              <p className="hidden truncate text-sm text-muted-foreground sm:block">{can('projects.view_all') ? 'Every project of your company.' : 'The projects you look after.'}</p>
+            </div>
+          ) : <span className="min-w-0 truncate text-sm font-semibold lg:hidden">{company.name}</span>}
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+            <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={isDark ? 'Use light colours' : 'Use dark colours'}>{isDark ? <Sun /> : <Moon />}</Button>
+            <Reminders />
+            <Link to="/account" aria-label="My account" className="ml-1 flex items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{initials(user.name)}</span>
+              <span className="hidden max-w-[10rem] pr-1 leading-tight xl:block">
+                <span className="block truncate text-sm font-medium">{user.name}</span>
+                <span className="block truncate text-xs text-muted-foreground" data-testid="my-role">{user.role_name}</span>
+              </span>
+            </Link>
+          </div>
+        </div>
+      </header>
+      <main id="page" tabIndex={-1} className="outline-none"><Outlet /></main>
+    </div>
+  );
+}

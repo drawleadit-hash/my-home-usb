@@ -90,10 +90,14 @@ def test_erp_super_admin_cannot_open_it(world):
 def test_products_show_pre_sales_with_its_companies(world, admin, acme):
     world.signup(plan=None)
     products = admin.ok("GET", "/products")
-    assert [p["key"] for p in products] == ["pre-sale", "sale", "hr"] and products[0]["name"] == "Pre-Sales"
-    assert products[0]["live"] and all(p["steps"] for p in products)
-    # Sale and HR are planned: listed, with no companies, counts or sign-up page
-    assert all(not p["live"] and p["counts"] is None and p["signup"] is None for p in products[1:])
+    assert [p["key"] for p in products] == [
+        "pre-sale", "sale", "hr", "projects", "procurement", "finance", "inventory",
+        "vendor-management", "customer-portal", "site-operations",
+    ]
+    assert products[0]["name"] == "Pre-Sales" and products[0]["live"] and all(p["steps"] for p in products)
+    # Planned products stay visible without implying that sign-up or company data is available.
+    assert all(not p["live"] and p["counts"] is None and p["signup"] is None and p["plans"] == []
+               for p in products[1:])
     counts = products[0]["counts"]
     assert counts["companies"] == world.pdb.companies.count_documents({}) and counts["choose"] >= 1 and counts["trial"] >= 1
     row = find(admin, acme.record["name"])
