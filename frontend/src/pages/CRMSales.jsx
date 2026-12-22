@@ -3357,14 +3357,14 @@ export default function CRMSales() {
               </div>
               <div>
                 <Label>Search Projects</Label>
-                <Input placeholder="Search by name or location..." value={projectSearch} onChange={(e) => setProjectSearch(e.target.value)} className="mt-1" data-testid="project-search" />
+                <Input placeholder="Search by name, code or location..." value={projectSearch} onChange={(e) => setProjectSearch(e.target.value)} className="mt-1" data-testid="project-search" />
               </div>
               <div className="space-y-2 max-h-60 overflow-y-auto">
                 {ongoingProjects
                   .filter(p => {
                     if (!projectSearch) return true;
                     const q = projectSearch.toLowerCase();
-                    return (p.project_name || '').toLowerCase().includes(q) || (p.location || '').toLowerCase().includes(q);
+                    return [p.project_name, p.location, p.project_code].some(v => (v || '').toLowerCase().includes(q));
                   })
                   .map(project => (
                     <div
@@ -3375,8 +3375,11 @@ export default function CRMSales() {
                     >
                       <div className="flex justify-between items-start">
                         <div>
-                          <p className="font-medium text-sm">{project.project_name || 'Unnamed Project'}</p>
+                          <p className="font-medium text-sm">{project.project_name || 'Unnamed Project'}{project.project_code && <span className="ml-2 text-xs font-normal text-gray-500">{project.project_code}</span>}</p>
                           <p className="text-xs text-gray-500 flex items-center gap-1"><MapPin className="h-3 w-3" />{project.location || 'No location'}</p>
+                          {(project.current_stage || project.status) && (
+                            <p className="text-xs text-gray-500 mt-0.5 capitalize">{(project.current_stage || project.status).replace(/_/g, ' ')}</p>
+                          )}
                         </div>
                         {selectedProject?.project_id === project.project_id && <CheckCircle className="h-5 w-5 text-blue-600" />}
                       </div>
@@ -3393,7 +3396,7 @@ export default function CRMSales() {
                 {ongoingProjects.filter(p => {
                   if (!projectSearch) return true;
                   const q = projectSearch.toLowerCase();
-                  return (p.project_name || '').toLowerCase().includes(q) || (p.location || '').toLowerCase().includes(q);
+                  return [p.project_name, p.location, p.project_code].some(v => (v || '').toLowerCase().includes(q));
                 }).length === 0 && (
                   <p className="text-sm text-gray-400 text-center py-4">No ongoing projects found</p>
                 )}

@@ -2096,23 +2096,78 @@ async def get_all_site_engineers(user: User = Depends(get_current_user)):
 
 @router.get("/crm/ongoing-projects")
 async def get_ongoing_projects(search: Optional[str] = None, user: User = Depends(get_current_user)):
-    """Get ongoing projects with site engineer info for site visit assignment"""
-    query = {"status": {"$in": ["active", "in_progress", "ongoing"]}}
+    """Projects under construction that a lead can be taken to see, each with its Site Engineer."""
+    query: Dict[str, Any] = {
+        "status": {"$in": ONGOING_PROJECT_STATUSES},
+        "is_deleted": {"$ne": True},
+    }
     if search:
-        query["$or"] = [
-            {"project_name": {"$regex": search, "$options": "i"}},
-            {"location": {"$regex": search, "$options": "i"}}
-        ]
-    projects = await db.projects.find(query, {"_id": 0, "project_id": 1, "project_name": 1, "location": 1, "site_engineer_user_id": 1}).to_list(100)
-    
-    # Enrich with site engineer details
+        pattern = {"$regex": re.escape(search), "$options": "i"}
+        query["$or"] = [{"name": pattern}, {"project_name": pattern}, {"location": pattern}, {"project_code": pattern}]
+    projects = await db.projects.find(
+        query,
+        {"_id": 0, "project_id": 1, "project_code": 1, "name": 1, "project_name": 1, "location": 1,
+         "status": 1, "current_stage": 1, "assigned_se": 1, "site_engineer_user_id": 1},
+    ).sort("name", 1).to_list(500)
+
+    engineers = await _project_site_engineers([p["project_id"] for p in projects])
+    return [
+        {
+            "project_id": p["project_id"],
+            "project_code": p.get("project_code"),
+            "project_name": p.get("name") or p.get("project_name") or "",
+            "location": p.get("location") or "",
+            "status": p.get("status"),
+            "current_stage": p.get("current_stage"),
+            "site_engineer": engineers.get(p["project_id"]),
+        }
+        for p in projects
+    ]
+
+
+# Projects that are being built, so a client can be taken to see the work.
+ONGOING_PROJECT_STATUSES = ["active", "in_progress", "ongoing", "documentation",
+                            "sub_structure", "super_structure", "finishing"]
+
+
+async def _project_site_engineers(project_ids: List[str]) -> Dict[str, Optional[dict]]:
+    """Map each project to its Site Engineer: the project's assigned_se first,
+    then an active Site Engineer assignment, then the legacy site_engineer_user_id."""
+    if not project_ids:
+        return {}
+    projects = await db.projects.find(
+        {"project_id": {"$in": project_ids}},
+        {"_id": 0, "project_id": 1, "assigned_se": 1, "site_engineer_user_id": 1},
+    ).to_list(len(project_ids))
+    assignments = await db.site_engineer_assignments.find(
+        {"project_id": {"$in": project_ids}, "is_active": True},
+        {"_id": 0, "project_id": 1, "user_id": 1},
+    ).sort("created_at", -1).to_list(5000)
+
+    user_ids = {p.get("assigned_se") for p in projects} | {p.get("site_engineer_user_id") for p in projects}
+    user_ids |= {a.get("user_id") for a in assignments}
+    user_ids.discard(None)
+    users = {
+        u["user_id"]: u
+        for u in await db.users.find(
+            {"user_id": {"$in": list(user_ids)}},
+            {"_id": 0, "user_id": 1, "name": 1, "phone": 1, "email": 1, "role": 1},
+        ).to_list(len(user_ids) or 1)
+    }
+
+    assigned_se: Dict[str, str] = {}
+    for a in assignments:  # newest first, so the first Site Engineer seen wins
+        uid = a.get("user_id")
+        if users.get(uid, {}).get("role") == "site_engineer":
+            assigned_se.setdefault(a["project_id"], uid)
+
+    result: Dict[str, Optional[dict]] = {}
     for p in projects:
-        if p.get("site_engineer_user_id"):
-            eng = await db.users.find_one({"user_id": p["site_engineer_user_id"]}, {"_id": 0, "user_id": 1, "name": 1, "phone": 1, "email": 1})
-            p["site_engineer"] = eng
-        else:
-            p["site_engineer"] = None
-    return projects
+        pid = p["project_id"]
+        uid = p.get("assigned_se") or assigned_se.get(pid) or p.get("site_engineer_user_id")
+        u = users.get(uid) if uid else None
+        result[pid] = {k: u.get(k) for k in ("user_id", "name", "phone", "email")} if u else None
+    return result
 
 VISIT_STAGES = {"client_land": "stg_sv_client_land", "ongoing_project": "stg_sv_our_projects"}
 
@@ -2149,18 +2204,18 @@ async def assign_site_visit(lead_id: str, data: AssignSiteVisitInput, user: User
     elif data.visit_type == "ongoing_project":
         if not data.project_id:
             raise HTTPException(status_code=400, detail="Project is required for ongoing project visit")
-        project = await db.projects.find_one({"project_id": data.project_id}, {"_id": 0, "project_name": 1, "location": 1, "site_engineer_user_id": 1})
+        project = await db.projects.find_one({"project_id": data.project_id, "is_deleted": {"$ne": True}}, {"_id": 0, "name": 1, "project_name": 1, "location": 1})
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
         site_visit_data["project_id"] = data.project_id
-        site_visit_data["project_name"] = project.get("project_name")
+        site_visit_data["project_name"] = project.get("name") or project.get("project_name")
         site_visit_data["project_location"] = project.get("location")
-        if project.get("site_engineer_user_id"):
-            eng = await db.users.find_one({"user_id": project["site_engineer_user_id"]}, {"_id": 0, "name": 1, "phone": 1, "email": 1})
-            site_visit_data["site_engineer_id"] = project["site_engineer_user_id"]
-            site_visit_data["site_engineer_name"] = eng["name"] if eng else "Unknown"
-            site_visit_data["site_engineer_phone"] = eng.get("phone") if eng else None
-            site_visit_data["site_engineer_email"] = eng.get("email") if eng else None
+        eng = (await _project_site_engineers([data.project_id])).get(data.project_id)
+        if eng:
+            site_visit_data["site_engineer_id"] = eng["user_id"]
+            site_visit_data["site_engineer_name"] = eng.get("name") or "Unknown"
+            site_visit_data["site_engineer_phone"] = eng.get("phone")
+            site_visit_data["site_engineer_email"] = eng.get("email")
         target_stage = "stg_sv_our_projects"
     else:
         raise HTTPException(status_code=400, detail="Invalid visit type")
