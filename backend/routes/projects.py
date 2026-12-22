@@ -21,6 +21,7 @@ from bson import ObjectId
 
 from core.database import db, fs
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
+from security import InputValidator
 from core.models import *
 from core.counters import next_seq, backfill_collection
 from security import InputValidator
@@ -6515,13 +6516,48 @@ async def _set_addition_status(cost_id: str, new_status: str, by_user_id: str, r
     await db.additional_costs.update_one({"cost_id": cost_id}, update_doc)
 
 
-async def _notify_role(role_or_roles, title: str, link: str = None):
+async def _notify_role(role_or_roles, message: str, link: str = None, *, kind: str = None,
+                       item_id: str = None, project_id: str = None, section_id: str = None):
+    """Notify every active user with one of the roles.
+
+    For the Additions / Deductions approval chain pass `kind` ("addition" or
+    "deduction") plus either `item_id` or `project_id` (+ `section_id`): the
+    notification then names the section and project and links to that project's
+    Additional / Deductions tab, so clicking it in the Inbox opens the details.
+    """
     roles = role_or_roles if isinstance(role_or_roles, list) else [role_or_roles]
+    title = "Notification"
+    if kind in ("addition", "deduction"):
+        title = "Additional Cost" if kind == "addition" else "Deduction"
+        if item_id and not project_id:
+            coll, id_field = (db.additional_costs, "cost_id") if kind == "addition" else (db.deductions, "deduction_id")
+            item = await coll.find_one({id_field: item_id}, {"_id": 0, "project_id": 1, "section_id": 1}) or {}
+            project_id, section_id = item.get("project_id"), item.get("section_id")
+        if project_id:
+            project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "name": 1}) or {}
+            section_title = None
+            if section_id:
+                sec_coll = db.addition_sections if kind == "addition" else db.deduction_sections
+                sec = await sec_coll.find_one({"section_id": section_id}, {"_id": 0, "title": 1, "name": 1}) or {}
+                section_title = sec.get("title") or sec.get("name")
+            where = " · ".join(x for x in (section_title, project.get("name")) if x)
+            if where:
+                message = f"{message} — {where}"
+            link = link or f"/projects/{project_id}?tab={'additions' if kind == 'addition' else 'deductions'}"
     # `$ne: False` (not `True`): login treats a user without the field as active,
     # so older accounts must still be notified.
     users = await db.users.find({"role": {"$in": roles}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    now = datetime.now(timezone.utc).isoformat()
     for u in users:
-        await create_notification(u["user_id"], title)
+        await db.notifications.insert_one({
+            "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
+            "user_id": u["user_id"],
+            "title": title,
+            "message": InputValidator.sanitize_string(message, 500),
+            "link": link,
+            "read": False,
+            "created_at": now,
+        })
 
 
 @router.post("/additional-costs/{cost_id}/submit-for-review")
@@ -6534,7 +6570,7 @@ async def submit_addition_for_ph_review(cost_id: str, user: User = Depends(get_c
     if cost.get("approval_status") not in (None, "created", "rejected"):
         raise HTTPException(status_code=400, detail=f"Cannot submit — current status: {cost.get('approval_status')}")
     await _set_addition_status(cost_id, "ph_review", user.user_id)
-    await _notify_role("planning", f"Additional Cost ready for your review: {cost.get('description', cost.get('name', ''))[:60]}")
+    await _notify_role("planning", f"Additional Cost ready for your review: {cost.get('description', cost.get('name', ''))[:60]}", kind="addition", project_id=cost["project_id"], section_id=cost.get("section_id"))
     return {"message": "Submitted to Planning Head for review", "approval_status": "ph_review"}
 
 
@@ -6548,7 +6584,7 @@ async def ph_approve_addition(cost_id: str, user: User = Depends(get_current_use
     if cost.get("approval_status") != "ph_review":
         raise HTTPException(status_code=400, detail="Item is not awaiting Planning Head review")
     await _set_addition_status(cost_id, "gm_review", user.user_id)
-    await _notify_role("general_manager", f"Additional Cost ready for GM review: {cost.get('description', cost.get('name', ''))[:60]}")
+    await _notify_role("general_manager", f"Additional Cost ready for GM review: {cost.get('description', cost.get('name', ''))[:60]}", kind="addition", project_id=cost["project_id"], section_id=cost.get("section_id"))
     return {"message": "Forwarded to GM", "approval_status": "gm_review"}
 
 
@@ -6563,7 +6599,7 @@ async def ph_reject_addition(cost_id: str, body: dict, user: User = Depends(get_
     if not cost:
         raise HTTPException(status_code=404, detail="Additional cost not found")
     await _set_addition_status(cost_id, "rejected", user.user_id, reason=reason, extra_set={"rejection_reason": reason, "rejected_at_step": "planning_head"})
-    await _notify_role(["planning_person", "planning"], f"Additional Cost rejected by Planning Head — please revise")
+    await _notify_role(["planning_person", "planning"], f"Additional Cost rejected by Planning Head — please revise", kind="addition", project_id=cost["project_id"], section_id=cost.get("section_id"))
     return {"message": "Rejected and sent back to Planning Person", "approval_status": "rejected"}
 
 
@@ -6585,7 +6621,7 @@ async def gm_approve_addition(cost_id: str, user: User = Depends(get_current_use
     })
     project = await db.projects.find_one({"project_id": cost["project_id"]}, {"_id": 0, "client_user_id": 1, "name": 1}) or {}
     # Notify CRE + client (if linked)
-    await _notify_role("cre", f"New Additional Cost (GM-approved) awaiting client: {cost.get('description', cost.get('name', ''))[:60]} — {project.get('name', '')}")
+    await _notify_role("cre", f"New Additional Cost (GM-approved) awaiting client: {cost.get('description', cost.get('name', ''))[:60]}", kind="addition", project_id=cost["project_id"], section_id=cost.get("section_id"))
     if project.get("client_user_id"):
         await create_notification(project["client_user_id"], f"New Additional Work for your approval: {cost.get('description', cost.get('name', ''))[:60]}")
     return {"message": "GM approved — visible to Client & CRE", "approval_status": "awaiting_client"}
@@ -6599,7 +6635,7 @@ async def gm_reject_addition(cost_id: str, body: dict, user: User = Depends(get_
     if not reason:
         raise HTTPException(status_code=400, detail="Reason required")
     await _set_addition_status(cost_id, "rejected", user.user_id, reason=reason, extra_set={"rejection_reason": reason, "rejected_at_step": "general_manager"})
-    await _notify_role(["planning_person", "planning"], f"Additional Cost rejected by GM — please revise")
+    await _notify_role(["planning_person", "planning"], f"Additional Cost rejected by GM — please revise", kind="addition", item_id=cost_id)
     return {"message": "Rejected back to Planning Person", "approval_status": "rejected"}
 
 
@@ -6616,7 +6652,7 @@ async def section_submit_for_ph_review(project_id: str, section_id: str, user: U
         if it.get("approval_status") in (None, "created", "rejected"):
             await _set_addition_status(it["cost_id"], "ph_review", user.user_id)
             moved += 1
-    await _notify_role("planning", f"{moved} additional items in a section sent for Planning Head review")
+    await _notify_role("planning", f"{moved} additional items in a section sent for Planning Head review", kind="addition", project_id=project_id, section_id=section_id)
     return {"message": f"Submitted {moved} items", "count": moved}
 
 
@@ -6628,7 +6664,7 @@ async def section_ph_approve(project_id: str, section_id: str, user: User = Depe
     for it in items:
         await _set_addition_status(it["cost_id"], "gm_review", user.user_id)
     if items:
-        await _notify_role("general_manager", f"{len(items)} additional items batch-approved by PH — GM review")
+        await _notify_role("general_manager", f"{len(items)} additional items batch-approved by PH — GM review", kind="addition", project_id=project_id, section_id=section_id)
     return {"message": f"PH approved {len(items)} items", "count": len(items)}
 
 
@@ -6646,7 +6682,7 @@ async def section_gm_approve(project_id: str, section_id: str, user: User = Depe
         })
     project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "client_user_id": 1, "name": 1}) or {}
     if items:
-        await _notify_role("cre", f"{len(items)} Additional Costs (GM-approved) awaiting client: {project.get('name', '')}")
+        await _notify_role("cre", f"{len(items)} Additional Costs (GM-approved) awaiting client", kind="addition", project_id=project_id, section_id=section_id)
         if project.get("client_user_id"):
             await create_notification(project["client_user_id"], f"{len(items)} new Additional Works ready for your approval")
     return {"message": f"GM approved {len(items)} items", "count": len(items)}
@@ -7174,7 +7210,7 @@ async def submit_deduction_for_ph_review(deduction_id: str, user: User = Depends
     if d.get("approval_status") not in (None, "created", "rejected"):
         raise HTTPException(status_code=400, detail=f"Cannot submit — current status: {d.get('approval_status')}")
     await _set_deduction_status(deduction_id, "ph_review", user.user_id)
-    await _notify_role("planning", f"Deduction ready for Planning Head review: {d.get('description', '')[:60]}")
+    await _notify_role("planning", f"Deduction ready for Planning Head review: {d.get('description', '')[:60]}", kind="deduction", project_id=d["project_id"], section_id=d.get("section_id"))
     return {"message": "Submitted to Planning Head", "approval_status": "ph_review"}
 
 
@@ -7188,7 +7224,7 @@ async def ph_approve_deduction(deduction_id: str, user: User = Depends(get_curre
     if d.get("approval_status") != "ph_review":
         raise HTTPException(status_code=400, detail="Not awaiting Planning Head")
     await _set_deduction_status(deduction_id, "gm_review", user.user_id)
-    await _notify_role("general_manager", f"Deduction ready for GM review: {d.get('description', '')[:60]}")
+    await _notify_role("general_manager", f"Deduction ready for GM review: {d.get('description', '')[:60]}", kind="deduction", project_id=d["project_id"], section_id=d.get("section_id"))
     return {"message": "Forwarded to GM", "approval_status": "gm_review"}
 
 
@@ -7200,7 +7236,7 @@ async def ph_reject_deduction(deduction_id: str, body: dict, user: User = Depend
     if not reason:
         raise HTTPException(status_code=400, detail="Reason required")
     await _set_deduction_status(deduction_id, "rejected", user.user_id, reason=reason, extra_set={"rejection_reason": reason, "rejected_at_step": "planning_head"})
-    await _notify_role(["planning_person", "planning"], "Deduction rejected by Planning Head — please revise")
+    await _notify_role(["planning_person", "planning"], "Deduction rejected by Planning Head — please revise", kind="deduction", item_id=deduction_id)
     return {"message": "Rejected", "approval_status": "rejected"}
 
 
@@ -7221,7 +7257,7 @@ async def gm_approve_deduction(deduction_id: str, user: User = Depends(get_curre
     })
     project = await db.projects.find_one({"project_id": d["project_id"]}, {"_id": 0, "client_user_id": 1, "name": 1}) or {}
     # CRE is NOTIFIED (informational), client is asked to approve.
-    await _notify_role("cre", f"Deduction (GM-approved) sent to client: {d.get('description', '')[:60]} — {project.get('name', '')}")
+    await _notify_role("cre", f"Deduction (GM-approved) sent to client: {d.get('description', '')[:60]}", kind="deduction", project_id=d["project_id"], section_id=d.get("section_id"))
     if project.get("client_user_id"):
         await create_notification(project["client_user_id"], f"New Deduction for your approval: {d.get('description', '')[:60]}")
     return {"message": "GM approved — visible to Client (CRE notified)", "approval_status": "awaiting_client"}
@@ -7235,7 +7271,7 @@ async def gm_reject_deduction(deduction_id: str, body: dict, user: User = Depend
     if not reason:
         raise HTTPException(status_code=400, detail="Reason required")
     await _set_deduction_status(deduction_id, "rejected", user.user_id, reason=reason, extra_set={"rejection_reason": reason, "rejected_at_step": "general_manager"})
-    await _notify_role(["planning_person", "planning"], "Deduction rejected by GM — please revise")
+    await _notify_role(["planning_person", "planning"], "Deduction rejected by GM — please revise", kind="deduction", item_id=deduction_id)
     return {"message": "Rejected", "approval_status": "rejected"}
 
 
@@ -7256,7 +7292,7 @@ async def client_approve_deduction(deduction_id: str, user: User = Depends(get_c
         "client_approval_status": "client_approved",
         "client_approved_at": now,
     })
-    await _notify_role(["planning_person", "planning", "general_manager", "cre"], "Client approved a Deduction")
+    await _notify_role(["planning_person", "planning", "general_manager", "cre"], f"Client approved a Deduction: {d.get('description', '')[:60]}", kind="deduction", project_id=d["project_id"], section_id=d.get("section_id"))
     return {"message": "Client approved", "approval_status": "client_approved"}
 
 
@@ -7272,7 +7308,7 @@ async def client_reject_deduction(deduction_id: str, body: dict, user: User = De
         "client_rejection_reason": reason,
         "rejected_at_step": "client",
     })
-    await _notify_role(["planning_person", "planning"], "Client rejected a Deduction — please revise")
+    await _notify_role(["planning_person", "planning"], "Client rejected a Deduction — please revise", kind="deduction", item_id=deduction_id)
     return {"message": "Client rejected", "approval_status": "rejected"}
 
 
@@ -7366,7 +7402,7 @@ async def section_submit_deductions_for_ph_review(project_id: str, section_id: s
             await _set_deduction_status(it["deduction_id"], "ph_review", user.user_id)
             moved += 1
     if moved:
-        await _notify_role("planning", f"{moved} deduction items in a section sent for Planning Head review")
+        await _notify_role("planning", f"{moved} deduction items in a section sent for Planning Head review", kind="deduction", project_id=project_id, section_id=section_id)
     return {"message": f"Submitted {moved} items", "count": moved}
 
 
@@ -7378,7 +7414,7 @@ async def section_ph_approve_deductions(project_id: str, section_id: str, user: 
     for it in items:
         await _set_deduction_status(it["deduction_id"], "gm_review", user.user_id)
     if items:
-        await _notify_role("general_manager", f"{len(items)} deduction items batch-approved by PH — GM review")
+        await _notify_role("general_manager", f"{len(items)} deduction items batch-approved by PH — GM review", kind="deduction", project_id=project_id, section_id=section_id)
     return {"message": f"PH approved {len(items)} items", "count": len(items)}
 
 
@@ -7396,7 +7432,7 @@ async def section_gm_approve_deductions(project_id: str, section_id: str, user: 
         })
     project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "client_user_id": 1, "name": 1}) or {}
     if items:
-        await _notify_role("cre", f"{len(items)} Deductions (GM-approved) sent to client: {project.get('name', '')}")
+        await _notify_role("cre", f"{len(items)} Deductions (GM-approved) sent to client", kind="deduction", project_id=project_id, section_id=section_id)
         if project.get("client_user_id"):
             await create_notification(project["client_user_id"], f"{len(items)} new Deductions ready for your approval")
     return {"message": f"GM approved {len(items)} items", "count": len(items)}

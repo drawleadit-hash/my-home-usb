@@ -98,9 +98,23 @@ export default function Notifications() {
     } catch { toast.error('Some updates failed'); }
   };
 
+  // Where a notification opens. Additions / Deductions approval notifications
+  // created before links were stored have none: send those to the queue that
+  // lists the pending items for the reader's role.
+  const linkFor = (notif) => {
+    if (notif.link) return notif.link;
+    const text = `${notif.title || ''} ${notif.message || ''}`.toLowerCase();
+    if (!/addition|deduction/.test(text)) return null;
+    if (['general_manager', 'super_admin'].includes(user?.role) && /gm review|gm-approved|ready for gm/.test(text)) {
+      return '/gm-dashboard?tab=additions_deductions';
+    }
+    return null;
+  };
+
   const handleOpen = (notif) => {
     if (!notif.read) handleMarkRead(notif);
-    if (notif.link) window.location.href = notif.link;
+    const link = linkFor(notif);
+    if (link) window.location.href = link;
   };
 
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -276,7 +290,7 @@ export default function Notifications() {
                               )}
                             </div>
                           </div>
-                          {n.link && (
+                          {linkFor(n) && (
                             <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-gray-500 shrink-0 self-center" />
                           )}
                         </li>

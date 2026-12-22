@@ -59,7 +59,8 @@ const API = process.env.REACT_APP_BACKEND_URL + '/api';
 const GMDashboard = () => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('planning');  // Default to Rough Estimate
+  // Default to Rough Estimate; `?tab=` (e.g. from an Inbox notification) opens a specific tab.
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'planning');
   const lastActiveTabRef = React.useRef('overview');
 
   // Project Drill-down dialog (opened when a stats card is clicked)
