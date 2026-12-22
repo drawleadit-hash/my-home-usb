@@ -1612,11 +1612,18 @@ export default function PlanningBoard({ embedded = false }) {
                             </td></tr>
                           );
                           return filtered.map((p) => (
-                            <tr key={p.project_id} className="hover:bg-gray-50" data-testid={`project-row-${p.project_id}`}>
+                            <tr
+                              key={p.project_id}
+                              className="hover:bg-gray-50 cursor-pointer"
+                              onClick={() => navigate(`/projects/${p.project_id}`)}
+                              title="Open project details"
+                              data-testid={`project-row-${p.project_id}`}
+                            >
                               <td className="px-4 py-2.5">
                                 <div className="flex items-center gap-1.5">
                                   <p className="font-medium">{p.name}</p>
                                   {p.is_critical && (
+                                    <span onClick={(e) => e.stopPropagation()}>
                                     <Popover>
                                       <PopoverTrigger asChild>
                                         <button
@@ -1648,6 +1655,7 @@ export default function PlanningBoard({ embedded = false }) {
                                         <p className="text-[10px] text-gray-400 mt-2">Open the project to edit or unmark.</p>
                                       </PopoverContent>
                                     </Popover>
+                                    </span>
                                   )}
                                 </div>
                                 <p className="text-xs text-gray-400">{p.location || p.project_code || '-'}</p>
@@ -1662,7 +1670,7 @@ export default function PlanningBoard({ embedded = false }) {
                                  p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN') : '-'}
                               </td>
                               {projectSubTab !== 'archived' && (
-                                <td className="px-4 py-2.5">
+                                <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
                                   {user?.role === 'planning_person' ? (
                                     <span className="text-xs font-medium text-gray-700">{p.assigned_planning_person_name || '—'}</span>
                                   ) : (
@@ -1693,11 +1701,8 @@ export default function PlanningBoard({ embedded = false }) {
                                   )}
                                 </td>
                               )}
-                              <td className="px-4 py-2.5">
+                              <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex justify-center gap-1">
-                                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => window.location.href = `/projects/${p.project_id}`}>
-                                    <Eye className="h-3 w-3 mr-1" />View
-                                  </Button>
                                   {projectSubTab === 'new' && (
                                     <Button
                                       size="sm"
@@ -1814,7 +1819,7 @@ export default function PlanningBoard({ embedded = false }) {
                 {/* Month Navigation */}
                 <Card>
                   <CardContent className="p-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <Button size="sm" variant="outline" onClick={() => handleScheduleMonthChange(-1)} data-testid="schedule-prev-month"><ArrowRight className="h-4 w-4 rotate-180" /></Button>
                         <div className="text-center min-w-[140px]">
@@ -2162,10 +2167,10 @@ export default function PlanningBoard({ embedded = false }) {
                         { label: 'DLR Entry Count', value: dlrEntryCount, cls: 'bg-violet-50 border-violet-200 text-violet-700' },
                       ];
                       return (
-                        <div className="flex gap-1.5 sm:gap-3 px-4 pb-4 overflow-x-auto" data-testid="dlrdpr-summary-pills">
+                        <div className="grid grid-cols-3 md:flex gap-2 sm:gap-3 px-4 pb-4 overflow-x-auto" data-testid="dlrdpr-summary-pills">
                           {pills.map(p => (
                             <div key={p.label} className={`flex-1 min-w-0 flex flex-col items-center justify-center rounded-2xl px-2 py-3 sm:py-5 shadow-sm border ${p.cls}`}>
-                              <span className="text-[9px] sm:text-xs font-medium text-center leading-tight">{p.label}</span>
+                              <span className="text-[10px] sm:text-xs font-medium text-center leading-tight">{p.label}</span>
                               <span className="text-base sm:text-2xl font-bold mt-0.5">{p.value}</span>
                             </div>
                           ))}
@@ -2191,7 +2196,7 @@ export default function PlanningBoard({ embedded = false }) {
                                 <th className="px-3 py-2 text-left text-[10px] font-semibold text-gray-500 uppercase">Contractor</th>
                                 <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Works Count</th>
                                 <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Skilled</th>
-                                <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Semi-Skilled</th>
+                                <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase whitespace-nowrap">Semi-Skilled</th>
                                 <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Unskilled</th>
                                 <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-500 uppercase">Amount</th>
                               </tr>
@@ -2247,7 +2252,7 @@ export default function PlanningBoard({ embedded = false }) {
                           <CardTitle className="text-base flex items-center gap-2"><Package className="h-5 w-5 text-primary" /> Inventory — {user?.role === 'planning_person' ? 'My Projects' : 'All Projects'}</CardTitle>
                           <p className="text-xs text-gray-500 mt-0.5">Project-wise current stock, unit rate, plus stock-in and stock-out for the selected date range.</p>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <div className="relative">
                             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
                             <Input
@@ -2335,7 +2340,7 @@ export default function PlanningBoard({ embedded = false }) {
                               { label: 'Today Out Value', value: formatCurrency(totals.out), cls: 'bg-red-50 border-red-200 text-red-700' },
                             ].map(p => (
                               <div key={p.label} className={`flex-1 min-w-0 flex flex-col items-center justify-center rounded-2xl px-2 py-3 sm:py-5 shadow-sm border ${p.cls}`}>
-                                <span className="text-[9px] sm:text-xs font-medium text-center leading-tight">{p.label}</span>
+                                <span className="text-[10px] sm:text-xs font-medium text-center leading-tight">{p.label}</span>
                                 <span className="text-base sm:text-2xl font-bold mt-0.5">{p.value}</span>
                               </div>
                             ))}
@@ -2366,8 +2371,8 @@ export default function PlanningBoard({ embedded = false }) {
                                   >
                                     <td className="px-3 py-2 text-gray-500">{idx + 1}</td>
                                     <td className="px-3 py-2 font-medium text-gray-900">{row.project_name}</td>
-                                    <td className="px-3 py-2 text-gray-700">{row.material_name}</td>
-                                    <td className="px-3 py-2 text-gray-500 font-mono text-[11px]">{row.request_number || '—'}</td>
+                                    <td className="min-w-[8rem] px-3 py-2 text-gray-700">{row.material_name}</td>
+                                    <td className="px-3 py-2 text-gray-500 font-mono text-[11px] whitespace-nowrap">{row.request_number || '—'}</td>
                                     <td className="px-3 py-2 text-gray-500">{row.unit || '—'}</td>
                                     <td className="px-3 py-2 text-right text-gray-600">
                                       <span className="inline-flex items-center gap-1 justify-end">
