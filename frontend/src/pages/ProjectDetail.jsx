@@ -3178,8 +3178,37 @@ export default function ProjectDetail() {
     }
   };
 
-  // Super-Admin: open the full lifecycle detail dialog for a payment stage.
+  // Open the payment detail dialog for a Payment Schedule row (clicking a row
+  // that has received money, or the Super-Admin eye icon).
   const openStageDetailDialog = async (stage) => {
+    // The "Auto-collected (Sales)" row is not a saved stage — it stands in for
+    // the project's first income record, so build its detail from that record.
+    if (stage?._virtual || stage?.stage_id === '__virtual_advance__') {
+      const inc = (projectIncomeEntries || []).slice().sort((a, b) =>
+        new Date(a.received_date || a.payment_date || a.created_at || 0) - new Date(b.received_date || b.payment_date || b.created_at || 0)
+      )[0];
+      if (!inc) return;
+      const paidOn = inc.received_date || inc.payment_date || inc.created_at;
+      const timeline = [
+        inc.created_at && { at: inc.created_at, kind: 'collected', label: 'Payment collected (Sales)', by_name: inc.collected_by_name, meta: { payment_mode: inc.payment_mode } },
+        inc.approved_at && { at: inc.approved_at, kind: 'income_approved', label: 'Income approved', by_name: inc.approved_by_name },
+        inc.rejected_at && { at: inc.rejected_at, kind: 'income_rejected', label: 'Income rejected', by_name: inc.rejected_by_name, meta: { reason: inc.rejection_reason } },
+      ].filter(Boolean).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+      setStageDetailDialog({
+        open: true, stage, loading: false, tab: 'summary',
+        data: {
+          project: { name: projectData?.project?.name },
+          summary: {
+            stage_name: stage.stage_name, stage_label: stage.stage_label, percentage: stage.percentage,
+            amount: stage.amount, amount_received: stage.amount_received, balance: Math.max(0, (stage.amount || 0) - (stage.amount_received || 0)),
+            status: inc.status, workflow_status: 'paid', expected_payment_date: stage.expected_payment_date,
+            payment_mode: inc.payment_mode, collected_by_name: inc.collected_by_name, collected_at: paidOn, paid_at: paidOn,
+          },
+          advance: null, incomes: [inc], cheques: [], timeline,
+        },
+      });
+      return;
+    }
     setStageDetailDialog({ open: true, stage, data: null, loading: true, tab: 'summary' });
     try {
       const r = await axios.get(`${API}/payment-stages/${stage.stage_id}/detail`);
@@ -7125,11 +7154,26 @@ export default function ProjectDetail() {
                         
                         const isVirtual = stage._virtual || stage.stage_id === '__virtual_advance__';
                         const canDrag = canManage && !psMonthFilter && !isVirtual;
+                        // Rows that have received money open their payment details on
+                        // click. PMs don't see the money columns, so not for them.
+                        const canOpenDetail = (stage.amount_received || 0) > 0 && user?.role !== 'project_manager';
+                        const handleRowClick = (e) => {
+                          if (!canOpenDetail) return;
+                          // Only plain clicks on the row itself — not on its buttons,
+                          // checkbox, inline editors, or anything portalled out of it.
+                          if (!e.currentTarget.contains(e.target)) return;
+                          if (e.target.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable="true"]')) return;
+                          if (window.getSelection?.().toString()) return;
+                          openStageDetailDialog(stage);
+                        };
                         return (
                           <React.Fragment key={stage.stage_id}>
                           <SortableTableRow
                             id={stage.stage_id}
-                            className={`hover:bg-gray-50 ${isPaid ? 'bg-green-50' : ''} ${selectedPaymentIds.includes(stage.stage_id) ? 'bg-blue-50' : ''}`}
+                            className={`hover:bg-gray-50 ${isPaid ? 'bg-green-50' : ''} ${selectedPaymentIds.includes(stage.stage_id) ? 'bg-blue-50' : ''} ${canOpenDetail ? 'cursor-pointer' : ''}`}
+                            onClick={canOpenDetail ? handleRowClick : undefined}
+                            title={canOpenDetail ? 'Click to see payment details' : undefined}
+                            data-testid={canOpenDetail ? `payment-row-${stage.stage_id}` : undefined}
                           >
                             {({ listeners, attributes }) => (
                               <>
@@ -12374,7 +12418,7 @@ export default function ProjectDetail() {
         </DialogContent>
       </Dialog>
 
-      {/* Super-Admin: Payment Stage Lifecycle Detail Dialog */}
+      {/* Payment Stage Detail Dialog — opened by clicking a paid schedule row */}
       <Dialog
         open={stageDetailDialog.open}
         onOpenChange={(o) => !o && setStageDetailDialog({ open: false, stage: null, data: null, loading: false, tab: 'summary' })}
@@ -12382,7 +12426,7 @@ export default function ProjectDetail() {
         <DialogContent className="max-w-3xl max-h-[88vh] overflow-y-auto" data-testid="stage-detail-dialog">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
-              <Eye className="h-5 w-5" /> Payment Stage Details
+              <Eye className="h-5 w-5" /> Payment Details
             </DialogTitle>
             {stageDetailDialog.data?.summary?.stage_name && (
               <DialogDescription className="text-xs">
@@ -12421,6 +12465,7 @@ export default function ProjectDetail() {
               {/* SUMMARY */}
               {stageDetailDialog.tab === 'summary' && (
                 <div className="space-y-3">
+                  {isSuperAdmin && !stageDetailDialog.stage?._virtual && (
                   <div className="flex justify-end">
                     <Button
                       size="sm"
@@ -12435,6 +12480,7 @@ export default function ProjectDetail() {
                       Resync from Incomes
                     </Button>
                   </div>
+                  )}
                   <div className="grid grid-cols-2 gap-3 text-xs">
                   {Object.entries({
                     'Stage Name': stageDetailDialog.data.summary.stage_name,
@@ -12457,6 +12503,45 @@ export default function ProjectDetail() {
                     </div>
                   ))}
                   </div>
+                  {(stageDetailDialog.data.incomes || []).length > 0 && (
+                    <div className="space-y-2" data-testid="stage-detail-payments">
+                      <p className="text-[11px] font-semibold text-gray-600 uppercase tracking-wide">Payments received</p>
+                      {stageDetailDialog.data.incomes.map((inc) => {
+                        const paidOn = inc.payment_date || inc.received_date || inc.created_at;
+                        const splits = Array.isArray(inc.payment_entries) && inc.payment_entries.length > 1 ? inc.payment_entries : null;
+                        return (
+                          <div key={inc.income_id} className="rounded-lg border px-3 py-2.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-sm font-semibold text-gray-900">₹{Number(inc.amount || 0).toLocaleString('en-IN')}</span>
+                              <Badge className={`text-[10px] ${inc.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : ['rejected', 'accountant_rejected', 'cheque_bounced'].includes(inc.status) ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>
+                                {String(inc.status || 'received').replace(/_/g, ' ')}
+                              </Badge>
+                            </div>
+                            <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 text-gray-600">
+                              <span>Date: <span className="font-medium text-gray-800">{paidOn ? new Date(paidOn).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span></span>
+                              <span>Mode: <span className="font-medium text-gray-800 capitalize">{String(inc.payment_mode || '—').replace(/_/g, ' ')}</span></span>
+                              <span>Reference: <span className="font-medium text-gray-800">{inc.payment_reference || inc.transaction_id || '—'}</span></span>
+                              <span>Collected by: <span className="font-medium text-gray-800">{inc.collected_by_name || '—'}</span></span>
+                              <span>Approved by: <span className="font-medium text-gray-800">{inc.approved_by_name || '—'}</span></span>
+                              <span>Approved on: <span className="font-medium text-gray-800">{inc.approved_at ? new Date(inc.approved_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span></span>
+                            </div>
+                            {splits && (
+                              <div className="mt-1.5 text-gray-600">
+                                Split: {splits.map((p, i) => (
+                                  <span key={i} className="mr-3">₹{Number(p.amount || 0).toLocaleString('en-IN')} <span className="capitalize">{String(p.payment_mode || '').replace(/_/g, ' ')}</span>{p.reference ? ` (${p.reference})` : ''}</span>
+                                ))}
+                              </div>
+                            )}
+                            {(inc.remarks || inc.rejection_reason) && (
+                              <p className={`mt-1.5 ${inc.rejection_reason ? 'text-red-600' : 'text-gray-600'} italic`}>
+                                {inc.rejection_reason ? `Rejected: ${inc.rejection_reason}` : `Remarks: ${inc.remarks}`}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -12485,20 +12570,24 @@ export default function ProjectDetail() {
                         <th className="text-left px-3 py-2 text-gray-500">Reference</th>
                         <th className="text-left px-3 py-2 text-gray-500">Status</th>
                         <th className="text-left px-3 py-2 text-gray-500">Collected By</th>
+                        <th className="text-left px-3 py-2 text-gray-500">Approved By</th>
+                        <th className="text-left px-3 py-2 text-gray-500">Remarks</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(stageDetailDialog.data.incomes || []).length === 0 ? (
-                        <tr><td colSpan={6} className="px-3 py-6 text-center text-gray-400">No income records yet</td></tr>
+                        <tr><td colSpan={8} className="px-3 py-6 text-center text-gray-400">No income records yet</td></tr>
                       ) : (
                         stageDetailDialog.data.incomes.map((inc) => (
                           <tr key={inc.income_id} className="border-t">
-                            <td className="px-3 py-2">{inc.payment_date ? new Date(inc.payment_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>
+                            <td className="px-3 py-2">{(inc.payment_date || inc.received_date) ? new Date(inc.payment_date || inc.received_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>
                             <td className="px-3 py-2 text-right font-semibold">₹{Number(inc.amount || 0).toLocaleString('en-IN')}</td>
                             <td className="px-3 py-2">{(inc.payment_mode || '—').toString().replace(/_/g, ' ')}</td>
                             <td className="px-3 py-2 text-gray-600">{inc.payment_reference || '—'}</td>
                             <td className="px-3 py-2"><Badge className={`text-[10px] ${inc.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : inc.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>{inc.status || '—'}</Badge></td>
                             <td className="px-3 py-2">{inc.collected_by_name || '—'}</td>
+                            <td className="px-3 py-2">{inc.approved_by_name || '—'}</td>
+                            <td className="px-3 py-2 text-gray-600 max-w-[180px] truncate" title={inc.remarks || ''}>{inc.remarks || '—'}</td>
                           </tr>
                         ))
                       )}

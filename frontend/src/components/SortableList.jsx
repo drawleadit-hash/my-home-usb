@@ -31,7 +31,7 @@ export const DragHandle = ({ listeners, attributes }) => (
 );
 
 // Sortable row wrapper for tables
-export const SortableTableRow = ({ id, children, className = '' }) => {
+export const SortableTableRow = ({ id, children, className = '', ...rowProps }) => {
   const {
     attributes,
     listeners,
@@ -51,7 +51,7 @@ export const SortableTableRow = ({ id, children, className = '' }) => {
   };
 
   return (
-    <tr ref={setNodeRef} style={style} className={className}>
+    <tr {...rowProps} ref={setNodeRef} style={style} className={className}>
       {typeof children === 'function'
         ? children({ listeners, attributes })
         : children}

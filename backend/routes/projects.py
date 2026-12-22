@@ -548,12 +548,10 @@ async def create_project(
     return project_response
 
 
-@router.get("/projects/{project_id}")
-async def get_project(project_id: str, user: User = Depends(get_current_user)):
-    project_doc = await db.projects.find_one({"project_id": project_id}, {"_id": 0})
-    if not project_doc:
-        raise HTTPException(status_code=404, detail="Project not found")
-
+async def _assert_can_view_project(project_doc: Dict[str, Any], user: User) -> None:
+    """Raise 403 unless `user` may open this project. Shared by the project
+    page and the endpoints that show parts of it (e.g. a payment stage's
+    detail), so a row is never visible to someone who can't see its project."""
     # IDOR guard: scope the project view by role
     # CLIENT — only their own project
     if user.role == UserRole.CLIENT and project_doc.get("client_user_id") != user.user_id:
@@ -561,13 +559,13 @@ async def get_project(project_id: str, user: User = Depends(get_current_user)):
     # VENDOR — only projects they have an active PO/assignment on
     if user.role == UserRole.VENDOR:
         po_match = await db.purchase_orders.find_one({
-            "project_id": project_id,
+            "project_id": project_doc.get("project_id"),
             "$or": [{"vendor_id": user.user_id}, {"vendor_user_id": user.user_id}],
         }, {"_id": 0, "po_id": 1})
         assignment = None
         if not po_match:
             assignment = await db.project_vendor_assignments.find_one({
-                "project_id": project_id,
+                "project_id": project_doc.get("project_id"),
                 "$or": [{"vendor_id": user.user_id}, {"vendor_user_id": user.user_id}],
             }, {"_id": 0})
         if not po_match and not assignment:
@@ -579,7 +577,7 @@ async def get_project(project_id: str, user: User = Depends(get_current_user)):
             and user.user_id not in (project_doc.get("team_members") or [])
         ):
             assigned = await db.site_engineer_assignments.find_one({
-                "project_id": project_id, "user_id": user.user_id
+                "project_id": project_doc.get("project_id"), "user_id": user.user_id
             }, {"_id": 0, "assignment_id": 1})
             if not assigned:
                 raise HTTPException(status_code=403, detail="Permission denied")
@@ -592,6 +590,15 @@ async def get_project(project_id: str, user: User = Depends(get_current_user)):
         team_cre = (project_doc.get("team") or {}).get("cre")
         if team_cre != user.user_id and project_doc.get("created_by") != user.user_id:
             raise HTTPException(status_code=403, detail="Permission denied — project not assigned to you")
+
+
+@router.get("/projects/{project_id}")
+async def get_project(project_id: str, user: User = Depends(get_current_user)):
+    project_doc = await db.projects.find_one({"project_id": project_id}, {"_id": 0})
+    if not project_doc:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    await _assert_can_view_project(project_doc, user)
 
     if isinstance(project_doc.get("start_date"), str):
         project_doc["start_date"] = datetime.fromisoformat(project_doc["start_date"])
@@ -3207,7 +3214,11 @@ async def _resync_payment_stage_from_incomes(stage_id: str, stage: Dict[str, Any
 
 @router.get("/payment-stages/{stage_id}/detail")
 async def get_payment_stage_detail(stage_id: str, user: User = Depends(get_current_user)):
-    """Super-Admin-only full detail of a Payment Schedule row.
+    """Full detail of a Payment Schedule row — opened by clicking a paid row.
+
+    Visible to staff who can open the project (same rules as GET
+    /projects/{id}). Clients, vendors and Project Managers are refused: the
+    schedule hides money columns from PMs, so this must too.
 
     Returns:
       • stage    : the payment_stages doc
@@ -3217,12 +3228,17 @@ async def get_payment_stage_detail(stage_id: str, user: User = Depends(get_curre
       • advance  : if the stage is an advance / linked to client advance income
       • timeline : ordered list of lifecycle events (created → requested → cre actions → accountant actions → collected → cleared)
     """
-    if user.role != UserRole.SUPER_ADMIN:
-        raise HTTPException(status_code=403, detail="Super Admin only")
+    if user.role in (UserRole.CLIENT, UserRole.VENDOR, UserRole.PROJECT_MANAGER):
+        raise HTTPException(status_code=403, detail="Permission denied")
 
     stage = await db.payment_stages.find_one({"stage_id": stage_id}, {"_id": 0})
     if not stage:
         raise HTTPException(status_code=404, detail="Payment stage not found")
+    if user.role != UserRole.SUPER_ADMIN:
+        project_doc = await db.projects.find_one({"project_id": stage.get("project_id")}, {"_id": 0})
+        if not project_doc:
+            raise HTTPException(status_code=404, detail="Project not found")
+        await _assert_can_view_project(project_doc, user)
     # Auto-heal — see _resync_payment_stage_from_incomes docstring. Runs on
     # every view so the popup always reflects the true linked-income total
     # without a manual "Resync from Incomes" click.
