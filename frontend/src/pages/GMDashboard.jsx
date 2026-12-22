@@ -80,6 +80,9 @@ const GMDashboard = () => {
   const [feProjects, setFeProjects] = useState([]);
   const [feRejectDialog, setFeRejectDialog] = useState({ open: false, project: null, reason: '' });
   const [feBusy, setFeBusy] = useState(false);
+  // Additions / Deductions forwarded by the Planning Head (approval_status = gm_review)
+  const [adGroups, setAdGroups] = useState([]);
+  const [adBusyKey, setAdBusyKey] = useState(null);
   
   // Approval Dialog
   const [approvalDialog, setApprovalDialog] = useState(false);
@@ -110,7 +113,7 @@ const GMDashboard = () => {
   const fetchAllData = async (showLoading = true) => {
     try {
       if (showLoading) setLoading(true);
-      const [userRes, projectsRes, reProjectsRes, materialReqRes, labourReqRes, paymentReqRes, suspenseRes, designRes, feRes] = await Promise.all([
+      const [userRes, projectsRes, reProjectsRes, materialReqRes, labourReqRes, paymentReqRes, suspenseRes, designRes, feRes, adRes] = await Promise.all([
         axios.get(`${API}/auth/me`),
         axios.get(`${API}/projects`).catch(() => ({ data: [] })),
         axios.get(`${API}/crm/re-projects`).catch(() => ({ data: [] })),
@@ -119,7 +122,8 @@ const GMDashboard = () => {
         axios.get(`${API}/work-orders/payment-requests`).catch(() => ({ data: [] })),
         axios.get(`${API}/financial/suspense`).catch(() => ({ data: [] })),
         axios.get(`${API}/architect/pending-approvals`).catch(() => ({ data: [] })),
-        axios.get(`${API}/gm/final-estimates`).catch(() => ({ data: [] }))
+        axios.get(`${API}/gm/final-estimates`).catch(() => ({ data: [] })),
+        axios.get(`${API}/gm/addition-deduction-approvals`).catch(() => ({ data: [] }))
       ]);
       
       if (!['general_manager', 'super_admin'].includes(userRes.data.role)) {
@@ -137,6 +141,7 @@ const GMDashboard = () => {
       setSuspenseRequests(suspenseRes.data || []);
       setDesignApprovals(designRes.data || []);
       setFeProjects(feRes.data || []);
+      setAdGroups(adRes.data || []);
       
       // Calculate stats - RE projects pending approval have status 're_submitted'
       const pendingREApprovals = (reProjectsRes.data || []).filter(p => p.status === 're_submitted').length;
@@ -158,6 +163,7 @@ const GMDashboard = () => {
         pendingSuspense,
         pendingDesignApprovals,
         pendingFEApprovals,
+        pendingAdditionDeductionItems: (adRes.data || []).reduce((n, g) => n + (g.items || []).length, 0),
         completedProjects: (projectsRes.data || []).filter(p => p.status === 'completed').length
       });
       
@@ -198,6 +204,35 @@ const GMDashboard = () => {
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Failed');
     }
+  };
+
+  // GM approve / reject every row of one Additions or Deductions group, row by row
+  // through the same per-item endpoints the project page uses.
+  const actOnAdGroup = async (group, action) => {
+    const kindLabel = group.kind === 'addition' ? 'addition' : 'deduction';
+    const n = group.items.length;
+    let reason = '';
+    if (action === 'approve') {
+      if (!window.confirm(`GM Approve ${n} ${kindLabel}(s) in "${group.section_title}" (${group.project_name})? They will become visible to the Client immediately.`)) return;
+    } else {
+      const input = window.prompt(`Reject ${n} ${kindLabel}(s) in "${group.section_title}" back to Planning Person.\n\nReason:`, '');
+      if (input === null) return;
+      reason = input.trim();
+      if (!reason) { toast.error('Reason is required'); return; }
+    }
+    const base = group.kind === 'addition' ? 'additional-costs' : 'deductions';
+    const key = `${group.kind}-${group.project_id}-${group.section_id || 'ungrouped'}`;
+    setAdBusyKey(key);
+    let failed = 0;
+    for (const it of group.items) {
+      try {
+        await axios.post(`${API}/${base}/${it.id}/gm-${action}`, action === 'reject' ? { reason } : undefined);
+      } catch { failed += 1; }
+    }
+    setAdBusyKey(null);
+    if (failed) toast.error(`${failed}/${n} row(s) failed to ${action}`);
+    else toast.success(action === 'approve' ? `GM approved ${n} ${kindLabel}(s) — visible to Client` : `Rejected ${n} ${kindLabel}(s) back to Planning Person`);
+    fetchAllData(false);
   };
 
   const getStatusBadge = (status) => {
@@ -577,6 +612,9 @@ const GMDashboard = () => {
             <TabsTrigger value="accountant">Accountant</TabsTrigger>
             <TabsTrigger value="design">Design</TabsTrigger>
             <TabsTrigger value="final_estimate">Final Estimates</TabsTrigger>
+            <TabsTrigger value="additions_deductions" data-testid="gm-tab-additions-deductions">
+              Additions / Deductions{stats.pendingAdditionDeductionItems ? ` (${stats.pendingAdditionDeductionItems})` : ''}
+            </TabsTrigger>
             <TabsTrigger value="planning_board">Planning Board</TabsTrigger>
             <TabsTrigger value="labour_advance" data-testid="gm-tab-labour-advance">Labour Advance</TabsTrigger>
           </TabsList>
@@ -1209,6 +1247,92 @@ const GMDashboard = () => {
               </CardContent>
             </Card>
           </TabsContent>
+
+          <TabsContent value="additions_deductions" className="space-y-6" data-testid="gm-additions-deductions-tab">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Plus className="h-5 w-5 text-primary" /> Additions &amp; Deductions — Pending GM Approval
+                </CardTitle>
+                <p className="text-sm text-gray-500">Items the Planning Head has approved and forwarded to you. Approving sends them to the Client; rejecting returns them to the Planning Person with your reason.</p>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  {adGroups.length === 0 ? (
+                    <p className="text-center text-gray-400 py-8" data-testid="ad-empty">No additions or deductions pending your approval.</p>
+                  ) : (
+                    adGroups.map(g => {
+                      const key = `${g.kind}-${g.project_id}-${g.section_id || 'ungrouped'}`;
+                      const busy = adBusyKey === key;
+                      const isAddition = g.kind === 'addition';
+                      return (
+                        <div key={key} className="border rounded-lg p-4 hover:shadow-sm transition-shadow" data-testid={`ad-card-${key}`}>
+                          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className="font-semibold">{g.section_title}</h4>
+                                <Badge className={isAddition ? 'bg-emerald-100 text-emerald-700 text-xs' : 'bg-rose-100 text-rose-700 text-xs'}>
+                                  {isAddition ? 'Addition' : 'Deduction'}
+                                </Badge>
+                                <Badge className="bg-violet-100 text-violet-700 text-xs">Pending GM</Badge>
+                              </div>
+                              <p className="text-xs text-gray-500 mt-1">
+                                {g.project_name}{g.client_name ? ` · ${g.client_name}` : ''}{g.location ? ` · ${g.location}` : ''}
+                              </p>
+                              <p className="text-xs text-gray-400 mt-1">
+                                Forwarded: {g.submitted_at ? new Date(g.submitted_at).toLocaleString() : '—'}
+                              </p>
+                              <div className="mt-3 overflow-x-auto">
+                                <table className="w-full text-sm">
+                                  <thead>
+                                    <tr className="text-xs text-gray-500 border-b">
+                                      <th className="text-left py-1.5 pr-3 font-medium">Description</th>
+                                      <th className="text-right py-1.5 px-3 font-medium">Qty</th>
+                                      <th className="text-left py-1.5 px-3 font-medium">Unit</th>
+                                      <th className="text-right py-1.5 px-3 font-medium">Rate</th>
+                                      <th className="text-right py-1.5 pl-3 font-medium">Total</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {g.items.map(it => (
+                                      <tr key={it.id} className="border-b last:border-0">
+                                        <td className="py-1.5 pr-3">{it.description || '—'}</td>
+                                        <td className="py-1.5 px-3 text-right">{it.qty ?? '—'}</td>
+                                        <td className="py-1.5 px-3 text-gray-500">{it.unit || '—'}</td>
+                                        <td className="py-1.5 px-3 text-right">{it.price != null ? formatCurrency(it.price) : '—'}</td>
+                                        <td className="py-1.5 pl-3 text-right font-medium">{formatCurrency(it.amount)}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                  <tfoot>
+                                    <tr>
+                                      <td colSpan={4} className="pt-2 text-right font-semibold">Total:</td>
+                                      <td className="pt-2 pl-3 text-right font-bold">{formatCurrency(g.total)}</td>
+                                    </tr>
+                                  </tfoot>
+                                </table>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2 lg:shrink-0">
+                              <Button size="sm" variant="outline" onClick={() => window.open(`/projects/${g.project_id}?tab=${isAddition ? 'additions' : 'deductions'}`, '_blank')} data-testid={`ad-view-${key}`}>
+                                <Eye className="h-3.5 w-3.5 mr-1" /> View Project
+                              </Button>
+                              <Button size="sm" className="bg-primary hover:bg-primary-hover" disabled={busy} onClick={() => actOnAdGroup(g, 'approve')} data-testid={`ad-approve-${key}`}>
+                                <CheckCircle className="h-3.5 w-3.5 mr-1" /> Approve ({g.items.length})
+                              </Button>
+                              <Button size="sm" variant="destructive" disabled={busy} onClick={() => actOnAdGroup(g, 'reject')} data-testid={`ad-reject-${key}`}>
+                                <XCircle className="h-3.5 w-3.5 mr-1" /> Reject
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
         </Tabs>
       </main>
 
@@ -1245,7 +1369,7 @@ const GMDashboard = () => {
                   await axios.post(`${API}/gm/final-estimates/${feRejectDialog.project.project_id}/reject`, { reason: feRejectDialog.reason.trim() });
                   toast.success('Final Estimate rejected — sent back to Planning');
                   setFeRejectDialog({ open: false, project: null, reason: '' });
-                  fetchDashboardData(false);
+                  fetchAllData(false);
                 } catch (err) {
                   toast.error(err.response?.data?.detail || 'Failed to reject');
                 } finally { setFeBusy(false); }

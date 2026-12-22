@@ -6517,7 +6517,9 @@ async def _set_addition_status(cost_id: str, new_status: str, by_user_id: str, r
 
 async def _notify_role(role_or_roles, title: str, link: str = None):
     roles = role_or_roles if isinstance(role_or_roles, list) else [role_or_roles]
-    users = await db.users.find({"role": {"$in": roles}, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(100)
+    # `$ne: False` (not `True`): login treats a user without the field as active,
+    # so older accounts must still be notified.
+    users = await db.users.find({"role": {"$in": roles}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for u in users:
         await create_notification(u["user_id"], title)
 
@@ -6648,6 +6650,80 @@ async def section_gm_approve(project_id: str, section_id: str, user: User = Depe
         if project.get("client_user_id"):
             await create_notification(project["client_user_id"], f"{len(items)} new Additional Works ready for your approval")
     return {"message": f"GM approved {len(items)} items", "count": len(items)}
+
+
+# ── GM Dashboard: Additions / Deductions awaiting GM ──
+# Every additional_cost and deduction the Planning Head forwarded (approval_status
+# = gm_review), grouped by project + section so the GM can act from the dashboard
+# instead of having to find the project first.
+
+@router.get("/gm/addition-deduction-approvals")
+async def gm_addition_deduction_queue(user: User = Depends(get_current_user)):
+    if user.role not in [UserRole.GENERAL_MANAGER, UserRole.SUPER_ADMIN]:
+        raise HTTPException(status_code=403, detail="Only GM can access this")
+    item_fields = {"_id": 0, "project_id": 1, "section_id": 1, "description": 1, "name": 1, "qty": 1,
+                   "unit": 1, "price": 1, "remarks": 1, "approval_status_updated_at": 1}
+    adds = await db.additional_costs.find(
+        {"approval_status": "gm_review"}, {**item_fields, "cost_id": 1, "estimated_amount": 1}
+    ).to_list(2000)
+    deds = await db.deductions.find(
+        {"approval_status": "gm_review"}, {**item_fields, "deduction_id": 1, "amount": 1}
+    ).to_list(2000)
+
+    project_ids = list({r["project_id"] for r in adds + deds if r.get("project_id")})
+    projects = {
+        p["project_id"]: p for p in await db.projects.find(
+            {"project_id": {"$in": project_ids}, "$or": [{"is_archived": {"$exists": False}}, {"is_archived": False}]},
+            {"_id": 0, "project_id": 1, "name": 1, "client_name": 1, "location": 1},
+        ).to_list(len(project_ids) or 1)
+    }
+    section_titles = {}
+    for coll in (db.addition_sections, db.deduction_sections):
+        async for s in coll.find({"project_id": {"$in": project_ids}}, {"_id": 0, "section_id": 1, "title": 1, "name": 1}):
+            section_titles[s["section_id"]] = s.get("title") or s.get("name") or "Section"
+
+    def _amount(row, amount_field):
+        try:
+            amt = float(row.get(amount_field) or 0)
+            return amt if amt > 0 else float(row.get("qty") or 0) * float(row.get("price") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    groups = {}
+    for kind, rows, id_field, amount_field in (("addition", adds, "cost_id", "estimated_amount"),
+                                               ("deduction", deds, "deduction_id", "amount")):
+        for r in rows:
+            project = projects.get(r.get("project_id"))
+            if not project:
+                continue  # archived or missing project
+            key = (kind, r["project_id"], r.get("section_id"))
+            g = groups.setdefault(key, {
+                "kind": kind,
+                "project_id": r["project_id"],
+                "project_name": project.get("name", ""),
+                "client_name": project.get("client_name", ""),
+                "location": project.get("location", ""),
+                "section_id": r.get("section_id"),
+                "section_title": section_titles.get(r.get("section_id")) or "Ungrouped",
+                "items": [],
+                "total": 0.0,
+                "submitted_at": None,
+            })
+            amt = _amount(r, amount_field)
+            g["items"].append({
+                "id": r[id_field],
+                "description": r.get("description") or r.get("name") or "",
+                "qty": r.get("qty"),
+                "unit": r.get("unit"),
+                "price": r.get("price"),
+                "amount": amt,
+                "remarks": r.get("remarks"),
+            })
+            g["total"] += amt
+            at = r.get("approval_status_updated_at")
+            if at and (not g["submitted_at"] or at > g["submitted_at"]):
+                g["submitted_at"] = at
+    return sorted(groups.values(), key=lambda g: g["submitted_at"] or "", reverse=True)
 
 
 # ── CRE Dashboard: Additional Costs queue ──
