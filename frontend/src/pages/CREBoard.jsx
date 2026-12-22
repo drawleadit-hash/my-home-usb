@@ -1502,8 +1502,23 @@ export default function CREBoard() {
                                       />
                                     </td>
                                     <td className="px-4 py-2.5">
-                                      <p className="font-medium">{e.project_name}</p>
-                                      <p className="text-[11px] text-gray-400">{e.client_name || ''}</p>
+                                      {e.project_id ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => navigate(`/projects/${e.project_id}`)}
+                                          className="text-left group"
+                                          title="Open project details"
+                                          data-testid={`ps-open-project-${e.entry_id || e.stage_id}`}
+                                        >
+                                          <p className="font-medium text-red-700 group-hover:underline">{e.project_name}</p>
+                                          <p className="text-[11px] text-gray-400">{e.client_name || ''}</p>
+                                        </button>
+                                      ) : (
+                                        <>
+                                          <p className="font-medium">{e.project_name}</p>
+                                          <p className="text-[11px] text-gray-400">{e.client_name || ''}</p>
+                                        </>
+                                      )}
                                     </td>
                                     <td className="px-4 py-2.5 text-sm">
                                       {e.stage_name}
