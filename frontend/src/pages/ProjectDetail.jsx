@@ -2849,7 +2849,7 @@ export default function ProjectDetail() {
     setSelectedPaymentIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
   const toggleAllPayment = () => {
-    setSelectedPaymentIds(prev => prev.length === (payment_stages || []).length ? [] : (payment_stages || []).map(p => p.stage_id));
+    setSelectedPaymentIds(allPaymentsSelected ? [] : selectablePaymentIds);
   };
 
   // ---- Project Stages Handlers ----
@@ -4199,6 +4199,16 @@ export default function ProjectDetail() {
   // These come from Req Payment on additions and should only appear inside the
   // Additional tab — not pollute the milestone Payment Schedule view.
   const payment_stages = (projectData?.payment_stages || []).filter(s => !s.is_addition && !s.linked_addition_id);
+
+  // The stages "select all" acts on: real stages shown under the current
+  // month filter. The virtual "Auto-collected (Sales)" row is not a stored
+  // stage, so it can't be selected or deleted.
+  const selectablePaymentIds = payment_stages
+    .filter(s => s && s.stage_id)
+    .filter(s => !psMonthFilter || (s.expected_payment_date || '').slice(0, 7) === psMonthFilter)
+    .map(s => s.stage_id);
+  const allPaymentsSelected = selectablePaymentIds.length > 0
+    && selectablePaymentIds.every(id => selectedPaymentIds.includes(id));
 
   // Get draft items for verification
   const draftScopeItems = (scope_items || []).filter(s => s.workflow_status === 'draft');
@@ -7053,7 +7063,9 @@ export default function ProjectDetail() {
                           <input 
                             type="checkbox" 
                             className="rounded border-gray-300 h-4 w-4 cursor-pointer"
-                            checked={payment_stages.length > 0 && selectedPaymentIds.length === payment_stages.length}
+                            checked={allPaymentsSelected}
+                            ref={el => { if (el) el.indeterminate = !allPaymentsSelected && selectablePaymentIds.some(id => selectedPaymentIds.includes(id)); }}
+                            disabled={selectablePaymentIds.length === 0}
                             onChange={toggleAllPayment}
                             data-testid="select-all-payment"
                           />
@@ -7184,13 +7196,15 @@ export default function ProjectDetail() {
                             )}
                             {canManage && (
                               <td className="px-3 py-3 text-center">
-                                <input 
-                                  type="checkbox" 
-                                  className="rounded border-gray-300 h-4 w-4 cursor-pointer"
-                                  checked={selectedPaymentIds.includes(stage.stage_id)}
-                                  onChange={() => togglePaymentSelect(stage.stage_id)}
-                                  data-testid={`select-payment-${stage.stage_id}`}
-                                />
+                                {!isVirtual && (
+                                  <input
+                                    type="checkbox"
+                                    className="rounded border-gray-300 h-4 w-4 cursor-pointer"
+                                    checked={selectedPaymentIds.includes(stage.stage_id)}
+                                    onChange={() => togglePaymentSelect(stage.stage_id)}
+                                    data-testid={`select-payment-${stage.stage_id}`}
+                                  />
+                                )}
                               </td>
                             )}
                             <td className="px-4 py-3 text-sm">{index + 1}</td>
