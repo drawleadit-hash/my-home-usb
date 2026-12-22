@@ -55,6 +55,8 @@ const DEMO_USERS = [
   { email: 'planning@constructionos.com', name: 'Planning', role: 'planning' },
   { email: 'procurement@constructionos.com', name: 'Procurement', role: 'procurement' },
   { email: 'engineer@constructionos.com', name: 'Site Engineer', role: 'site_engineer' },
+  { email: 'srengineer1@constructionos.com', name: 'Sr. Site Engineer 1', role: 'sr_site_engineer' },
+  { email: 'srengineer2@constructionos.com', name: 'Sr. Site Engineer 2', role: 'sr_site_engineer' },
   { email: 'presales@constructionos.com', name: 'Pre-Sales', role: 'pre_sales' },
   { email: 'sales@constructionos.com', name: 'Sales', role: 'sales' },
   { email: 'architect@constructionos.com', name: 'Architect', role: 'architect' },
