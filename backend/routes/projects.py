@@ -6671,6 +6671,12 @@ async def submit_addition_for_ph_review(cost_id: str, user: User = Depends(get_c
         raise HTTPException(status_code=404, detail="Additional cost not found")
     if cost.get("approval_status") not in (None, "created", "rejected"):
         raise HTTPException(status_code=400, detail=f"Cannot submit — current status: {cost.get('approval_status')}")
+    # Planning Head (and Super Admin) submit straight to GM, like the Final
+    # Estimate's "Submit to GM" — there is no point reviewing their own rows.
+    if user.role in (UserRole.PLANNING, UserRole.SUPER_ADMIN):
+        await _set_addition_status(cost_id, "gm_review", user.user_id)
+        await _notify_role("general_manager", f"Additional Cost ready for GM review: {cost.get('description', cost.get('name', ''))[:60]}", kind="addition", project_id=cost["project_id"], section_id=cost.get("section_id"))
+        return {"message": "Submitted to GM", "approval_status": "gm_review"}
     await _set_addition_status(cost_id, "ph_review", user.user_id)
     await _notify_role("planning", f"Additional Cost ready for your review: {cost.get('description', cost.get('name', ''))[:60]}", kind="addition", project_id=cost["project_id"], section_id=cost.get("section_id"))
     return {"message": "Submitted to Planning Head for review", "approval_status": "ph_review"}
@@ -6748,13 +6754,21 @@ async def section_submit_for_ph_review(project_id: str, section_id: str, user: U
     items = await db.additional_costs.find({"project_id": project_id, "section_id": section_id}, {"_id": 0, "cost_id": 1, "approval_status": 1}).to_list(500)
     if not items:
         raise HTTPException(status_code=404, detail="No additions in section")
+    # Planning Head (and Super Admin) submit straight to GM; a Planning Person's
+    # rows go to the Planning Head first.
+    to_gm = user.role in (UserRole.PLANNING, UserRole.SUPER_ADMIN)
+    target = "gm_review" if to_gm else "ph_review"
     moved = 0
     for it in items:
         if it.get("approval_status") in (None, "created", "rejected"):
-            await _set_addition_status(it["cost_id"], "ph_review", user.user_id)
+            await _set_addition_status(it["cost_id"], target, user.user_id)
             moved += 1
-    await _notify_role("planning", f"{moved} additional items in a section sent for Planning Head review", kind="addition", project_id=project_id, section_id=section_id)
-    return {"message": f"Submitted {moved} items", "count": moved}
+    if moved:
+        if to_gm:
+            await _notify_role("general_manager", f"{moved} additional items in a section sent for GM review", kind="addition", project_id=project_id, section_id=section_id)
+        else:
+            await _notify_role("planning", f"{moved} additional items in a section sent for Planning Head review", kind="addition", project_id=project_id, section_id=section_id)
+    return {"message": f"Submitted {moved} items to {'GM' if to_gm else 'Planning Head'}", "count": moved, "approval_status": target}
 
 
 @router.post("/projects/{project_id}/addition-sections/{section_id}/ph-approve")

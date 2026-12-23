@@ -3605,7 +3605,10 @@ export default function ProjectDetail() {
   const submitSectionForReview = async (section, items) => {
     const eligible = items.filter(c => !c.approval_status || ['created', 'rejected'].includes(c.approval_status));
     if (eligible.length === 0) { toast.info('Nothing to submit — all rows are already in the approval chain.'); return; }
-    if (!window.confirm(`Submit ${eligible.length} addition${eligible.length === 1 ? '' : 's'} in "${section.title || 'Ungrouped'}" to Planning Head?`)) return;
+    // Planning Head / Super Admin go straight to GM (same as Final Estimate's
+    // "Submit to GM"); a Planning Person's rows go to the Planning Head first.
+    const toGM = ['planning', 'planning_head', 'super_admin'].includes(user?.role);
+    if (!window.confirm(`Submit ${eligible.length} addition${eligible.length === 1 ? '' : 's'} in "${section.title || 'Ungrouped'}" to ${toGM ? 'GM' : 'Planning Head'}?`)) return;
     try {
       if (section.section_id) {
         await axios.post(`${API}/projects/${projectId}/addition-sections/${section.section_id}/submit-for-review`);
@@ -3615,7 +3618,7 @@ export default function ProjectDetail() {
           try { await axios.post(`${API}/additional-costs/${c.cost_id}/submit-for-review`); } catch { /* skip */ }
         }
       }
-      toast.success(`Submitted ${eligible.length} item(s) for review`);
+      toast.success(`Submitted ${eligible.length} item(s) to ${toGM ? 'GM' : 'Planning Head'}`);
       fetchData(false);
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed to submit'); }
   };
@@ -7951,7 +7954,7 @@ export default function ProjectDetail() {
                                     <>
                                       {draftN > 0 && isPP && (
                                         <Button size="sm" variant="outline" className="h-7 px-2 text-xs gap-1 border-brand-300 text-primary-strong hover:bg-brand-50" onClick={() => submitSectionForReview(group, items)} data-testid={`section-submit-review-${group.section_id}`}>
-                                          <Send className="h-3 w-3" /> Submit {draftN} for Review
+                                          <Send className="h-3 w-3" /> Submit {draftN} {isPH ? 'to GM' : 'for Review'}
                                         </Button>
                                       )}
                                       {phN > 0 && isPH && (
@@ -8047,7 +8050,7 @@ export default function ProjectDetail() {
                                     <>
                                       {draftN > 0 && isPP && (
                                         <Button size="sm" variant="outline" className="h-7 px-2 text-xs gap-1 border-brand-300 text-primary-strong hover:bg-brand-50" onClick={() => submitSectionForReview({ section_id: null, title: 'Ungrouped' }, items)} data-testid="ungrouped-submit-review">
-                                          <Send className="h-3 w-3" /> Submit {draftN} for Review
+                                          <Send className="h-3 w-3" /> Submit {draftN} {isPH ? 'to GM' : 'for Review'}
                                         </Button>
                                       )}
                                       {phN > 0 && isPH && (
