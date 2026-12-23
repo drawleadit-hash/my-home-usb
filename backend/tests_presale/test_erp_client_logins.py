@@ -1,5 +1,5 @@
 """ERP CRE Board → Client Logins (routes/projects.py): a CRE creates, resets and switches off the
-portal login of their own projects' clients, and the client signs in at /client with it."""
+portal login of any project's client, and the client signs in at /client with it."""
 import uuid
 
 import pytest
@@ -78,15 +78,20 @@ def test_cre_creates_resets_and_switches_off_a_client_login(world, people):
     assert _session(world, email, "second2")
 
 
-def test_a_cre_manages_only_their_own_projects(world, people):
+def test_every_cre_sees_the_full_project_pool(world, people):
+    """As on every CRE Board screen: projects of another CRE, or with no CRE on the team, are listed too."""
     cre, _ = people["cre"]
     _, other_token = people["other"]
     project = _project(world, cre)
-    assert project["project_id"] not in [r["project_id"] for r in _call(world, other_token, "GET", "/cre/client-logins").json()["rows"]]
+    unassigned = {**_project(world, {"user_id": ""}), "team": {}}
+    world.mongo[ERP_DB].projects.update_one({"project_id": unassigned["project_id"]}, {"$set": {"team": {}}})
+    deleted = _project(world, cre)
+    world.mongo[ERP_DB].projects.update_one({"project_id": deleted["project_id"]}, {"$set": {"is_deleted": True}})
+    listed = [r["project_id"] for r in _call(world, other_token, "GET", "/cre/client-logins").json()["rows"]]
+    assert project["project_id"] in listed and unassigned["project_id"] in listed and deleted["project_id"] not in listed
     r = _call(world, other_token, "POST", f"/projects/{project['project_id']}/create-client-portal",
               {"email": f"x.{uuid.uuid4().hex[:6]}@example.com", "password": "secret1"})
-    assert r.status_code == 403
-    assert _call(world, other_token, "POST", f"/projects/{project['project_id']}/client-login/active", {"active": False}).status_code == 403
+    assert r.status_code == 200, r.text
 
 
 def test_other_roles_and_bad_requests_are_refused(world, people):

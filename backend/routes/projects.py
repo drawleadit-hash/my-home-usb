@@ -2300,7 +2300,6 @@ async def create_client_portal(project_id: str, data: dict, user: User = Depends
     project = await db.projects.find_one({"project_id": project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    _check_client_login_scope(user, project)
 
     # Lazy-import auth helper
     from .auth import hash_password as _hash
@@ -2357,14 +2356,10 @@ async def create_client_portal(project_id: str, data: dict, user: User = Depends
 # ==================== CLIENT LOGINS (CRE Board → Client Logins) ====================
 # Every project with its client's portal login: create one, reset its password
 # (both through create-client-portal above), or switch it off and on.
+# Like every CRE Board screen (operations._cre_project_scope_filter), a CRE sees the
+# full project pool, not only the projects where they are team.cre.
 
 CLIENT_LOGIN_ROLES = (UserRole.SUPER_ADMIN, UserRole.PROJECT_MANAGER, UserRole.CRE)
-
-
-def _check_client_login_scope(user: User, project: dict):
-    """A CRE manages client logins only of the projects they look after (as on their board)."""
-    if user.role == UserRole.CRE and user.user_id not in ((project.get("team") or {}).get("cre"), project.get("created_by")):
-        raise HTTPException(status_code=403, detail="This project is not assigned to you")
 
 
 @router.get("/cre/client-logins")
@@ -2373,8 +2368,6 @@ async def list_client_logins(user: User = Depends(get_current_user)):
     if user.role not in CLIENT_LOGIN_ROLES:
         raise HTTPException(status_code=403, detail="Only CRE / PM / Super Admin can manage client logins")
     query = {"$or": [{"is_deleted": {"$exists": False}}, {"is_deleted": False}]}
-    if user.role == UserRole.CRE:
-        query = {"$and": [query, {"$or": [{"team.cre": user.user_id}, {"created_by": user.user_id}]}]}
     projects = await db.projects.find(query, {
         "_id": 0, "project_id": 1, "name": 1, "project_code": 1, "client_name": 1, "client_phone": 1, "client_email": 1,
         "status": 1, "location": 1, "client_user_id": 1, "client_portal_created_at": 1, "client_portal_created_by": 1,
@@ -2409,7 +2402,6 @@ async def set_client_login_active(project_id: str, data: dict = Body(...), user:
     project = await db.projects.find_one({"project_id": project_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    _check_client_login_scope(user, project)
     client_user_id = project.get("client_user_id")
     client = await db.users.find_one({"user_id": client_user_id}, {"_id": 0, "role": 1}) if client_user_id else None
     if not client:
