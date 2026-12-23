@@ -16,7 +16,7 @@ export {
 export const RESERVED = new Set([
   'login', 'signup', 'forgot', 'reset', 'plans', 'trial-ended', 'projects', 'payments', 'estimates', 'pre-construction',
   'cheques', 'transfers', 'additional-costs', 'collections', 'people', 'audit', 'settings', 'account', 'creation',
-  'estimate', 'api', 'static', 'admin', 'saas-admin', 'pre-sale', 'client-relations', 'company', 'help', 'app', 'www',
+  'estimate', 'api', 'static', 'admin', 'saas-admin', 'pre-sale', 'client-relations', 'company', 'help', 'app', 'www', 'portal',
 ]);
 const first = (window.location.pathname.split('/')[2] || '').toLowerCase();
 export const SLUG = first && !RESERVED.has(first) && /^[a-z0-9-]{1,40}$/.test(first) ? first : '';

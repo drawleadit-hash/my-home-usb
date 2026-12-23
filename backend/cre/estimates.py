@@ -192,7 +192,8 @@ async def revision(project_id: Key, body: TextBody, ctx: Ctx = Depends(allow("es
 
 @router.post("/estimates/{project_id}/send-to-client")
 async def send_to_client(project_id: Key, ctx: Ctx = Depends(allow("estimates.approve"))):
-    """A read-only link for the client, at /client-relations/estimate/<token>. The same link shows each new revision."""
+    """A read-only link for the client, at /client-relations/estimate/<token>. The same link shows each new revision.
+    A client with a Client Portal login can also accept it or ask for changes there (portal.py)."""
     project = await _project(ctx, project_id, ("pending_cre_review", "feedback_received", "pending_client_review"))
     link = await platform.links.find_one({"company_id": ctx.company["company_id"], "project_id": project_id})
     if not link:
@@ -200,7 +201,8 @@ async def send_to_client(project_id: Key, ctx: Ctx = Depends(allow("estimates.ap
                 "kind": "estimate", "created_at": now_iso()}
         await platform.links.insert_one(dict(link))
     result = await _move(ctx, project, ("pending_cre_review", "feedback_received", "pending_client_review"),
-                         {"fe.status": "pending_client_review", "fe.sent_to_client_at": now_iso()}, "sent_to_client",
+                         {"fe.status": "pending_client_review", "fe.sent_to_client_at": now_iso(), "fe.client_answer": None},
+                         "sent_to_client",
                          f"Sent the final estimate (Rev {project['fe']['revision']}) to the client")
     return {**result, "public_token": link["token"]}
 

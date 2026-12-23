@@ -92,7 +92,12 @@ function Reminders() {
         ))}
         {data?.estimates.map((p) => (
           <Link key={p.project_id} to={`/estimates/${p.project_id}`} onClick={close} className={row}>
-            <span className="font-medium">Final estimate: {p.name}</span><span className="block text-xs text-muted-foreground">{p.fe.status === 'pending_cre_review' ? 'Waiting for your approval' : 'Review to work on'}</span>
+            <span className="font-medium">Final estimate: {p.name}</span><span className="block text-xs text-muted-foreground">{{ pending_cre_review: 'Waiting for your approval', feedback_received: 'The client answered' }[p.fe.status] || 'Review to work on'}</span>
+          </Link>
+        ))}
+        {data?.additions?.map((a) => (
+          <Link key={a.addition_id} to="/additional-costs?view=client_approved" onClick={close} className={row}>
+            <span className="font-medium">Approve {a.number}: {rupees(a.amount)}</span><span className="block text-xs text-muted-foreground">{a.project.client_name} agreed to {a.title}</span>
           </Link>
         ))}
         {data?.cheques.map((c) => (

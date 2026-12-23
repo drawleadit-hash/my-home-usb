@@ -18,7 +18,7 @@ router = APIRouter()
 RESERVED = frozenset({
     "login", "signup", "forgot", "reset", "plans", "trial-ended", "projects", "payments", "estimates", "pre-construction",
     "cheques", "transfers", "additional-costs", "collections", "people", "audit", "settings", "account", "creation",
-    "estimate", "api", "static", "admin", "saas-admin", "pre-sale", "client-relations", "company", "help", "app", "www",
+    "estimate", "api", "static", "admin", "saas-admin", "pre-sale", "client-relations", "company", "help", "app", "www", "portal",
 })
 SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
 

@@ -113,7 +113,7 @@ async def reminders(ctx: Ctx = Depends(current)):
     projects = {p["project_id"]: p async for p in ctx.db.projects.find(
         {"$and": [project_scope(ctx), {"archived": False, "status": "active"}]}, {"_id": 0, "project_id": 1, "code": 1, "name": 1,
                                                                                  "client_name": 1, "fe.status": 1})}
-    out = {"payments": [], "approvals": [], "estimates": [], "cheques": [], "transfers": []}
+    out = {"payments": [], "approvals": [], "estimates": [], "cheques": [], "transfers": [], "additions": []}
     if ctx.can("payments.collect"):
         query = {**scope, "$or": [{"workflow": "requested"}, {"due_date": {"$ne": "", "$lte": today()}}]}
         async for s in ctx.db.stages.find(query, {"_id": 0}).sort("due_date", 1).limit(40):
@@ -126,8 +126,8 @@ async def reminders(ctx: Ctx = Depends(current)):
         out["approvals"] = [{**r, "project": projects.get(r["project_id"], {})} for r in await ctx.db.receipts.find(
             {**scope, "status": "pending"}, {"_id": 0, "receipt_id": 1, "number": 1, "amount": 1, "project_id": 1, "at": 1}
         ).sort("at", 1).to_list(6)]
-    wanted = {"estimates.approve": "pending_cre_review", "estimates.prepare": "review_pending"}
-    statuses = [st for perm, st in wanted.items() if ctx.can(perm)]
+    wanted = {"estimates.approve": ("pending_cre_review", "feedback_received"), "estimates.prepare": ("review_pending",)}
+    statuses = [st for perm, sts in wanted.items() if ctx.can(perm) for st in sts]
     out["estimates"] = [p for p in projects.values() if p.get("fe", {}).get("status") in statuses][:6]
     if ctx.can("cheques.manage"):
         days = (await get_settings(ctx)).get("cheque_reminder_days", 3)
@@ -139,4 +139,7 @@ async def reminders(ctx: Ctx = Depends(current)):
     if status:
         out["transfers"] = [{**t, "project": projects.get(t["project_id"], {})} for t in await ctx.db.transfers.find(
             {**scope, "status": {"$in": status}}, {"_id": 0, "history": 0}).sort("created_at", 1).to_list(6)]
+    if ctx.can("additions.approve"):  # the client agreed (often in the Client Portal): CRE approves it for collection
+        out["additions"] = [{**a, "project": projects.get(a["project_id"], {})} for a in await ctx.db.additions.find(
+            {**scope, "status": "client_approved"}, {"_id": 0, "history": 0}).sort("client_answered_at", 1).to_list(6)]
     return {**out, "count": sum(len(v) for v in out.values())}
