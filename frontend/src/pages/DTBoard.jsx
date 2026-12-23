@@ -33,7 +33,7 @@ function buildBankText(it) {
   return lines.join('\n');
 }
 
-export default function DTBoard({ embedded = false }) {
+export default function DTBoard({ embedded = false, onPendingCount }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [list, setList] = useState([]);
@@ -45,14 +45,14 @@ export default function DTBoard({ embedded = false }) {
   const load = async () => {
     setLoading(true);
     try {
-      // Reuse cashbook to fetch incomes (DT only)
       const [meRes, listRes] = await Promise.all([
         axios.get(`${API}/auth/me`).catch(() => null),
-        axios.get(`${API}/accountant/cashbook-filtered`),
+        axios.get(`${API}/dt`),
       ]);
       if (meRes?.data) setUser(meRes.data);
-      const items = (listRes.data?.income_entries || []).filter(e => e.payment_mode === 'direct_transfer' && e.dt_status);
-      setList(items);
+      const rows = Array.isArray(listRes.data) ? listRes.data : [];
+      setList(rows);
+      onPendingCount?.(rows.filter(d => d.dt_status === 'pending_cre_recv').length);
     } catch (e) {
       toast.error('Failed to load DT requests');
     } finally {

@@ -9294,6 +9294,31 @@ async def assign_dt(income_id: str, data: DTAssign, user: User = Depends(get_cur
     return {"message": "Assigned", "dt_status": "pending_cre_recv", "items_count": len(enriched)}
 
 
+@router.get("/dt")
+async def list_dt_requests(user: User = Depends(get_current_user)):
+    """Direct Transfers the Accountant has assigned items to, for the DT
+    Requests board. The board used to read these out of
+    /accountant/cashbook-filtered, which only Accountant/Super Admin may
+    call, so CRE got a 403 and an empty list.
+    """
+    if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT, UserRole.CRE, UserRole.SALES]:
+        raise HTTPException(status_code=403, detail="Permission denied")
+    rows = await db.income.find(
+        {"payment_mode": "direct_transfer", "dt_status": {"$nin": [None, ""]}},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(1000)
+    missing = {r["project_id"] for r in rows if r.get("project_id") and not r.get("project_name")}
+    if missing:
+        projs = await db.projects.find(
+            {"project_id": {"$in": list(missing)}}, {"_id": 0, "project_id": 1, "name": 1}
+        ).to_list(len(missing))
+        names = {p["project_id"]: p.get("name") for p in projs}
+        for r in rows:
+            if not r.get("project_name") and r.get("project_id") in names:
+                r["project_name"] = names[r["project_id"]]
+    return rows
+
+
 @router.get("/dt/{income_id}")
 async def get_dt_detail(income_id: str, user: User = Depends(get_current_user)):
     """Get DT income with linked items + bank details (auto-fetched per item)."""

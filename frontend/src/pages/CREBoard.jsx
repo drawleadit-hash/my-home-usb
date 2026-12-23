@@ -235,7 +235,9 @@ export default function CREBoard() {
 
   // Payment Requests from Planning
   const [paymentRequests, setPaymentRequests] = useState([]);
-  const [additionalPaymentRequests, setAdditionalPaymentRequests] = useState([]);
+  const [, setAdditionalPaymentRequests] = useState([]);
+  // DTs the Accountant has assigned that still wait for CRE to mark received.
+  const [dtPendingCount, setDtPendingCount] = useState(0);
   const [paymentReqSubTab, setPaymentReqSubTab] = useState('stage');
 
   // Additional Costs queue (post-GM approval band: awaiting client → CRE approved)
@@ -393,6 +395,9 @@ export default function CREBoard() {
       }
       setUser(userRes.data);
 
+      axios.get(`${API}/dt`)
+        .then(r => setDtPendingCount((r.data || []).filter(d => d.dt_status === 'pending_cre_recv').length))
+        .catch(() => {});
       const [dashboardRes, dealsRes, paymentReqRes, additionalReqRes, incomeRes, approvalsRes, feRes, acQueueRes] = await Promise.allSettled([
         axios.get(`${API}/cre/dashboard`),
         axios.get(`${API}/cre/new-deals`),
@@ -1002,8 +1007,8 @@ export default function CREBoard() {
                   ),
                   dt_requests: () => (
                     <TabsTrigger key="dt_requests" value="dt_requests" className="text-xs sm:text-sm gap-1.5" data-testid="tab-dt-requests">
-                      DT Requests {(additionalPaymentRequests || []).length > 0 && (
-                        <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{additionalPaymentRequests.length}</Badge>
+                      DT Requests {dtPendingCount > 0 && (
+                        <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{dtPendingCount}</Badge>
                       )}
                     </TabsTrigger>
                   ),
@@ -1692,7 +1697,7 @@ export default function CREBoard() {
 
           {/* ==================== TAB 8: DT REQUESTS ==================== */}
           <TabsContent value="dt_requests">
-            <DTBoard embedded />
+            <DTBoard embedded onPendingCount={setDtPendingCount} />
           </TabsContent>
 
           {/* Client Logins: create, reset, switch off/on the portal login of each project's client. */}
