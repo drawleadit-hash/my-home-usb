@@ -1,10 +1,10 @@
 // Finance Board → Payment Modes: how much money came in through each payment
 // mode (Cash, G Pay, Cheque, …), and which modes the payment forms offer.
 // Opened from the header button next to Cashflow Engine.
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
-import { Plus, Trash2, Lock, Loader2 } from 'lucide-react';
+import { Plus, Trash2, Loader2, RotateCcw } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -60,7 +60,11 @@ export default function PaymentModesPanel({ open, onOpenChange }) {
   const [adding, setAdding] = useState(false);
   const [toRemove, setToRemove] = useState(null);
   const [removing, setRemoving] = useState(false);
+  const [restoring, setRestoring] = useState('');
+  const nameRef = useRef(null);
   const modes = usePaymentModes();
+  const onForms = modes?.modes || [];
+  const removed = modes?.removed || [];
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -93,6 +97,25 @@ export default function PaymentModesPanel({ open, onOpenChange }) {
     } finally {
       setAdding(false);
     }
+  };
+
+  // Put a removed mode back on the payment forms, landing where it did before.
+  const restoreMode = async (m) => {
+    setRestoring(m.key);
+    try {
+      const r = await axios.post(`${API}/payment-modes`, { label: m.label, settles_to: m.settles_to });
+      toast.success(`${r.data.label} is back on the payment forms`);
+      await Promise.all([loadPaymentModes(true), load()]);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not add the payment mode back');
+    } finally {
+      setRestoring('');
+    }
+  };
+
+  const focusAddForm = () => {
+    nameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    nameRef.current?.focus({ preventScroll: true });
   };
 
   const removeMode = async () => {
@@ -187,39 +210,72 @@ export default function PaymentModesPanel({ open, onOpenChange }) {
 
         {/* Manage the modes on the payment forms */}
         <section className="mt-8 border-t border-border pt-6" aria-labelledby="pm-manage">
-          <h3 id="pm-manage" className="text-sm font-semibold text-foreground">Modes on the payment forms</h3>
-          <p className="mt-1 text-xs text-muted-foreground">These appear when CRE and Sales record a client payment, and when the accountant edits one.</p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 id="pm-manage" className="text-sm font-semibold text-foreground">Modes on the payment forms</h3>
+              <p className="mt-1 text-xs text-muted-foreground">These appear when CRE and Sales record a client payment, and when the accountant edits one.</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 gap-1.5" onClick={focusAddForm} data-testid="pm-add-open">
+              <Plus className="h-3.5 w-3.5" /> Add
+            </Button>
+          </div>
 
           <ul className="mt-3 space-y-2" data-testid="pm-mode-list">
-            {(modes?.modes || []).map((m) => (
+            {onForms.map((m) => (
               <li key={m.key} className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5">
                 <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${MODE_DOT[m.color] || 'bg-slate-400'}`} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-foreground">{m.label}</p>
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {m.label}
+                    {m.built_in && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">Built-in</span>}
+                  </p>
                   {m.settles_to !== m.key && <p className="text-xs text-muted-foreground">Lands in {m.settles_to_label}</p>}
                 </div>
-                {m.built_in ? (
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Built-in modes can't be removed"><Lock className="h-3 w-3" /> Built-in</span>
-                ) : (
-                  <Button
-                    type="button" variant="ghost" size="sm"
-                    className="h-8 gap-1.5 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
-                    onClick={() => setToRemove(m)}
-                    data-testid={`pm-remove-${m.key}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" /> Remove
-                  </Button>
-                )}
+                <Button
+                  type="button" variant="ghost" size="sm"
+                  className="h-8 gap-1.5 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                  onClick={() => setToRemove(m)}
+                  disabled={onForms.length <= 1}
+                  title={onForms.length <= 1 ? 'Keep at least one payment mode on the forms' : undefined}
+                  data-testid={`pm-remove-${m.key}`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Remove
+                </Button>
               </li>
             ))}
           </ul>
+
+          {removed.length > 0 && (
+            <div className="mt-4" data-testid="pm-removed-list">
+              <p className="text-xs font-medium text-muted-foreground">Removed from the forms</p>
+              <ul className="mt-2 space-y-2">
+                {removed.map((m) => (
+                  <li key={m.key} className="flex items-center gap-3 rounded-xl border border-dashed border-border px-3 py-2">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full opacity-50 ${MODE_DOT[m.color] || 'bg-slate-400'}`} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-muted-foreground">{m.label}</p>
+                      <p className="text-xs text-muted-foreground">Past payments still count under {m.settles_to_label}</p>
+                    </div>
+                    <Button
+                      type="button" variant="ghost" size="sm" className="h-8 gap-1.5 px-2"
+                      onClick={() => restoreMode(m)}
+                      disabled={!!restoring}
+                      data-testid={`pm-restore-${m.key}`}
+                    >
+                      {restoring === m.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Add back
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <form onSubmit={addMode} className="mt-4 rounded-2xl border border-dashed border-border p-4" data-testid="pm-add-form">
             <p className="text-sm font-medium text-foreground">Add a payment mode</p>
             <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_180px]">
               <div>
                 <label htmlFor="pm-name" className="mb-1 block text-xs text-muted-foreground">Name</label>
-                <Input id="pm-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. G Pay" maxLength={30} data-testid="pm-name" />
+                <Input id="pm-name" ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. G Pay" maxLength={30} data-testid="pm-name" />
               </div>
               <div>
                 <label htmlFor="pm-settles" className="mb-1 block text-xs text-muted-foreground">Money lands in</label>
@@ -247,6 +303,7 @@ export default function PaymentModesPanel({ open, onOpenChange }) {
                 {removeTarget && (removeTarget.entries > 0 || removeTarget.pending > 0)
                   ? ` Payments already recorded with it stay on record and keep counting under ${toRemove?.settles_to_label}.`
                   : ' Any payments already recorded with it stay on record.'}
+                {' '}You can add it back later from this panel.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

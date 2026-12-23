@@ -3,8 +3,10 @@ Payment Modes — the ways a client can pay (Cash, Cheque, HDFC Current, …)
 plus any the finance team adds themselves on the Finance Board (G Pay,
 PhonePe, …), and a breakdown of how much money came in through each.
 
-- Built-in modes live in code (BUILT_IN_MODES) and can't be removed: the
-  Liquidity Matrix, Close Books and the expense forms are built around them.
+- Built-in modes live in code (BUILT_IN_MODES). Removing one only takes it
+  off the payment forms (a row in `db.hidden_payment_modes`): the Liquidity
+  Matrix, Close Books and the expense forms are built around them, so their
+  payments keep counting as before. Adding it again puts it back.
 - Added modes live in `db.payment_modes`. Each names the account the money
   lands in (`settles_to`), so classify_payment_mode() buckets it into that
   channel tile instead of the hidden Miscellaneous bucket.
@@ -76,6 +78,16 @@ def _public(doc: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+async def _hidden_built_ins() -> set:
+    """Keys of built-in modes taken off the payment forms."""
+    docs = await db.hidden_payment_modes.find({}, {"_id": 0, "key": 1}).to_list(50)
+    return {d["key"] for d in docs if d.get("key") in _BUILT_IN_KEYS}
+
+
+def _built_in(m: Dict[str, Any], hidden: set) -> Dict[str, Any]:
+    return _public({**m, "built_in": True, "active": m["key"] not in hidden})
+
+
 async def _payments_using(key: str, label: str) -> int:
     """How many income / expense records carry this mode, in any spelling."""
     spellings = list({key, key.replace("_", " "), label, label.lower(), label.upper()})
@@ -90,9 +102,11 @@ async def list_payment_modes(user: User = Depends(get_current_user)):
     `removed` lists added modes taken off the forms that still have payments
     on record, so screens can still label and bucket those payments."""
     custom = await db.payment_modes.find({}, {"_id": 0}).sort("created_at", 1).to_list(200)
+    hidden = await _hidden_built_ins()
+    built_ins = [_built_in(m, hidden) for m in BUILT_IN_MODES]
     return {
-        "modes": [_public({**m, "built_in": True}) for m in BUILT_IN_MODES] + [_public(m) for m in custom if m.get("active", True)],
-        "removed": [_public(m) for m in custom if not m.get("active", True)],
+        "modes": [m for m in built_ins if m["active"]] + [_public(m) for m in custom if m.get("active", True)],
+        "removed": [m for m in built_ins if not m["active"]] + [_public(m) for m in custom if not m.get("active", True)],
         "accounts": [{"key": k, "label": v} for k, v in ACCOUNTS.items()],
     }
 
@@ -116,8 +130,14 @@ async def add_payment_mode(data: PaymentModeCreate, user: User = Depends(get_cur
     if not key:
         raise HTTPException(status_code=400, detail="Use letters or numbers in the name")
 
-    if key in _BUILT_IN_KEYS or label.lower() in {m["label"].lower() for m in BUILT_IN_MODES}:
-        raise HTTPException(status_code=400, detail=f"{label} is already a payment mode")
+    built_in = next((m for m in BUILT_IN_MODES if m["key"] == key or m["label"].lower() == label.lower()), None)
+    if built_in:
+        if built_in["key"] not in await _hidden_built_ins():
+            raise HTTPException(status_code=400, detail=f"{built_in['label']} is already a payment mode")
+        # A built-in mode always lands in its own account.
+        await db.hidden_payment_modes.delete_many({"key": built_in["key"]})
+        await create_audit_log(user.user_id, "restore", "payment_mode", built_in["key"], {"label": built_in["label"]})
+        return {**_built_in(built_in, set()), "restored": True}
 
     existing = await db.payment_modes.find_one({"key": key}, {"_id": 0})
     if existing and existing.get("active", True):
@@ -165,11 +185,31 @@ async def add_payment_mode(data: PaymentModeCreate, user: User = Depends(get_cur
 @router.delete("/payment-modes/{key}")
 async def remove_payment_mode(key: str, user: User = Depends(get_current_user)):
     _require_manager(user)
-    if key in _BUILT_IN_KEYS:
-        raise HTTPException(status_code=400, detail="Built-in payment modes can't be removed")
+    hidden = await _hidden_built_ins()
+    on_forms = len(BUILT_IN_MODES) - len(hidden) + await db.payment_modes.count_documents({"active": {"$ne": False}})
+
+    built_in = next((m for m in BUILT_IN_MODES if m["key"] == key), None)
+    if built_in:
+        if key in hidden:
+            raise HTTPException(status_code=404, detail=f"{built_in['label']} is already off the payment forms")
+        if on_forms <= 1:
+            raise HTTPException(status_code=400, detail="Keep at least one payment mode on the payment forms")
+        # Built-in modes are only hidden: their payments keep counting as before.
+        used = await _payments_using(key, built_in["label"])
+        await db.hidden_payment_modes.insert_one({
+            "key": key,
+            "hidden_at": datetime.now(timezone.utc).isoformat(),
+            "hidden_by": user.user_id,
+            "hidden_by_name": user.name,
+        })
+        await create_audit_log(user.user_id, "delete", "payment_mode", key, {"label": built_in["label"], "payments_on_record": used})
+        return {"removed": True, "payments_on_record": used}
+
     doc = await db.payment_modes.find_one({"key": key, "active": {"$ne": False}}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Payment mode not found")
+    if on_forms <= 1:
+        raise HTTPException(status_code=400, detail="Keep at least one payment mode on the payment forms")
 
     used = await _payments_using(key, doc["label"])
     if used:
@@ -202,6 +242,7 @@ async def payment_mode_analytics(
 
     custom_docs = await db.payment_modes.find({}, {"_id": 0}).sort("created_at", 1).to_list(200)
     custom = {d["key"]: d for d in custom_docs}
+    hidden = await _hidden_built_ins()
 
     date_q: Dict[str, str] = {}
     if start_date:
@@ -248,11 +289,12 @@ async def payment_mode_analytics(
 
     empty = {"received": 0.0, "entries": 0, "pending": 0.0, "pending_entries": 0, "last_received_at": None}
     rows: List[Dict[str, Any]] = []
+    # Removed modes only appear while they still have money in the period.
     for m in BUILT_IN_MODES:
-        rows.append({**_public({**m, "built_in": True}), **stats.get(m["key"], empty)})
+        if m["key"] not in hidden or m["key"] in stats:
+            rows.append({**_built_in(m, hidden), **stats.get(m["key"], empty)})
     for d in custom_docs:
         s = stats.get(d["key"])
-        # Removed modes only appear while they still have money in the period.
         if d.get("active", True) or s:
             rows.append({**_public(d), **(s or empty)})
     if "other" in stats:

@@ -37,8 +37,9 @@ export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial
   const [expandedIdx, setExpandedIdx] = useState(null);
   // Built-in modes plus any the finance team added on the Finance Board (G Pay, …).
   const paymentModes = usePaymentModes();
+  // Built-ins taken off the forms on the Finance Board drop out (all show until the list loads).
   const modeOptions = useMemo(() => [
-    ...PAYMENT_MODES,
+    ...(paymentModes ? PAYMENT_MODES.filter((p) => paymentModes.modes.some((m) => m.built_in && m.key === p.value)) : PAYMENT_MODES),
     ...(paymentModes?.modes || []).filter((m) => !m.built_in).map((m) => ({
       value: m.key, label: m.label, icon: Smartphone, color: MODE_TEXT[m.color] || 'text-emerald-600',
     })),
@@ -47,7 +48,8 @@ export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial
   const addEntry = () => {
     const remaining = totalAmount - entries.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
     const today = new Date().toISOString().split('T')[0];
-    onChange([...entries, { amount: remaining > 0 ? String(remaining) : '', payment_mode: 'cash', reference: '', payment_date: today, cheque_details: [] }]);
+    const firstMode = modeOptions.some((m) => m.value === 'cash') ? 'cash' : (modeOptions[0]?.value || 'cash');
+    onChange([...entries, { amount: remaining > 0 ? String(remaining) : '', payment_mode: firstMode, reference: '', payment_date: today, cheque_details: [] }]);
     setExpandedIdx(entries.length);
   };
 
@@ -123,7 +125,8 @@ export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial
         const known = modeOptions.find(m => m.value === entry.payment_mode);
         // A mode since removed from the forms (e.g. on a resubmitted payment) still shows by name.
         const modeConfig = known || (entry.payment_mode
-          ? { value: entry.payment_mode, label: addedModeFor(entry.payment_mode)?.label || entry.payment_mode, icon: Smartphone, color: 'text-gray-500' }
+          ? (PAYMENT_MODES.find((m) => m.value === entry.payment_mode)
+            || { value: entry.payment_mode, label: addedModeFor(entry.payment_mode)?.label || entry.payment_mode, icon: Smartphone, color: 'text-gray-500' })
           : PAYMENT_MODES[0]);
         const selectOptions = known || !entry.payment_mode ? modeOptions : [...modeOptions, modeConfig];
         const ModeIcon = modeConfig.icon;

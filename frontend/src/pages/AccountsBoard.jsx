@@ -2995,12 +2995,10 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
                     <Select value={editIncomeForm.payment_mode} onValueChange={v => setEditIncomeForm(f => ({ ...f, payment_mode: v }))}>
                       <SelectTrigger className="h-8 text-xs mt-1" data-testid="income-edit-mode"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="savings_account">HDFC SAVINGS</SelectItem>
-                        <SelectItem value="current_account">HDFC CURRENT</SelectItem>
-                        <SelectItem value="direct_transfer">CASH D/T</SelectItem>
-                        <SelectItem value="cash">Cash</SelectItem>
-                        <SelectItem value="cheque">Cheque</SelectItem>
-                        <SelectItem value="escrow">Escrow</SelectItem>
+                        {/* Built-ins taken off the forms drop out, unless this payment already uses one. */}
+                        {[['savings_account', 'HDFC SAVINGS'], ['current_account', 'HDFC CURRENT'], ['direct_transfer', 'CASH D/T'], ['cash', 'Cash'], ['cheque', 'Cheque'], ['escrow', 'Escrow']]
+                          .filter(([key]) => !paymentModes || key === editIncomeForm.payment_mode || paymentModes.modes.some(m => m.built_in && m.key === key))
+                          .map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
                         {(paymentModes?.modes || []).filter(m => !m.built_in).map(m => (
                           <SelectItem key={m.key} value={m.key}>{m.label}</SelectItem>
                         ))}
