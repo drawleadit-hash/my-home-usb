@@ -35,7 +35,8 @@ import {
   UserPlus,
   Headset,
   ShieldCheck,
-  DraftingCompass
+  DraftingCompass,
+  MapPin
 } from 'lucide-react';
 import { useState } from 'react';
 import axios from 'axios';
@@ -98,6 +99,7 @@ const OTHER_ROLES = {
   site_engineer: [
     { label: 'Projects', icon: HardHat, path: '/site-engineer' },
     { label: 'Receipt', icon: Camera, path: '/site-engineer/material-receipt' },
+    { label: 'Visits', icon: MapPin, path: '/site-engineer?tab=sitevisits' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
     { label: 'Profile', icon: User, path: '/settings' },
   ],
@@ -110,6 +112,7 @@ const OTHER_ROLES = {
     { label: 'Projects', icon: HardHat, path: '/site-engineer' },
     { label: 'DLR&DPR', icon: FileText, path: '/site-engineer?tab=dlrdpr' },
     { label: 'Requests', icon: ClipboardList, path: '/site-engineer?tab=requests' },
+    { label: 'Visits', icon: MapPin, path: '/site-engineer?tab=sitevisits' },
     { label: 'Petty Cash', icon: Wallet, path: '/site-engineer?tab=pettycash' },
     { label: 'Attendance', icon: Clock, path: '/site-engineer?tab=attendance' },
   ],

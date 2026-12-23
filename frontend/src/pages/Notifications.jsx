@@ -103,6 +103,10 @@ export default function Notifications() {
   // lists the pending items for the reader's role.
   const linkFor = (notif) => {
     if (notif.link) return notif.link;
+    // Site visit notifications sent before links were stored: open the engineer's Site Visits tab.
+    if (notif.type === 'site_visit_assigned' && ['site_engineer', 'sr_site_engineer', 'super_admin'].includes(user?.role)) {
+      return '/site-engineer?tab=sitevisits';
+    }
     const text = `${notif.title || ''} ${notif.message || ''}`.toLowerCase();
     if (!/addition|deduction/.test(text)) return null;
     if (['general_manager', 'super_admin'].includes(user?.role) && /gm review|gm-approved|ready for gm/.test(text)) {

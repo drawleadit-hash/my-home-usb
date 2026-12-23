@@ -2247,9 +2247,11 @@ async def assign_site_visit(lead_id: str, data: AssignSiteVisitInput, user: User
             "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
             "user_id": engineer_id,
             "title": "New Site Visit Assigned",
-            "message": f"Site visit for '{lead.get('name')}' on {visit_date}. Location: {lead.get('city', site_visit_data.get('project_location', 'N/A'))}",
+            "message": f"Site visit for '{lead.get('name')}' on {visit_date}. Location: {site_visit_data.get('project_location') or lead.get('city') or 'N/A'}",
             "type": "site_visit_assigned",
             "reference_id": lead_id,
+            # Opens the engineer's Site Visits tab, where they assign a Jr. Engineer or mark the visit done.
+            "link": "/site-engineer?tab=sitevisits",
             "is_read": False,
             "created_at": now
         }
@@ -2270,7 +2272,7 @@ async def assign_jr_engineer(lead_id: str, jr_engineer_id: str = None, user: Use
     if not jr_engineer_id:
         raise HTTPException(status_code=400, detail="Jr. Engineer ID required")
     
-    eng = await db.users.find_one({"user_id": jr_engineer_id}, {"_id": 0, "name": 1, "phone": 1})
+    eng = await db.users.find_one({"user_id": jr_engineer_id}, {"_id": 0, "name": 1, "phone": 1, "role": 1})
     now = datetime.now(timezone.utc)
     
     await db.leads.update_one(
@@ -2282,6 +2284,19 @@ async def assign_jr_engineer(lead_id: str, jr_engineer_id: str = None, user: Use
             "updated_at": now
         }}
     )
+    sv = lead["site_visit_data"]
+    await db.notifications.insert_one({
+        "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
+        "user_id": jr_engineer_id,
+        "title": "New Site Visit Assigned",
+        "message": f"{user.name} assigned you the site visit for '{lead.get('name')}' on {sv.get('visit_date') or 'N/A'}. Location: {sv.get('project_location') or lead.get('city') or 'N/A'}",
+        "type": "site_visit_assigned",
+        "reference_id": lead_id,
+        # Only site engineers have the Site Visits tab; Planning users get the message alone.
+        "link": "/site-engineer?tab=sitevisits" if (eng or {}).get("role") == "site_engineer" else None,
+        "is_read": False,
+        "created_at": now
+    })
     return {"message": f"Jr. Engineer {eng['name'] if eng else jr_engineer_id} assigned"}
 
 

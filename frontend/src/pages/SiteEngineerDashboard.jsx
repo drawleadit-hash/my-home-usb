@@ -1191,7 +1191,7 @@ export default function SiteEngineerDashboard() {
             exact complement — and keep it for lg+ screens, which have no
             bottom nav at all. */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-4">
-          <TabsList className={`${user?.role === 'super_admin' ? 'flex justify-start overflow-x-auto' : 'hidden'} lg:grid ${user?.role === 'sr_site_engineer' || user?.role === 'super_admin' ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} w-full`} data-testid="se-dashboard-tabs">
+          <TabsList className={`${user?.role === 'super_admin' ? 'flex justify-start overflow-x-auto' : 'hidden'} lg:grid ${user?.role === 'sr_site_engineer' || user?.role === 'super_admin' ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} w-full`} data-testid="se-dashboard-tabs">
             <TabsTrigger
               value="projects"
               className="gap-2 text-base sm:text-lg"
@@ -1215,6 +1215,13 @@ export default function SiteEngineerDashboard() {
                 <ClipboardList className="h-5 w-5" /> Requests
               </TabsTrigger>
             )}
+            <TabsTrigger
+              value="sitevisits"
+              className="gap-2 text-base sm:text-lg"
+              data-testid="tab-sitevisits"
+            >
+              <MapPin className="h-5 w-5" /> Site Visits
+            </TabsTrigger>
             <TabsTrigger
               value="pettycash"
               className="gap-2 text-base sm:text-lg"
@@ -3603,7 +3610,9 @@ function SiteVisitsSection({ user }) {
     try {
       setLoading(true);
       const res = await axios.get(`${API}/crm/my-site-visits`);
-      setVisits(res.data || []);
+      // The API groups visits as { today, upcoming, past }; list them in that order.
+      const d = res.data || {};
+      setVisits([...(d.today || []), ...(d.upcoming || []), ...(d.past || [])]);
     } catch (e) { console.error(e); } finally { setLoading(false); }
   };
 
