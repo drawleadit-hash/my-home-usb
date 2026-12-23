@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -7,6 +7,7 @@ import { Badge } from './ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Plus, Trash2, CreditCard, Banknote, Building2, Smartphone, ChevronDown, ChevronUp, ArrowRightLeft, Landmark } from 'lucide-react';
 import { NumericInput } from './NumericInput';
+import { MODE_TEXT, addedModeFor, usePaymentModes } from '../lib/paymentModes';
 
 // Aligned with Accountant Cash Mode accounts (AccountsBoard MODE_LABELS)
 const PAYMENT_MODES = [
@@ -34,6 +35,14 @@ export function paymentDateError(entries) {
 
 export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial = false }) {
   const [expandedIdx, setExpandedIdx] = useState(null);
+  // Built-in modes plus any the finance team added on the Finance Board (G Pay, …).
+  const paymentModes = usePaymentModes();
+  const modeOptions = useMemo(() => [
+    ...PAYMENT_MODES,
+    ...(paymentModes?.modes || []).filter((m) => !m.built_in).map((m) => ({
+      value: m.key, label: m.label, icon: Smartphone, color: MODE_TEXT[m.color] || 'text-emerald-600',
+    })),
+  ], [paymentModes]);
 
   const addEntry = () => {
     const remaining = totalAmount - entries.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
@@ -111,7 +120,12 @@ export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial
 
       {/* Payment Entries */}
       {entries.map((entry, idx) => {
-        const modeConfig = PAYMENT_MODES.find(m => m.value === entry.payment_mode) || PAYMENT_MODES[0];
+        const known = modeOptions.find(m => m.value === entry.payment_mode);
+        // A mode since removed from the forms (e.g. on a resubmitted payment) still shows by name.
+        const modeConfig = known || (entry.payment_mode
+          ? { value: entry.payment_mode, label: addedModeFor(entry.payment_mode)?.label || entry.payment_mode, icon: Smartphone, color: 'text-gray-500' }
+          : PAYMENT_MODES[0]);
+        const selectOptions = known || !entry.payment_mode ? modeOptions : [...modeOptions, modeConfig];
         const ModeIcon = modeConfig.icon;
         const isExpanded = expandedIdx === idx;
 
@@ -126,7 +140,7 @@ export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {PAYMENT_MODES.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
+                    {selectOptions.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 <NumericInput placeholder="Amount" className="h-7 flex-1 text-xs font-semibold"

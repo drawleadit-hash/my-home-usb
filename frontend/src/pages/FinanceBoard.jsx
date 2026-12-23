@@ -2,9 +2,10 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { AppHeader } from '../components/AppHeader';
-import { LineChart, BarChart3, CalendarClock, FolderKanban, Banknote, Wallet, Zap } from 'lucide-react';
+import { LineChart, BarChart3, CalendarClock, FolderKanban, Banknote, Wallet, Zap, CreditCard } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import PaymentModesPanel from '../components/PaymentModesPanel';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -23,6 +24,7 @@ const TABS = [
 export default function FinanceBoard() {
   const [user, setUser] = useState(null);
   const [active, setActive] = useState('accounts');
+  const [modesOpen, setModesOpen] = useState(false);
 
   useEffect(() => {
     axios.get(`${API}/auth/me`)
@@ -33,12 +35,25 @@ export default function FinanceBoard() {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col" data-testid="finance-board">
       <AppHeader user={user} headerActions={
-        <Link to="/cashflow-engine">
-          <Button className="h-10 px-3 shadow-brand sm:px-4" title="Cashflow Engine" aria-label="Cashflow Engine" data-testid="finance-cashflow-engine-btn">
-            <Zap className="h-4 w-4" /> <span className="hidden sm:inline">Cashflow Engine</span>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            className="h-10 px-3 sm:px-4"
+            onClick={() => setModesOpen(true)}
+            title="Payment Modes"
+            aria-label="Payment Modes"
+            data-testid="finance-payment-modes-btn"
+          >
+            <CreditCard className="h-4 w-4" /> <span className="hidden sm:inline">Payment Modes</span>
           </Button>
-        </Link>
+          <Link to="/cashflow-engine">
+            <Button className="h-10 px-3 shadow-brand sm:px-4" title="Cashflow Engine" aria-label="Cashflow Engine" data-testid="finance-cashflow-engine-btn">
+              <Zap className="h-4 w-4" /> <span className="hidden sm:inline">Cashflow Engine</span>
+            </Button>
+          </Link>
+        </div>
       } />
+      <PaymentModesPanel open={modesOpen} onOpenChange={setModesOpen} />
 
       <Tabs value={active} onValueChange={setActive} className="flex-1 flex flex-col">
         <div className="bg-background border-b border-border px-4 lg:px-8">
@@ -47,7 +62,8 @@ export default function FinanceBoard() {
               <TabsTrigger
                 key={t.value}
                 value={t.value}
-                data-testid={`fb-tab-${t.value}`}
+                data-testid={`fb-tab-${t.value}`}
+
               >
                 <t.icon className="h-4 w-4" />
                 {t.label}

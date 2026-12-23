@@ -112,6 +112,7 @@ from routes.pre_construction import router as pre_construction_router
 from routes.cashflow import router as cashflow_router
 from routes.expense_split import router as expense_split_router
 from routes.demo_gate import router as demo_gate_router
+from routes.payment_modes import router as payment_modes_router
 
 app.include_router(auth_router, prefix="/api")
 app.include_router(projects_router, prefix="/api")
@@ -136,6 +137,7 @@ app.include_router(pre_construction_router, prefix="/api")
 app.include_router(cashflow_router, prefix="/api")
 app.include_router(expense_split_router, prefix="/api")
 app.include_router(demo_gate_router, prefix="/api")
+app.include_router(payment_modes_router, prefix="/api")
 
 # Pre-Sales SaaS at /pre-sale: its own logins and databases, not part of the ERP.
 from presale import install as install_presale

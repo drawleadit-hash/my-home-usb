@@ -1,0 +1,268 @@
+// Finance Board → Payment Modes: how much money came in through each payment
+// mode (Cash, G Pay, Cheque, …), and which modes the payment forms offer.
+// Opened from the header button next to Cashflow Engine.
+import { useEffect, useState, useCallback } from 'react';
+import axios from 'axios';
+import { toast } from 'sonner';
+import { Plus, Trash2, Lock, Loader2 } from 'lucide-react';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { MODE_DOT, loadPaymentModes, usePaymentModes } from '../lib/paymentModes';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function periodRange(period) {
+  const now = new Date();
+  if (period === 'month') return { start_date: iso(new Date(now.getFullYear(), now.getMonth(), 1)), end_date: iso(now) };
+  if (period === 'last_month') {
+    return {
+      start_date: iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+      end_date: iso(new Date(now.getFullYear(), now.getMonth(), 0)),
+    };
+  }
+  if (period === 'fy') {
+    // Indian financial year, April–March (as in the header).
+    const startYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+    return { start_date: `${startYear}-04-01`, end_date: iso(now) };
+  }
+  return {};
+}
+
+// Where a mode's money goes, when that isn't obvious from its name.
+const where = (r) => {
+  if (r.key === 'other') return r.settles_to_label;
+  return r.settles_to && r.settles_to !== r.key ? `Lands in ${r.settles_to_label}` : '';
+};
+
+const PERIODS = [
+  { value: 'month', label: 'This month' },
+  { value: 'last_month', label: 'Last month' },
+  { value: 'fy', label: 'This financial year' },
+  { value: 'all', label: 'All time' },
+];
+
+export default function PaymentModesPanel({ open, onOpenChange }) {
+  const [period, setPeriod] = useState('fy');
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [settlesTo, setSettlesTo] = useState('current_account');
+  const [adding, setAdding] = useState(false);
+  const [toRemove, setToRemove] = useState(null);
+  const [removing, setRemoving] = useState(false);
+  const modes = usePaymentModes();
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const r = await axios.get(`${API}/payment-modes/analytics`, { params: periodRange(period) });
+      setData(r.data);
+    } catch (e) {
+      setError(e.response?.data?.detail || 'Could not load the payment mode figures.');
+    } finally {
+      setLoading(false);
+    }
+  }, [period]);
+
+  useEffect(() => { if (open) load(); }, [open, load]);
+
+  const addMode = async (ev) => {
+    ev.preventDefault();
+    if (!name.trim()) { toast.error('Enter a name for the payment mode'); return; }
+    setAdding(true);
+    try {
+      const r = await axios.post(`${API}/payment-modes`, { label: name.trim(), settles_to: settlesTo });
+      toast.success(r.data.restored
+        ? `${r.data.label} is back on the payment forms (money lands in ${r.data.settles_to_label})`
+        : `${r.data.label} added to the payment forms`);
+      setName('');
+      await Promise.all([loadPaymentModes(true), load()]);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not add the payment mode');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const removeMode = async () => {
+    if (!toRemove) return;
+    setRemoving(true);
+    try {
+      const r = await axios.delete(`${API}/payment-modes/${encodeURIComponent(toRemove.key)}`);
+      toast.success(r.data.payments_on_record
+        ? `${toRemove.label} removed from the payment forms. Its past payments stay on record.`
+        : `${toRemove.label} removed`);
+      setToRemove(null);
+      await Promise.all([loadPaymentModes(true), load()]);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not remove the payment mode');
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  const rows = data?.modes || [];
+  const removeTarget = toRemove && rows.find((r) => r.key === toRemove.key);
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl" data-testid="payment-modes-panel">
+        <SheetHeader className="text-left">
+          <SheetTitle className="text-xl font-bold tracking-tight">Payment Modes</SheetTitle>
+          <SheetDescription>How much money came in through each payment mode, and which modes the payment forms offer.</SheetDescription>
+        </SheetHeader>
+
+        {/* Money received per mode */}
+        <section className="mt-6" aria-labelledby="pm-received">
+          <div className="flex items-center justify-between gap-3">
+            <h3 id="pm-received" className="text-sm font-semibold text-foreground">Money received</h3>
+            <Select value={period} onValueChange={setPeriod}>
+              <SelectTrigger className="h-9 w-[190px] text-sm" data-testid="pm-period" aria-label="Period">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PERIODS.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="rounded-2xl bg-ink-950 p-4 text-white">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-white/70">Received</p>
+              <p className="mt-2 text-2xl font-bold tabular-nums" data-testid="pm-total-received">{data ? inr(data.total_received) : '—'}</p>
+              <p className="mt-1 text-xs text-white/60">{data ? `${data.total_entries} approved payment${data.total_entries === 1 ? '' : 's'}` : ' '}</p>
+            </div>
+            <div className="rounded-2xl border border-border bg-card p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Awaiting approval</p>
+              <p className="mt-2 text-2xl font-bold tabular-nums text-foreground" data-testid="pm-total-pending">{data ? inr(data.total_pending) : '—'}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{data ? `${data.pending_entries} payment${data.pending_entries === 1 ? '' : 's'} not yet approved` : ' '}</p>
+            </div>
+          </div>
+
+          {error && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+          {loading && !data && (
+            <div className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
+          )}
+
+          {data && (
+            <ul className={`mt-3 divide-y divide-border/70 rounded-2xl border border-border bg-card ${loading ? 'opacity-60' : ''}`} data-testid="pm-breakdown">
+              {rows.map((r) => (
+                <li key={r.key} className="p-4" data-testid={`pm-row-${r.key}`}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${MODE_DOT[r.color] || 'bg-slate-400'}`} />
+                      <span className="truncate font-semibold text-foreground">{r.label}</span>
+                      {!r.active && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">Removed</span>}
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <span className="font-bold tabular-nums text-foreground">{inr(r.received)}</span>
+                      <span className="ml-2 inline-block w-12 text-right text-xs tabular-nums text-muted-foreground">{r.share_pct}%</span>
+                    </div>
+                  </div>
+                  <p className="mt-1 pl-[18px] text-xs text-muted-foreground">
+                    {where(r) && `${where(r)} · `}
+                    {r.entries} payment{r.entries === 1 ? '' : 's'}
+                    {r.pending > 0 && <span className="text-amber-700"> · {inr(r.pending)} awaiting approval</span>}
+                  </p>
+                  <div className="mt-2 ml-[18px] h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div className={`h-full rounded-full ${MODE_DOT[r.color] || 'bg-slate-400'}`} style={{ width: `${Math.min(100, r.share_pct)}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground">Counted the same way as the Cashbook channel cards, so each mode adds up into the account it lands in.</p>
+        </section>
+
+        {/* Manage the modes on the payment forms */}
+        <section className="mt-8 border-t border-border pt-6" aria-labelledby="pm-manage">
+          <h3 id="pm-manage" className="text-sm font-semibold text-foreground">Modes on the payment forms</h3>
+          <p className="mt-1 text-xs text-muted-foreground">These appear when CRE and Sales record a client payment, and when the accountant edits one.</p>
+
+          <ul className="mt-3 space-y-2" data-testid="pm-mode-list">
+            {(modes?.modes || []).map((m) => (
+              <li key={m.key} className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5">
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${MODE_DOT[m.color] || 'bg-slate-400'}`} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-foreground">{m.label}</p>
+                  {m.settles_to !== m.key && <p className="text-xs text-muted-foreground">Lands in {m.settles_to_label}</p>}
+                </div>
+                {m.built_in ? (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Built-in modes can't be removed"><Lock className="h-3 w-3" /> Built-in</span>
+                ) : (
+                  <Button
+                    type="button" variant="ghost" size="sm"
+                    className="h-8 gap-1.5 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                    onClick={() => setToRemove(m)}
+                    data-testid={`pm-remove-${m.key}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Remove
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          <form onSubmit={addMode} className="mt-4 rounded-2xl border border-dashed border-border p-4" data-testid="pm-add-form">
+            <p className="text-sm font-medium text-foreground">Add a payment mode</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_180px]">
+              <div>
+                <label htmlFor="pm-name" className="mb-1 block text-xs text-muted-foreground">Name</label>
+                <Input id="pm-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. G Pay" maxLength={30} data-testid="pm-name" />
+              </div>
+              <div>
+                <label htmlFor="pm-settles" className="mb-1 block text-xs text-muted-foreground">Money lands in</label>
+                <Select value={settlesTo} onValueChange={setSettlesTo}>
+                  <SelectTrigger id="pm-settles" data-testid="pm-settles"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {(modes?.accounts || []).map((a) => <SelectItem key={a.key} value={a.key}>{a.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Its money is added to this account on the Account Liquidity Matrix.</p>
+            <Button type="submit" className="mt-3 gap-1.5" disabled={adding} data-testid="pm-add-btn">
+              {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add payment mode
+            </Button>
+          </form>
+        </section>
+
+        <AlertDialog open={!!toRemove} onOpenChange={(o) => { if (!o) setToRemove(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Remove {toRemove?.label}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {toRemove?.label} will no longer appear on the payment forms.
+                {removeTarget && (removeTarget.entries > 0 || removeTarget.pending > 0)
+                  ? ` Payments already recorded with it stay on record and keep counting under ${toRemove?.settles_to_label}.`
+                  : ' Any payments already recorded with it stay on record.'}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={removing}>Keep it</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => { e.preventDefault(); removeMode(); }}
+                disabled={removing}
+                className="bg-red-600 hover:bg-red-700"
+                data-testid="pm-remove-confirm"
+              >
+                {removing ? 'Removing…' : `Remove ${toRemove?.label}`}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </SheetContent>
+    </Sheet>
+  );
+}

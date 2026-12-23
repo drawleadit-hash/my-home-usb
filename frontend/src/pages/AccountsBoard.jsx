@@ -81,6 +81,7 @@ import AccountantMaterialPayments from '../components/AccountantMaterialPayments
 import AccountantCreditSettlements from '../components/AccountantCreditSettlements';
 import IssueCashDialog from '../components/IssueCashDialog';
 import DailyClosingDialog from '../components/DailyClosingDialog';
+import { addedModeFor, usePaymentModes } from '../lib/paymentModes';
 // Feb 20 2026 — `LabourAdvanceQueue` card removed from the Accountant
 // approvals Labour tab; import dropped.
 
@@ -245,6 +246,10 @@ function MaskedValue({ value, className = '', formatFn = fmtFull, testId = '', s
 
 const classifyMode = (mode) => {
   if (!mode) return 'cash';
+  // Modes added on the Finance Board (G Pay, …) count under the account
+  // they were set to land in, as the server's classify_payment_mode does.
+  const added = addedModeFor(mode);
+  if (added) return added.settles_to;
   const m = mode.toLowerCase().replace(/\s+/g, '_');
   const map = {
     cash: 'cash', bank_transfer: 'current_account', neft: 'current_account',
@@ -284,6 +289,10 @@ const classifyMode = (mode) => {
   if (m.includes('cash')) return 'cash';
   return 'miscellaneous';
 };
+
+// Display name for a payment mode: an added mode's own name (G Pay), else the
+// channel it counts under.
+const modeLabel = (mode) => addedModeFor(mode)?.label || MODE_LABELS[classifyMode(mode)];
 
 // ============ DRILLDOWN VIEW ============
 // Income captures its bank/UTR reference in verification.transaction_id
@@ -434,7 +443,7 @@ function DrilldownView({ title, entries, type, onBack, onDelete, canDelete = fal
                     <td className="px-3 py-2 text-gray-600">{getTransactionId(e, type) || '-'}</td>
                     <td className="px-3 py-2">
                       <Badge className={`text-[10px] ${MODE_COLORS[classifyMode(e.payment_mode || e.payment_method)]}`}>
-                        {MODE_LABELS[classifyMode(e.payment_mode || e.payment_method)] || 'Cash'}
+                        {modeLabel(e.payment_mode || e.payment_method) || 'Cash'}
                       </Badge>
                     </td>
                     {type === 'expense' && <td className="px-3 py-2 text-gray-600">{e.vendor_name || '-'}</td>}
@@ -1928,6 +1937,7 @@ function IndirectExpenseSection({ userRole }) {
 
 // ============ CASHBOOK TAB ============
 function CashbookTab({ overview, projects, userRole, onRefresh }) {
+  const paymentModes = usePaymentModes();
   const location = useLocation();
   const navigate = useNavigate();
   // Same rule as MaskedValue: ratios derived from masked figures stay hidden too.
@@ -2863,7 +2873,7 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
                         </td>
                         <td className="px-3 py-2">
                           <Badge className={`text-[10px] ${MODE_COLORS[classifyMode(entry.payment_method || entry.payment_mode)]}`}>
-                            {MODE_LABELS[classifyMode(entry.payment_method || entry.payment_mode)] || 'Cash'}
+                            {modeLabel(entry.payment_method || entry.payment_mode) || 'Cash'}
                           </Badge>
                         </td>
                         <td className="px-3 py-2 text-right font-bold text-red-600"><MaskedValue value={entry.amount} className="text-red-600" /></td>
@@ -2965,7 +2975,7 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
                     ['Project', selectedEntry.project_name],
                     ['Description', selectedEntry.stage || selectedEntry.description],
                     ['Date', new Date(selectedEntry.approved_at || selectedEntry.payment_date || selectedEntry.created_at).toLocaleString('en-IN')],
-                    ['Mode', MODE_LABELS[classifyMode(selectedEntry.payment_mode || selectedEntry.payment_method)] || selectedEntry.payment_mode || selectedEntry.payment_method || 'Cash'],
+                    ['Mode', modeLabel(selectedEntry.payment_mode || selectedEntry.payment_method) || selectedEntry.payment_mode || selectedEntry.payment_method || 'Cash'],
                     ['Reference / Txn', selectedEntry.reference_number],
                     ['Cheque No', selectedEntry.cheque_number],
                     ['Bank', selectedEntry.bank_name],
@@ -2991,6 +3001,13 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
                         <SelectItem value="cash">Cash</SelectItem>
                         <SelectItem value="cheque">Cheque</SelectItem>
                         <SelectItem value="escrow">Escrow</SelectItem>
+                        {(paymentModes?.modes || []).filter(m => !m.built_in).map(m => (
+                          <SelectItem key={m.key} value={m.key}>{m.label}</SelectItem>
+                        ))}
+                        {/* An added mode since taken off the forms, still on this payment. */}
+                        {addedModeFor(editIncomeForm.payment_mode)?.active === false && (
+                          <SelectItem value={editIncomeForm.payment_mode}>{addedModeFor(editIncomeForm.payment_mode).label}</SelectItem>
+                        )}
                       </SelectContent>
                     </Select>
                   </div>
@@ -4225,7 +4242,7 @@ function ApprovalsTab() {
                             </td>
                             <td className="px-3 py-2">
                               <Badge className={`text-[10px] ${MODE_COLORS[classifyMode(inc.payment_mode)]}`}>
-                                {MODE_LABELS[classifyMode(inc.payment_mode)] || inc.payment_mode || 'Cash'}
+                                {modeLabel(inc.payment_mode) || inc.payment_mode || 'Cash'}
                               </Badge>
                             </td>
                             <td className="px-3 py-2 text-right font-bold text-green-700"><MaskedValue value={inc.amount} className="text-green-700" /></td>
@@ -4596,7 +4613,7 @@ function ApprovalsTab() {
                     <p className="font-bold text-lg text-green-700">₹{reviewDialog.income.amount?.toLocaleString('en-IN')}</p>
                   </div>
                 </div>
-                <p className="text-xs text-green-500 mt-1">{reviewDialog.income.stage || reviewDialog.income.remarks || 'Payment'} • {MODE_LABELS[classifyMode(reviewDialog.income.payment_mode)] || reviewDialog.income.payment_mode}</p>
+                <p className="text-xs text-green-500 mt-1">{reviewDialog.income.stage || reviewDialog.income.remarks || 'Payment'} • {modeLabel(reviewDialog.income.payment_mode) || reviewDialog.income.payment_mode}</p>
               </div>
 
               {/* Cash - Denomination */}
@@ -4964,7 +4981,7 @@ function IncomeTabsView({ incomeEntries, classifyMode, onView, onPrint, onDelete
                     <td className="px-3 py-2"><Badge variant="outline" className="text-[10px]">{entry.stage || entry.description || 'Payment'}</Badge></td>
                     <td className="px-3 py-2">
                       <Badge className={`text-[10px] ${MODE_COLORS[classifyMode(entry.payment_mode)]}`}>
-                        {MODE_LABELS[classifyMode(entry.payment_mode)] || entry.payment_mode}
+                        {modeLabel(entry.payment_mode) || entry.payment_mode}
                       </Badge>
                     </td>
                     <td className="px-3 py-2 font-mono text-[10px]">
@@ -6248,6 +6265,9 @@ function CarryForwardTab({ userRole }) {
 
 export default function AccountsBoard() {
   const location = useLocation();
+  // Loads the Finance Board's added payment modes; re-renders once they
+  // arrive so classifyMode() buckets them correctly everywhere below.
+  usePaymentModes();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState(null);

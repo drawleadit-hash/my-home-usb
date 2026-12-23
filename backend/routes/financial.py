@@ -179,6 +179,39 @@ _PAYMENT_MODE_MAP = {
 }
 
 
+# Payment modes the finance team added themselves (Finance Board → Payment
+# Modes, e.g. "G Pay"), keyed by mode key → the account the money lands in.
+# Without this a custom key would fall through to the hidden Miscellaneous
+# bucket and drop out of the Liquidity Matrix. Removed modes stay here so
+# their past money keeps counting. Refreshed by load_custom_payment_modes().
+_CUSTOM_MODE_BUCKETS: Dict[str, str] = {}
+
+
+def payment_mode_key(mode) -> str:
+    """The normalised form every payment-mode lookup compares against."""
+    return str(mode or "").lower().strip().replace(" ", "_")
+
+
+async def load_custom_payment_modes() -> Dict[str, str]:
+    """Reload _CUSTOM_MODE_BUCKETS from db.payment_modes (in place, so every
+    importer sees the change)."""
+    docs = await db.payment_modes.find(
+        {"built_in": {"$ne": True}}, {"_id": 0, "key": 1, "settles_to": 1}
+    ).to_list(500)
+    fresh = {d["key"]: d["settles_to"] for d in docs if d.get("key") and d.get("settles_to")}
+    _CUSTOM_MODE_BUCKETS.clear()
+    _CUSTOM_MODE_BUCKETS.update(fresh)
+    return _CUSTOM_MODE_BUCKETS
+
+
+# The "real" projects the Cashbook counts: those under Planning's New /
+# Current / Delivered tabs, minus a few named demo / test rows.
+REAL_PROJECTS_FILTER = {
+    "planning_status": {"$in": ["new", "active", "delivered"]},
+    "name": {"$nin": ["Swathi 60LG+2", "Swathi 60L G+2", "Swathi 60LG +2", "Mr. Joseph Vijay", "Mr. Joseph Vijay ", "Mr Joseph Vijay", "Mr Joseph Vijay ", "RE - Mr. Joseph Vijay", "RE - Mr. Joseph Vijay ", "RE-Mr. Joseph Vijay", "Mani Demo Project - Onbording", "Mani Demo Project - Onbording ", "Mani Demo Project - Onboarding"]},
+}
+
+
 def classify_payment_mode(mode) -> str:
     """Bucket a raw payment_mode/payment_method tag into a canonical key.
 
@@ -188,7 +221,9 @@ def classify_payment_mode(mode) -> str:
     """
     if not mode:
         return "cash"
-    m = str(mode).lower().strip().replace(" ", "_")
+    m = payment_mode_key(mode)
+    if m in _CUSTOM_MODE_BUCKETS:
+        return _CUSTOM_MODE_BUCKETS[m]
     if m in _PAYMENT_MODE_MAP:
         return _PAYMENT_MODE_MAP[m]
     if "savings" in m:
@@ -5972,6 +6007,10 @@ async def get_cashbook_filtered(
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.ACCOUNTANT]:
         raise HTTPException(status_code=403, detail="Access denied")
 
+    # Pick up payment modes added on the Finance Board (G Pay etc.) so their
+    # money is bucketed into the right channel tile below.
+    await load_custom_payment_modes()
+
     income_q = {}
     expense_q = {}
 
@@ -6054,10 +6093,7 @@ async def get_cashbook_filtered(
         # Planning projects like "RE - Aldrin Jones" were hidden — use
         # planning_status as the source of truth.
         db.projects.find(
-            {
-                "planning_status": {"$in": ["new", "active", "delivered"]},
-                "name": {"$nin": ["Swathi 60LG+2", "Swathi 60L G+2", "Swathi 60LG +2", "Mr. Joseph Vijay", "Mr. Joseph Vijay ", "Mr Joseph Vijay", "Mr Joseph Vijay ", "RE - Mr. Joseph Vijay", "RE - Mr. Joseph Vijay ", "RE-Mr. Joseph Vijay", "Mani Demo Project - Onbording", "Mani Demo Project - Onbording ", "Mani Demo Project - Onboarding"]},
-            },
+            REAL_PROJECTS_FILTER,
             {"_id": 0, "project_id": 1, "name": 1, "client_name": 1, "status": 1, "planning_status": 1, "created_at": 1},
         ).sort("name", 1).to_list(5000),
     )
