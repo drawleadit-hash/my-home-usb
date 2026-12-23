@@ -1,0 +1,107 @@
+"""ERP CRE Board → Client Logins (routes/projects.py): a CRE creates, resets and switches off the
+portal login of their own projects' clients, and the client signs in at /client with it."""
+import uuid
+
+import pytest
+
+from tests_presale.conftest import ERP_DB, PASSWORD, reset_limits
+
+
+def _user(world, role, name):
+    from routes.auth import hash_password
+    user = {"user_id": f"u_{uuid.uuid4().hex[:8]}", "name": name, "email": f"{role}.{uuid.uuid4().hex[:6]}@example.com",
+            "role": role, "password_hash": hash_password(PASSWORD), "is_active": True, "created_at": "2026-12-01T00:00:00+00:00"}
+    world.mongo[ERP_DB].users.insert_one(dict(user))
+    return user
+
+
+def _session(world, email, password=PASSWORD):
+    reset_limits()
+    world.client.cookies.clear()
+    r = world.client.post("/api/auth/login", json={"email": email, "password": password})
+    return r.cookies.get("session_token") if r.status_code == 200 else None
+
+
+def _call(world, token, method, path, json=None):
+    world.client.cookies.clear()
+    return world.client.request(method, f"/api{path}", json=json, headers={"cookie": f"session_token={token}"})
+
+
+def _project(world, cre):
+    project = {"project_id": f"p_{uuid.uuid4().hex[:8]}", "name": "Green Villa", "project_code": "PRJ-9", "client_name": "Ravi Client",
+               "client_phone": "9840011111", "client_email": "", "status": "active", "team": {"cre": cre["user_id"]},
+               "created_by": "someone", "created_at": "2026-12-02T00:00:00+00:00"}
+    world.mongo[ERP_DB].projects.insert_one(dict(project))
+    return project
+
+
+@pytest.fixture(scope="module")
+def people(world):
+    cre = _user(world, "cre", "Anita CRE")
+    other_cre = _user(world, "cre", "Bala CRE")
+    accountant = _user(world, "accountant", "Asha Accounts")
+    return {"cre": (cre, _session(world, cre["email"])), "other": (other_cre, _session(world, other_cre["email"])),
+            "accountant": (accountant, _session(world, accountant["email"]))}
+
+
+def test_cre_creates_resets_and_switches_off_a_client_login(world, people):
+    cre, token = people["cre"]
+    project = _project(world, cre)
+    rows = _call(world, token, "GET", "/cre/client-logins").json()["rows"]
+    row = next(r for r in rows if r["project_id"] == project["project_id"])
+    assert row["login"] is None and row["client_name"] == "Ravi Client"
+
+    email = f"ravi.{uuid.uuid4().hex[:6]}@example.com"
+    r = _call(world, token, "POST", f"/projects/{project['project_id']}/create-client-portal", {"email": email, "password": "first1"})
+    assert r.status_code == 200, r.text
+    row = next(r for r in _call(world, token, "GET", "/cre/client-logins").json()["rows"] if r["project_id"] == project["project_id"])
+    assert row["login"]["email"] == email and row["login"]["is_active"] and row["login"]["created_by_name"] == "Anita CRE"
+
+    client = _session(world, email, "first1")
+    assert client and _call(world, client, "GET", "/client-portal/my-projects").status_code == 200
+
+    # Reset: the old password stops working.
+    assert _call(world, token, "POST", f"/projects/{project['project_id']}/create-client-portal",
+                 {"email": email, "password": "second2"}).status_code == 200
+    assert _session(world, email, "first1") is None
+    client = _session(world, email, "second2")
+    assert client
+
+    # Switched off: signed out at once and cannot sign in; switched on: works again.
+    r = _call(world, token, "POST", f"/projects/{project['project_id']}/client-login/active", {"active": False})
+    assert r.status_code == 200 and r.json() == {"is_active": False}
+    assert _call(world, client, "GET", "/client-portal/my-projects").status_code == 401
+    assert _session(world, email, "second2") is None
+    row = next(r for r in _call(world, token, "GET", "/cre/client-logins").json()["rows"] if r["project_id"] == project["project_id"])
+    assert row["login"]["is_active"] is False
+    assert _call(world, token, "POST", f"/projects/{project['project_id']}/client-login/active", {"active": True}).status_code == 200
+    assert _session(world, email, "second2")
+
+
+def test_a_cre_manages_only_their_own_projects(world, people):
+    cre, _ = people["cre"]
+    _, other_token = people["other"]
+    project = _project(world, cre)
+    assert project["project_id"] not in [r["project_id"] for r in _call(world, other_token, "GET", "/cre/client-logins").json()["rows"]]
+    r = _call(world, other_token, "POST", f"/projects/{project['project_id']}/create-client-portal",
+              {"email": f"x.{uuid.uuid4().hex[:6]}@example.com", "password": "secret1"})
+    assert r.status_code == 403
+    assert _call(world, other_token, "POST", f"/projects/{project['project_id']}/client-login/active", {"active": False}).status_code == 403
+
+
+def test_other_roles_and_bad_requests_are_refused(world, people):
+    cre, token = people["cre"]
+    _, accountant = people["accountant"]
+    project = _project(world, cre)
+    assert _call(world, accountant, "GET", "/cre/client-logins").status_code == 403
+    assert _call(world, token, "POST", f"/projects/{project['project_id']}/client-login/active", {"active": False}).status_code == 404
+    assert _call(world, token, "POST", f"/projects/{project['project_id']}/client-login/active", {"active": "no"}).status_code == 400
+    # A team member's email cannot be turned into a client login.
+    r = _call(world, token, "POST", f"/projects/{project['project_id']}/create-client-portal", {"email": cre["email"], "password": "secret1"})
+    assert r.status_code == 400
+
+
+def test_client_logins_is_a_cre_menu(world, people):
+    _, token = people["cre"]
+    keys = [m["key"] for m in _call(world, token, "GET", "/admin/workflow-master/me").json()["menus"]]
+    assert "client_logins" in keys

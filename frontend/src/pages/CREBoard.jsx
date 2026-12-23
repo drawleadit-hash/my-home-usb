@@ -57,6 +57,7 @@ import { MultiPaymentInput } from '../components/MultiPaymentInput';
 import { NumericInput } from '../components/NumericInput';
 import ChequeListView from '../components/ChequeListView';
 import CreateClientPortalDialog from '../components/CreateClientPortalDialog';
+import ClientLoginsPanel from '../components/ClientLoginsPanel';
 import { PaymentStageDetailDialog } from '../components/PaymentStageDetailDialog';
 import { CashbookDateFilter } from '../components/CashbookDateFilter';
 import CREPreConstruction from './CREPreConstruction';
@@ -1014,6 +1015,11 @@ export default function CREBoard() {
                       })()}
                     </TabsTrigger>
                   ),
+                  client_logins: () => (
+                    <TabsTrigger key="client_logins" value="client_logins" className="text-xs sm:text-sm gap-1.5" data-testid="tab-client-logins">
+                      Client Logins
+                    </TabsTrigger>
+                  ),
                   all_projects: () => showAllProjectsTab ? (
                     <TabsTrigger key="all_projects" value="all_projects" className="text-xs sm:text-sm gap-1.5" data-testid="tab-all-projects">
                       All Projects {projectsInRange.length > 0 && (
@@ -1032,7 +1038,7 @@ export default function CREBoard() {
                 // Use wfMenus order if loaded; otherwise fall back to default order.
                 let ordered = (wfMenus && wfMenus.length > 0)
                   ? wfMenus.filter(m => m.enabled).map(m => m.key)
-                  : ['payment_schedule', 'final_estimate', 'pre_construction', 'cheques', 'dt_requests', 'additional_costs', 'all_projects', 'income'];
+                  : ['payment_schedule', 'final_estimate', 'pre_construction', 'cheques', 'dt_requests', 'additional_costs', 'client_logins', 'all_projects', 'income'];
                 // Force-include optional tabs when Super Admin has toggled them
                 // ON globally — the per-user workflow menu config may not include
                 // newer keys yet, so we must merge instead of relying solely on it.
@@ -1687,6 +1693,11 @@ export default function CREBoard() {
           {/* ==================== TAB 8: DT REQUESTS ==================== */}
           <TabsContent value="dt_requests">
             <DTBoard embedded />
+          </TabsContent>
+
+          {/* Client Logins: create, reset, switch off/on the portal login of each project's client. */}
+          <TabsContent value="client_logins">
+            {activeTab === 'client_logins' && <ClientLoginsPanel />}
           </TabsContent>
 
           {/* ==================== TAB 9: ADDITIONAL COSTS ==================== */}

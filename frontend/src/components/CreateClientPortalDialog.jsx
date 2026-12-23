@@ -12,9 +12,9 @@ const PORTAL_BASE = window.location.origin + '/client';
 
 function gen_password(len = 8) {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
+  const picks = new Uint32Array(len);
+  window.crypto.getRandomValues(picks);  // not Math.random: this password guards the client's account
+  return Array.from(picks, (n) => chars[n % chars.length]).join('');
 }
 
 export default function CreateClientPortalDialog({ project, open, onOpenChange, onCreated }) {
@@ -23,6 +23,7 @@ export default function CreateClientPortalDialog({ project, open, onOpenChange, 
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState(null);
   const [copied, setCopied] = useState(false);
+  const resetting = !!project?.client_user_id;  // the project already has a login: set a new password
 
   // Reset state when dialog opens for a different project
   const reset = () => {
@@ -41,7 +42,7 @@ export default function CreateClientPortalDialog({ project, open, onOpenChange, 
     try {
       const res = await axios.post(`${API}/projects/${project.project_id}/create-client-portal`, { email: email.trim(), password });
       setCreated(res.data);
-      toast.success('Client portal created');
+      toast.success(resetting ? 'New password saved' : 'Client login created');
       onCreated?.(res.data);
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to create client portal');
@@ -50,7 +51,7 @@ export default function CreateClientPortalDialog({ project, open, onOpenChange, 
 
   const buildShareMessage = () => {
     const cred = created || { email, password };
-    return `Hello ${project?.client_name || 'Sir/Ma\'am'},\n\nYour project portal is ready.\n\n🏗️ Project: ${project?.name || ''}\n🔗 Login: ${PORTAL_BASE}\n📧 Email: ${cred.email}\n🔑 Password: ${cred.password}\n\nThank you!`;
+    return `Hello ${project?.client_name || 'Sir/Ma\'am'},\n\nYour project portal is ready.\n\n🏗️ Project: ${project?.name || ''}\n🔗 Login: ${PORTAL_BASE}\n👤 User ID: ${cred.email}\n🔑 Password: ${cred.password}\n\nThank you!`;
   };
 
   const copyMessage = async () => {
@@ -78,14 +79,14 @@ export default function CreateClientPortalDialog({ project, open, onOpenChange, 
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); else onOpenChange(v); }}>
       <DialogContent className="max-w-[95vw] sm:max-w-md" data-testid="create-client-portal-dialog">
         <DialogHeader>
-          <DialogTitle className="text-base flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" /> Create Client Portal</DialogTitle>
+          <DialogTitle className="text-base flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" /> {resetting ? 'Reset client password' : 'Create client login'}</DialogTitle>
           <DialogDescription className="text-xs">For {project?.name} · {project?.client_name}</DialogDescription>
         </DialogHeader>
 
         {!created ? (
           <div className="space-y-3">
             <div>
-              <Label className="text-xs">Email</Label>
+              <Label className="text-xs">User ID (client's email)</Label>
               <Input
                 type="email"
                 value={email}
@@ -108,12 +109,12 @@ export default function CreateClientPortalDialog({ project, open, onOpenChange, 
                   <RefreshCw className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              <p className="text-[10px] text-gray-500 mt-1">Min 6 characters. The password is shown only once after creation.</p>
+              <p className="text-[10px] text-gray-500 mt-1">Min 6 characters. The password is shown only once after saving.{resetting ? ' The old password stops working.' : ''}</p>
             </div>
             <DialogFooter>
               <Button variant="outline" size="sm" onClick={handleClose}>Cancel</Button>
               <Button size="sm" className="bg-primary hover:bg-primary-hover" disabled={submitting} onClick={submit} data-testid="ccp-submit">
-                {submitting ? 'Creating...' : 'Create Portal'}
+                {submitting ? 'Saving...' : resetting ? 'Save new password' : 'Create login'}
               </Button>
             </DialogFooter>
           </div>
@@ -123,7 +124,7 @@ export default function CreateClientPortalDialog({ project, open, onOpenChange, 
               <p className="font-bold text-green-900 mb-2">✓ Portal Ready</p>
               <div className="space-y-1.5">
                 <div className="flex justify-between gap-2"><span className="text-green-700">Login URL:</span><span className="font-mono text-green-900 truncate">{PORTAL_BASE}</span></div>
-                <div className="flex justify-between gap-2"><span className="text-green-700">Email:</span><span className="font-mono text-green-900">{created.email}</span></div>
+                <div className="flex justify-between gap-2"><span className="text-green-700">User ID:</span><span className="font-mono text-green-900">{created.email}</span></div>
                 <div className="flex justify-between gap-2"><span className="text-green-700">Password:</span><span className="font-mono text-green-900">{created.password}</span></div>
               </div>
             </div>
