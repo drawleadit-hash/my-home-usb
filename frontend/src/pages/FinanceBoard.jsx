@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger, TabsContent, tabChipClass } from '@/components/ui/tabs';
 import { AppHeader } from '../components/AppHeader';
 import { LineChart, BarChart3, CalendarClock, FolderKanban, Banknote, Wallet, Zap, CreditCard } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -35,23 +35,11 @@ export default function FinanceBoard() {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col" data-testid="finance-board">
       <AppHeader user={user} headerActions={
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            className="h-10 px-3 sm:px-4"
-            onClick={() => setModesOpen(true)}
-            title="Payment Modes"
-            aria-label="Payment Modes"
-            data-testid="finance-payment-modes-btn"
-          >
-            <CreditCard className="h-4 w-4" /> <span className="hidden sm:inline">Payment Modes</span>
+        <Link to="/cashflow-engine">
+          <Button className="h-10 px-3 shadow-brand sm:px-4" title="Cashflow Engine" aria-label="Cashflow Engine" data-testid="finance-cashflow-engine-btn">
+            <Zap className="h-4 w-4" /> <span className="hidden sm:inline">Cashflow Engine</span>
           </Button>
-          <Link to="/cashflow-engine">
-            <Button className="h-10 px-3 shadow-brand sm:px-4" title="Cashflow Engine" aria-label="Cashflow Engine" data-testid="finance-cashflow-engine-btn">
-              <Zap className="h-4 w-4" /> <span className="hidden sm:inline">Cashflow Engine</span>
-            </Button>
-          </Link>
-        </div>
+        </Link>
       } />
       <PaymentModesPanel open={modesOpen} onOpenChange={setModesOpen} />
 
@@ -69,6 +57,16 @@ export default function FinanceBoard() {
                 {t.label}
               </TabsTrigger>
             ))}
+            {/* Opens a side panel rather than a tab, so it's a plain button styled like one. */}
+            <button
+              type="button"
+              className={tabChipClass(modesOpen)}
+              onClick={() => setModesOpen(true)}
+              data-testid="finance-payment-modes-btn"
+            >
+              <CreditCard className="h-4 w-4" />
+              Payment Modes
+            </button>
           </TabsList>
         </div>
 
