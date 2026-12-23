@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import {
   LogOut,
@@ -24,8 +24,6 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -91,7 +89,8 @@ export default function ClientPortalV2() {
   }
 
   if (!user) {
-    return <ClientLoginScreen onLogin={(u) => { setUser(u); window.location.reload(); }} />;
+    // Clients sign in at /clientlogin, then come back to this page.
+    return <Navigate to={`/clientlogin?next=${encodeURIComponent(window.location.pathname)}`} replace />;
   }
 
   if (!selected) {
@@ -99,79 +98,6 @@ export default function ClientPortalV2() {
   }
 
   return <ProjectDetailScreen user={user} project={selected} onBack={() => navigate('/client')} onLogout={handleLogout} />;
-}
-
-// =========================================================
-// Login screen — mobile-only styled
-// =========================================================
-function ClientLoginScreen({ onLogin }) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  const submit = async (e) => {
-    e?.preventDefault();
-    if (!email || !password) { toast.error('Enter email and password'); return; }
-    setSubmitting(true);
-    try {
-      const res = await axios.post(`${API}/auth/login`, { email: email.trim().toLowerCase(), password });
-      const u = res.data?.user || res.data || {};
-      if (u.role !== 'client') {
-        toast.error('This account is not a client account');
-        return;
-      }
-      onLogin(u);
-    } catch (err) {
-      toast.error(err.response?.data?.detail || 'Login failed');
-    } finally { setSubmitting(false); }
-  };
-
-  return (
-    <div className="min-h-screen bg-amber-50 flex items-center justify-center px-4 py-8">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-amber-600 rounded-2xl shadow-lg mb-3">
-            <Building2 className="h-8 w-8 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900">Client Portal</h1>
-          <p className="text-xs text-gray-500 mt-1">Track your project anytime</p>
-        </div>
-        <Card className="shadow-xl border-0">
-          <CardContent className="p-6">
-            <form className="space-y-3" onSubmit={submit}>
-              <div>
-                <Label className="text-xs">Email</Label>
-                <Input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  autoComplete="username"
-                  className="text-sm mt-1 h-11"
-                  data-testid="cp-login-email"
-                />
-              </div>
-              <div>
-                <Label className="text-xs">Password</Label>
-                <Input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  className="text-sm mt-1 h-11"
-                  data-testid="cp-login-password"
-                />
-              </div>
-              <Button type="submit" className="w-full h-11 bg-primary hover:bg-primary-hover mt-2" disabled={submitting} data-testid="cp-login-submit">
-                {submitting ? 'Signing in…' : 'Sign in'}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-        <p className="text-[11px] text-center text-gray-500 mt-6">Need help? Contact your CRE</p>
-      </div>
-    </div>
-  );
 }
 
 // =========================================================

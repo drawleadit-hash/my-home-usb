@@ -163,7 +163,7 @@ export default function Login() {
     }
     setIsLoading(true);
     try {
-      const payload = { email, password };
+      const payload = { email, password, portal: 'staff' };  // clients are refused here: they use /clientlogin
       if (needs2FA) payload.totp_code = totpCode;
       const response = await axios.post(`${API}/auth/login`, payload, { withCredentials: true });
       const data = response.data;
@@ -473,6 +473,9 @@ export default function Login() {
 
             <p className="text-center text-xs text-muted-foreground">
               Only invited users can login. Contact your admin for access.
+            </p>
+            <p className="text-center text-xs text-muted-foreground">
+              Are you a client? <Link to="/clientlogin" className="font-medium text-primary-strong hover:underline" data-testid="client-login-link">Client login</Link>
             </p>
           </div>
         )}

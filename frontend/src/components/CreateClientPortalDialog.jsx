@@ -8,7 +8,7 @@ import { Copy, Check, MessageCircle, KeyRound, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const PORTAL_BASE = window.location.origin + '/client';
+const PORTAL_BASE = window.location.origin + '/clientlogin';  // the clients' own sign-in page
 
 function gen_password(len = 8) {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';

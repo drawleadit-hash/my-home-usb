@@ -8,6 +8,7 @@ import '@/hooks/useTheme';
 import { loadBranding, useBranding } from '@/hooks/useBranding';
 
 import Login from '@/pages/Login';
+import ClientLogin from '@/pages/ClientLogin';
 import DemoAdmin from '@/pages/DemoAdmin';
 import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
@@ -131,6 +132,8 @@ function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      {/* Clients sign in only here; /login refuses them (routes/auth.py). */}
+      <Route path="/clientlogin" element={<ClientLogin />} />
       <Route path="/demo-admin" element={<DemoAdmin />} />
       <Route path="/setup" element={<SetupWizard />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -293,6 +296,11 @@ function clearAuthCache() {
 // Expose to other components
 window.__clearAuthCache = clearAuthCache;
 
+// Client portal pages send a signed-out visitor to the client sign-in, every other page to /login.
+const signInPage = () => (/^\/client(-portal)?(\/|$)/.test(window.location.pathname)
+  ? `/clientlogin?next=${encodeURIComponent(window.location.pathname + window.location.search)}`
+  : '/login');
+
 function ProtectedRoute({ children }) {
   // Hydrate instantly from sessionStorage. If we already have a user we
   // skip the blocking "Authenticating…" screen and revalidate silently.
@@ -313,7 +321,7 @@ function ProtectedRoute({ children }) {
         const status = err?.response?.status;
         if (status === 401 || status === 403) {
           setIsAuthenticated(false);
-          window.location.href = '/login';
+          window.location.href = signInPage();
           return;
         }
         // Network/rate-limit/5xx blip. If we already had a cached user,
@@ -328,7 +336,7 @@ function ProtectedRoute({ children }) {
               const s2 = e2?.response?.status;
               if (s2 === 401 || s2 === 403) {
                 setIsAuthenticated(false);
-                window.location.href = '/login';
+                window.location.href = signInPage();
               } else {
                 setIsAuthenticated(true);
               }

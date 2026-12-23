@@ -237,6 +237,21 @@ class LoginRequest(BaseModel):
     email: str
     password: str
     totp_code: Optional[str] = None
+    # Which sign-in page is used: "staff" (/login, also when not given) or "client" (/clientlogin).
+    # Clients may only sign in on the client page, and staff only on the staff page.
+    portal: Optional[str] = None
+
+
+CLIENT_LOGIN_PAGE = "construction.drawlead.com/clientlogin"
+
+
+def _check_login_page(user_doc: dict, portal: Optional[str]):
+    """Checked after the password, so a wrong guess learns nothing about the account."""
+    is_client = user_doc.get("role") == UserRole.CLIENT.value
+    if portal == "client" and not is_client:
+        raise HTTPException(status_code=403, detail="This page is for clients only. Staff sign in at /login.")
+    if portal != "client" and is_client:
+        raise HTTPException(status_code=403, detail=f"This is the staff sign-in. Clients sign in at {CLIENT_LOGIN_PAGE}")
 
 
 def _real_client_ip(request: Request) -> str:
@@ -321,6 +336,8 @@ async def login(login_request: LoginRequest, request: Request, response: Respons
         totp = pyotp.TOTP(user_doc["totp_secret"])
         if not totp.verify(login_request.totp_code, valid_window=1):
             raise HTTPException(status_code=401, detail="Invalid 2FA code")
+
+    _check_login_page(user_doc, login_request.portal)
 
     if isinstance(user_doc.get("created_at"), str):
         user_doc["created_at"] = datetime.fromisoformat(user_doc["created_at"])

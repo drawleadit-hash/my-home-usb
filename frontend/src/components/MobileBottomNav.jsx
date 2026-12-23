@@ -225,7 +225,7 @@ export default function MobileBottomNav({ user }) {
 
   const handleLogout = async () => {
     try { await axios.post(`${API}/auth/logout`, {}, { withCredentials: true }); } catch {}
-    navigate('/login', { replace: true });
+    navigate(isClient ? '/clientlogin' : '/login', { replace: true });
   };
 
   return (

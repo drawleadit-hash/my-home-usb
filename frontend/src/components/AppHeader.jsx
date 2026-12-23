@@ -280,7 +280,7 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
     try { await axios.post(`${API}/auth/logout`, {}, { withCredentials: true }); } catch {}
     // Clear auth cache
     if (window.__clearAuthCache) window.__clearAuthCache();
-    navigate('/login', { replace: true });
+    navigate(user?.role === 'client' ? '/clientlogin' : '/login', { replace: true });
   };
 
   // While the user object is loading on a page, fall back to the cached

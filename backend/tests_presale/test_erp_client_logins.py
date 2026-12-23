@@ -15,10 +15,22 @@ def _user(world, role, name):
     return user
 
 
-def _session(world, email, password=PASSWORD):
+def _login(world, email, password=PASSWORD, portal=None):
     reset_limits()
     world.client.cookies.clear()
-    r = world.client.post("/api/auth/login", json={"email": email, "password": password})
+    body = {"email": email, "password": password, **({"portal": portal} if portal else {})}
+    return world.client.post("/api/auth/login", json=body)
+
+
+def _session(world, email, password=PASSWORD):
+    """A staff member signed in at /login."""
+    r = _login(world, email, password)
+    return r.cookies.get("session_token") if r.status_code == 200 else None
+
+
+def _client_session(world, email, password=PASSWORD):
+    """A client signed in at /clientlogin."""
+    r = _login(world, email, password, portal="client")
     return r.cookies.get("session_token") if r.status_code == 200 else None
 
 
@@ -57,25 +69,25 @@ def test_cre_creates_resets_and_switches_off_a_client_login(world, people):
     row = next(r for r in _call(world, token, "GET", "/cre/client-logins").json()["rows"] if r["project_id"] == project["project_id"])
     assert row["login"]["email"] == email and row["login"]["is_active"] and row["login"]["created_by_name"] == "Anita CRE"
 
-    client = _session(world, email, "first1")
+    client = _client_session(world, email, "first1")
     assert client and _call(world, client, "GET", "/client-portal/my-projects").status_code == 200
 
     # Reset: the old password stops working.
     assert _call(world, token, "POST", f"/projects/{project['project_id']}/create-client-portal",
                  {"email": email, "password": "second2"}).status_code == 200
-    assert _session(world, email, "first1") is None
-    client = _session(world, email, "second2")
+    assert _client_session(world, email, "first1") is None
+    client = _client_session(world, email, "second2")
     assert client
 
     # Switched off: signed out at once and cannot sign in; switched on: works again.
     r = _call(world, token, "POST", f"/projects/{project['project_id']}/client-login/active", {"active": False})
     assert r.status_code == 200 and r.json() == {"is_active": False}
     assert _call(world, client, "GET", "/client-portal/my-projects").status_code == 401
-    assert _session(world, email, "second2") is None
+    assert _client_session(world, email, "second2") is None
     row = next(r for r in _call(world, token, "GET", "/cre/client-logins").json()["rows"] if r["project_id"] == project["project_id"])
     assert row["login"]["is_active"] is False
     assert _call(world, token, "POST", f"/projects/{project['project_id']}/client-login/active", {"active": True}).status_code == 200
-    assert _session(world, email, "second2")
+    assert _client_session(world, email, "second2")
 
 
 def test_every_cre_sees_the_full_project_pool(world, people):
@@ -110,3 +122,23 @@ def test_client_logins_is_a_cre_menu(world, people):
     _, token = people["cre"]
     keys = [m["key"] for m in _call(world, token, "GET", "/admin/workflow-master/me").json()["menus"]]
     assert "client_logins" in keys
+
+
+def test_clients_sign_in_only_at_clientlogin_and_staff_only_at_login(world, people):
+    cre, token = people["cre"]
+    project = _project(world, cre)
+    email = f"only.{uuid.uuid4().hex[:6]}@example.com"
+    assert _call(world, token, "POST", f"/projects/{project['project_id']}/create-client-portal",
+                 {"email": email, "password": "client1"}).status_code == 200
+    # /login (no portal, or "staff") refuses a client, and says where to go; no session is made.
+    for portal in (None, "staff"):
+        r = _login(world, email, "client1", portal=portal)
+        assert r.status_code == 403 and "clientlogin" in r.json()["detail"] and not r.cookies.get("session_token")
+    assert _login(world, email, "client1", portal="client").status_code == 200
+    # /clientlogin refuses staff.
+    r = _login(world, cre["email"], portal="client")
+    assert r.status_code == 403 and "clients only" in r.json()["detail"] and not r.cookies.get("session_token")
+    assert _login(world, cre["email"], portal="staff").status_code == 200
+    # A wrong password says nothing about which page the account belongs to.
+    assert _login(world, email, "wrong-pass").status_code == 401
+    assert _login(world, cre["email"], "wrong-pass", portal="client").status_code == 401
