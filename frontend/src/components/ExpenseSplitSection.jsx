@@ -22,6 +22,7 @@ import { Label } from './ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from './ui/select';
 import { Badge } from './ui/badge';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -606,11 +607,11 @@ export function MultiProjectIndirectCostDialog({ open, onClose, onCreated }) {
               <Select value={paymentMethod} onValueChange={setPaymentMethod}>
                 <SelectTrigger data-testid="step1-payment-method"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="savings_account">HDFC SAVINGS</SelectItem>
-                  <SelectItem value="current_account">HDFC CURRENT</SelectItem>
-                  <SelectItem value="direct_transfer">CASH D/T</SelectItem>
-                  <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="cheque">Cheque</SelectItem>
+                  <SelectItem value="savings_account">{accountLabel('savings_account', 'HDFC SAVINGS')}</SelectItem>
+                  <SelectItem value="current_account">{accountLabel('current_account', 'HDFC CURRENT')}</SelectItem>
+                  <SelectItem value="direct_transfer">{accountLabel('direct_transfer', 'CASH D/T')}</SelectItem>
+                  <SelectItem value="cash">{accountLabel('cash', 'Cash')}</SelectItem>
+                  <SelectItem value="cheque">{accountLabel('cheque', 'Cheque')}</SelectItem>
                   <SelectItem value="escrow">Escrow</SelectItem>
                 </SelectContent>
               </Select>

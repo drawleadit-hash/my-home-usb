@@ -4,7 +4,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
-import { Plus, Trash2, Loader2, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, Loader2, RotateCcw, Pencil, Check, X } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -65,6 +65,14 @@ export default function PaymentModesPanel({ open, onOpenChange }) {
   const modes = usePaymentModes();
   const onForms = modes?.modes || [];
   const removed = modes?.removed || [];
+  const accounts = modes?.accounts || [];
+  // Accounts: rename in place, add, delete (added ones only).
+  const [editing, setEditing] = useState(null);       // { key, label }
+  const [savingName, setSavingName] = useState(false);
+  const [accountName, setAccountName] = useState('');
+  const [addingAccount, setAddingAccount] = useState(false);
+  const [accountToDelete, setAccountToDelete] = useState(null);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -110,6 +118,60 @@ export default function PaymentModesPanel({ open, onOpenChange }) {
       toast.error(e.response?.data?.detail || 'Could not add the payment mode back');
     } finally {
       setRestoring('');
+    }
+  };
+
+  const refreshAll = () => Promise.all([loadPaymentModes(true), load()]);
+
+  const saveAccountName = async (ev) => {
+    ev?.preventDefault();
+    if (!editing) return;
+    const label = editing.label.trim();
+    const current = accounts.find((a) => a.key === editing.key);
+    if (!label) { toast.error('Enter a name for the account'); return; }
+    if (current && label === current.label) { setEditing(null); return; }
+    setSavingName(true);
+    try {
+      await axios.patch(`${API}/payment-accounts/${encodeURIComponent(editing.key)}`, { label });
+      toast.success(`${current?.label || 'Account'} renamed to ${label}`);
+      setEditing(null);
+      await refreshAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not rename the account');
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const addAccount = async (ev) => {
+    ev.preventDefault();
+    if (!accountName.trim()) { toast.error('Enter a name for the account'); return; }
+    setAddingAccount(true);
+    try {
+      const r = await axios.post(`${API}/payment-accounts`, { label: accountName.trim() });
+      toast.success(`${r.data.label} added. It has its own tile on the Account Liquidity Matrix and is on the payment forms.`);
+      setAccountName('');
+      await refreshAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not add the account');
+    } finally {
+      setAddingAccount(false);
+    }
+  };
+
+  const deleteAccount = async () => {
+    if (!accountToDelete) return;
+    setDeletingAccount(true);
+    try {
+      await axios.delete(`${API}/payment-accounts/${encodeURIComponent(accountToDelete.key)}`);
+      toast.success(`${accountToDelete.label} deleted`);
+      if (settlesTo === accountToDelete.key) setSettlesTo('current_account');
+      setAccountToDelete(null);
+      await refreshAll();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not delete the account');
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -294,6 +356,79 @@ export default function PaymentModesPanel({ open, onOpenChange }) {
           </form>
         </section>
 
+        {/* The accounts money lands in: the Account Liquidity Matrix channels */}
+        <section className="mt-8 border-t border-border pt-6" aria-labelledby="pm-accounts">
+          <h3 id="pm-accounts" className="text-sm font-semibold text-foreground">Accounts money lands in</h3>
+          <p className="mt-1 text-xs text-muted-foreground">Each account is a tile on the Account Liquidity Matrix. Renaming one keeps every payment already in it.</p>
+
+          <ul className="mt-3 space-y-2" data-testid="pm-account-list">
+            {accounts.map((a) => (
+              <li key={a.key} className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2" data-testid={`pm-account-${a.key}`}>
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${MODE_DOT[a.color] || 'bg-slate-400'}`} />
+                {editing?.key === a.key ? (
+                  <form onSubmit={saveAccountName} className="flex min-w-0 flex-1 items-center gap-2">
+                    <Input
+                      autoFocus
+                      value={editing.label}
+                      onChange={(e) => setEditing({ ...editing, label: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === 'Escape') setEditing(null); }}
+                      maxLength={30}
+                      className="h-8 text-sm"
+                      aria-label={`New name for ${a.label}`}
+                      data-testid={`pm-account-name-${a.key}`}
+                    />
+                    <Button type="submit" size="sm" className="h-8 w-8 shrink-0 p-0" disabled={savingName} aria-label="Save name" data-testid={`pm-account-save-${a.key}`}>
+                      {savingName ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-8 w-8 shrink-0 p-0" onClick={() => setEditing(null)} disabled={savingName} aria-label="Cancel">
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </form>
+                ) : (
+                  <>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {a.label}
+                        {a.built_in && <span className="ml-2 rounded-full bg-muted px-2 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">Built-in</span>}
+                      </p>
+                      {a.renamed && <p className="text-xs text-muted-foreground">Was {a.default_label}</p>}
+                    </div>
+                    <Button
+                      type="button" variant="ghost" size="sm" className="h-8 gap-1.5 px-2"
+                      onClick={() => setEditing({ key: a.key, label: a.label })}
+                      data-testid={`pm-account-rename-${a.key}`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" /> Rename
+                    </Button>
+                    {!a.built_in && (
+                      <Button
+                        type="button" variant="ghost" size="sm"
+                        className="h-8 gap-1.5 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                        onClick={() => setAccountToDelete(a)}
+                        data-testid={`pm-account-delete-${a.key}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </Button>
+                    )}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          <form onSubmit={addAccount} className="mt-4 rounded-2xl border border-dashed border-border p-4" data-testid="pm-add-account-form">
+            <p className="text-sm font-medium text-foreground">Add an account</p>
+            <div className="mt-3">
+              <label htmlFor="pm-account-name" className="mb-1 block text-xs text-muted-foreground">Name</label>
+              <Input id="pm-account-name" value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="e.g. SBI Current" maxLength={30} data-testid="pm-account-name" />
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Gets its own tile on the Account Liquidity Matrix, and a payment mode of the same name on the payment forms.</p>
+            <Button type="submit" className="mt-3 gap-1.5" disabled={addingAccount} data-testid="pm-add-account-btn">
+              {addingAccount ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add account
+            </Button>
+          </form>
+        </section>
+
         <AlertDialog open={!!toRemove} onOpenChange={(o) => { if (!o) setToRemove(null); }}>
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -315,6 +450,29 @@ export default function PaymentModesPanel({ open, onOpenChange }) {
                 data-testid="pm-remove-confirm"
               >
                 {removing ? 'Removing…' : `Remove ${toRemove?.label}`}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={!!accountToDelete} onOpenChange={(o) => { if (!o) setAccountToDelete(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete {accountToDelete?.label}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {accountToDelete?.label} and its payment mode will be removed from the Account Liquidity Matrix and the payment forms.
+                An account can only be deleted while no payments are recorded in it.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deletingAccount}>Keep it</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => { e.preventDefault(); deleteAccount(); }}
+                disabled={deletingAccount}
+                className="bg-red-600 hover:bg-red-700"
+                data-testid="pm-account-delete-confirm"
+              >
+                {deletingAccount ? 'Deleting…' : `Delete ${accountToDelete?.label}`}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

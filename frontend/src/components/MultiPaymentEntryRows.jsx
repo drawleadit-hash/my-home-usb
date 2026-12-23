@@ -14,6 +14,7 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Button } from './ui/button';
 import { Banknote, CreditCard, Building2, PiggyBank, Plus, X, Search, ArrowRightLeft, Shield, Lock } from 'lucide-react';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -118,7 +119,7 @@ export default function MultiPaymentEntryRows({
                   data-testid={`multi-pay-row-${idx}-method`}
                 >
                   {ALL_METHODS.map((m) => (
-                    <option key={m} value={m}>{METHOD_META[m].label}</option>
+                    <option key={m} value={m}>{accountLabel(m, METHOD_META[m].label)}</option>
                   ))}
                 </select>
               </div>

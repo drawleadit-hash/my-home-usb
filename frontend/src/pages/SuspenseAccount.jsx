@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { AppHeader } from '../components/AppHeader';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { NumericInput } from '../components/NumericInput';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 // Jul 03 2026 — Full Indian-format amounts (₹3,600 / ₹1,04,000 / ₹4,17,000)
@@ -378,7 +379,7 @@ export default function SuspenseAccountPage() {
                         cheque: 'Cheque', direct_transfer: 'CASH D/T', suspense: 'Suspense', escrow: 'Escrow',
                         current_account: 'HDFC Current', savings_account: 'HDFC Savings',
                       };
-                      const modeLabel = modeMap[modeRaw] || (modeRaw ? modeRaw.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '-');
+                      const modeLabel = accountLabel(modeRaw, modeMap[modeRaw]) || (modeRaw ? modeRaw.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '-');
                       return (
                         <tr key={pc.petty_cash_id} className="hover:bg-gray-50" data-testid={`petty-${pc.petty_cash_id}`}>
                           <td className="px-2 py-2 text-gray-600">{idx + 1}</td>

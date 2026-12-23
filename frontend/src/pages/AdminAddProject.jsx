@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ArrowLeft, ArrowRight, Check, FolderPlus, User, Building2, Briefcase, CheckCircle2 } from 'lucide-react';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmt = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(v || 0);
@@ -362,10 +363,10 @@ function Step2({ form, update }) {
         <Select value={form.advance_payment_mode} onValueChange={(v) => update({ advance_payment_mode: v })}>
           <SelectTrigger data-testid="sales-payment-mode"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="cash">Cash</SelectItem>
-            <SelectItem value="savings_account">HDFC SAVINGS</SelectItem>
-            <SelectItem value="current_account">HDFC CURRENT</SelectItem>
-            <SelectItem value="cheque">Cheque</SelectItem>
+            <SelectItem value="cash">{accountLabel('cash', 'Cash')}</SelectItem>
+            <SelectItem value="savings_account">{accountLabel('savings_account', 'HDFC SAVINGS')}</SelectItem>
+            <SelectItem value="current_account">{accountLabel('current_account', 'HDFC CURRENT')}</SelectItem>
+            <SelectItem value="cheque">{accountLabel('cheque', 'Cheque')}</SelectItem>
             <SelectItem value="escrow">Escrow</SelectItem>
             <SelectItem value="neft">NEFT / RTGS</SelectItem>
           </SelectContent>

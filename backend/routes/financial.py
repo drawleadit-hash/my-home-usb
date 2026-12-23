@@ -198,7 +198,13 @@ async def load_custom_payment_modes() -> Dict[str, str]:
     docs = await db.payment_modes.find(
         {"built_in": {"$ne": True}}, {"_id": 0, "key": 1, "settles_to": 1}
     ).to_list(500)
+    # Accounts the finance team added (a second bank, …) are buckets of their
+    # own: their key counts under itself, so it gets its own channel tile.
+    accounts = await db.payment_accounts.find(
+        {"built_in": {"$ne": True}}, {"_id": 0, "key": 1}
+    ).to_list(100)
     fresh = {d["key"]: d["settles_to"] for d in docs if d.get("key") and d.get("settles_to")}
+    fresh.update({a["key"]: a["key"] for a in accounts if a.get("key")})
     _CUSTOM_MODE_BUCKETS.clear()
     _CUSTOM_MODE_BUCKETS.update(fresh)
     return _CUSTOM_MODE_BUCKETS
@@ -6352,14 +6358,16 @@ async def get_cashbook_filtered(
     for i in incomes:
         if i.get("project_id") not in real_pid_set:
             continue
-        income_by_mode[_classify(i.get("payment_mode"))] += i.get("amount", 0)
+        k = _classify(i.get("payment_mode"))
+        income_by_mode[k] = income_by_mode.get(k, 0) + i.get("amount", 0)
 
     expense_by_mode = {k: 0 for k in mode_keys}
     expense_by_mode["total"] = total_expense
     for e in all_expenses:
         if e.get("project_id") not in real_pid_set:
             continue
-        expense_by_mode[_classify(e.get("payment_method") or e.get("payment_mode"))] += e.get("amount", 0)
+        k = _classify(e.get("payment_method") or e.get("payment_mode"))
+        expense_by_mode[k] = expense_by_mode.get(k, 0) + e.get("amount", 0)
 
     # Build project-wise breakdown from the FULL incomes/expenses lists
     # and seed EVERY real project so the Project-Wise tab always shows all

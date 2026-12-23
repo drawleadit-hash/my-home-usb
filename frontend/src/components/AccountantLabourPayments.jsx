@@ -13,6 +13,7 @@ import { Banknote, CheckCircle, Send, Wallet, ArrowDownToLine } from 'lucide-rea
 import { toast } from 'sonner';
 import LabourRABReleaseDialog from './LabourRABReleaseDialog';
 import { tabChipClass } from './ui/tabs';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmt = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
@@ -323,7 +324,7 @@ function ReleaseDialog({ item, onClose, onDone }) {
                   { k: 'current_account', l: 'HDFC CURRENT' },
                   { k: 'cash', l: 'Cash' },
                   { k: 'cheque', l: 'Cheque' },
-                ].map(m => (
+                ].map(m => ({ ...m, l: accountLabel(m.k, m.l) })).map(m => (
                   <button
                     key={m.k}
                     onClick={() => setMethod(m.k)}

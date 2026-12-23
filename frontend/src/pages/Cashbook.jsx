@@ -26,6 +26,7 @@ import { AppHeader } from '../components/AppHeader';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmt = (n) => {
@@ -154,8 +155,8 @@ export default function Cashbook() {
                     <Select value={expForm.payment_method} onValueChange={(v) => setExpForm({...expForm, payment_method: v})}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="cash">Cash</SelectItem>
-                        <SelectItem value="cheque">Cheque</SelectItem>
+                        <SelectItem value="cash">{accountLabel('cash', 'Cash')}</SelectItem>
+                        <SelectItem value="cheque">{accountLabel('cheque', 'Cheque')}</SelectItem>
                         <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
                         <SelectItem value="savings_account">Savings A/c</SelectItem>
                         <SelectItem value="escrow">Escrow</SelectItem>
@@ -346,11 +347,11 @@ export default function Cashbook() {
                   <Select value={fixDialog.form.payment_mode || ''} onValueChange={(v) => setFixDialog(d => ({ ...d, form: { ...d.form, payment_mode: v } }))}>
                     <SelectTrigger data-testid="fix-mode"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="savings_account">HDFC SAVINGS</SelectItem>
-                      <SelectItem value="current_account">HDFC CURRENT</SelectItem>
-                      <SelectItem value="direct_transfer">CASH D/T</SelectItem>
-                      <SelectItem value="cash">Cash</SelectItem>
-                      <SelectItem value="cheque">Cheque</SelectItem>
+                      <SelectItem value="savings_account">{accountLabel('savings_account', 'HDFC SAVINGS')}</SelectItem>
+                      <SelectItem value="current_account">{accountLabel('current_account', 'HDFC CURRENT')}</SelectItem>
+                      <SelectItem value="direct_transfer">{accountLabel('direct_transfer', 'CASH D/T')}</SelectItem>
+                      <SelectItem value="cash">{accountLabel('cash', 'Cash')}</SelectItem>
+                      <SelectItem value="cheque">{accountLabel('cheque', 'Cheque')}</SelectItem>
                       <SelectItem value="escrow">Escrow</SelectItem>
                     </SelectContent>
                   </Select>

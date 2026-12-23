@@ -22,6 +22,7 @@ import {
   PiggyBank, CheckCircle, Wallet, Hammer, FileText, Loader2,
 } from 'lucide-react';
 import MultiPaymentEntryRows from './MultiPaymentEntryRows';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmt = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
@@ -301,10 +302,10 @@ export default function LabourRABReleaseDialog({ item, onClose, onDone }) {
                       bank_ref: pr.bank_ref || pr.transaction_id || pr.utr,
                       cheque_no: pr.cheque_no,
                     }];
-                    const labelOf = (m) => ({
+                    const labelOf = (m) => accountLabel(m, {
                       savings_account: 'HDFC SAVINGS', current_account: 'HDFC CURRENT',
                       direct_transfer: 'CASH D/T', cash: 'Cash', cheque: 'Cheque', escrow: 'Escrow',
-                    }[m] || m || '—');
+                    }[m]) || m || '—';
                     return rows.map((r, i) => (
                       <div key={i} className="flex items-center justify-between bg-white border rounded px-2 py-1 mb-1 text-xs" data-testid={`rab-rel-paid-leg-${i}`}>
                         <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-semibold">

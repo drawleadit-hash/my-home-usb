@@ -81,7 +81,7 @@ import AccountantMaterialPayments from '../components/AccountantMaterialPayments
 import AccountantCreditSettlements from '../components/AccountantCreditSettlements';
 import IssueCashDialog from '../components/IssueCashDialog';
 import DailyClosingDialog from '../components/DailyClosingDialog';
-import { addedModeFor, usePaymentModes } from '../lib/paymentModes';
+import { MODE_DOT, accountLabel, addedAccounts, addedModeFor, usePaymentModes } from '../lib/paymentModes';
 // Feb 20 2026 — `LabourAdvanceQueue` card removed from the Accountant
 // approvals Labour tab; import dropped.
 
@@ -251,6 +251,8 @@ const classifyMode = (mode) => {
   const added = addedModeFor(mode);
   if (added) return added.settles_to;
   const m = mode.toLowerCase().replace(/\s+/g, '_');
+  // Accounts added on the Finance Board count under themselves.
+  if (addedAccounts().some(a => a.key === m)) return m;
   const map = {
     cash: 'cash', bank_transfer: 'current_account', neft: 'current_account',
     rtgs: 'current_account', imps: 'current_account', upi: 'current_account',
@@ -292,7 +294,11 @@ const classifyMode = (mode) => {
 
 // Display name for a payment mode: an added mode's own name (G Pay), else the
 // channel it counts under.
-const modeLabel = (mode) => addedModeFor(mode)?.label || MODE_LABELS[classifyMode(mode)];
+const modeLabel = (mode) => {
+  if (addedModeFor(mode)) return addedModeFor(mode).label;
+  const k = classifyMode(mode);
+  return accountLabel(k, MODE_LABELS[k]);
+};
 
 // ============ DRILLDOWN VIEW ============
 // Income captures its bank/UTR reference in verification.transaction_id
@@ -1172,11 +1178,11 @@ function PettyCashManagement({ onBack }) {
                   <Select value={payForm.payment_mode} onValueChange={v => setPayForm({...payForm, payment_mode: v})}>
                     <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="savings_account">HDFC SAVINGS</SelectItem>
-                      <SelectItem value="current_account">HDFC CURRENT</SelectItem>
-                      <SelectItem value="direct_transfer">CASH D/T</SelectItem>
-                      <SelectItem value="cash">Cash</SelectItem>
-                      <SelectItem value="cheque">Cheque</SelectItem>
+                      <SelectItem value="savings_account">{accountLabel('savings_account', 'HDFC SAVINGS')}</SelectItem>
+                      <SelectItem value="current_account">{accountLabel('current_account', 'HDFC CURRENT')}</SelectItem>
+                      <SelectItem value="direct_transfer">{accountLabel('direct_transfer', 'CASH D/T')}</SelectItem>
+                      <SelectItem value="cash">{accountLabel('cash', 'Cash')}</SelectItem>
+                      <SelectItem value="cheque">{accountLabel('cheque', 'Cheque')}</SelectItem>
                       <SelectItem value="escrow">Escrow</SelectItem>
                     </SelectContent>
                   </Select>
@@ -1300,6 +1306,8 @@ const INDIRECT_PAYMENT_METHODS = [
   { value: 'cheque', label: 'Cheque' },
   { value: 'escrow', label: 'Escrow' },
 ];
+// With the names the finance team gave the accounts.
+const indirectPaymentMethods = () => INDIRECT_PAYMENT_METHODS.map(m => ({ ...m, label: accountLabel(m.value, m.label) }));
 
 function IndirectExpenseSection({ userRole }) {
   const [costs, setCosts] = useState([]);
@@ -1819,7 +1827,7 @@ function IndirectExpenseSection({ userRole }) {
                 <Label className="text-xs">Payment Method</Label>
                 <Select value={createForm.payment_method} onValueChange={(v) => setCreateForm({ ...createForm, payment_method: v })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{INDIRECT_PAYMENT_METHODS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}</SelectContent>
+                  <SelectContent>{indirectPaymentMethods().map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div>
@@ -2200,7 +2208,7 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
     // Show income entries for this mode
     const modeIncome = incomeEntries.filter(e => classifyMode(e.payment_mode) === mode);
     const modeExpense = allExpenseEntries.filter(e => classifyMode(e.payment_method || e.payment_mode) === mode);
-    setDrilldown({ type: 'mode', mode, incomeEntries: modeIncome, expenseEntries: modeExpense, label: MODE_LABELS[mode] });
+    setDrilldown({ type: 'mode', mode, incomeEntries: modeIncome, expenseEntries: modeExpense, label: accountLabel(mode, MODE_LABELS[mode]) });
   };
 
   const handleCategoryClick = (catKey) => {
@@ -2355,14 +2363,16 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
           { key: 'savings_account',  lockKey: 'savings',          label: 'HDFC Savings', dot: 'bg-primary' },
           { key: 'cheque',           lockKey: 'cheque',           label: 'Cheque',       dot: 'bg-ink-700' },
           { key: 'direct_transfer',  lockKey: 'direct_transfer',  label: 'Cash DT',      dot: 'bg-blue-500' },
-        ];
+        ].map(b => ({ ...b, label: accountLabel(b.key, b.label) }))
+          // Accounts added on the Finance Board get a tile of their own.
+          .concat(addedAccounts().map(a => ({ key: a.key, lockKey: null, label: a.label, dot: MODE_DOT[a.color] || 'bg-slate-400' })));
         const lockBuckets = cashbookData?.closing_balance_buckets || {};
         // NOTE: lock.income values flow into the live cashbook via the
         // `carry_forward_lock` sync in the backend (each non-zero lock
         // income is written to db.income with the matching payment_mode).
         // So `inc[key]` already includes them — adding cfInc here would
         // double-count. lock.expense has NO sync sibling, so we add it.
-        const cfExp = (lk) => Number((lockBuckets[lk] || {}).expense || 0);
+        const cfExp = (lk) => (lk ? Number((lockBuckets[lk] || {}).expense || 0) : 0);
         const incFor = (b) => (inc[b.key] || 0);
         const expFor = (b) => (exp[b.key] || 0) + cfExp(b.lockKey);
         const totalInc = cbBuckets.reduce((s, b) => s + incFor(b), 0);
@@ -2820,12 +2830,13 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
                           <Select value={newExpense.payment_method} onValueChange={v => setNewExpense(p => ({...p, payment_method: v}))}>
                             <SelectTrigger className="h-7 text-[11px] w-24 bg-white"><SelectValue /></SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="savings_account">HDFC SAVINGS</SelectItem>
-                              <SelectItem value="current_account">HDFC CURRENT</SelectItem>
-                              <SelectItem value="direct_transfer">CASH D/T</SelectItem>
-                              <SelectItem value="cash">Cash</SelectItem>
-                              <SelectItem value="cheque">Cheque</SelectItem>
+                              <SelectItem value="savings_account">{accountLabel('savings_account', 'HDFC SAVINGS')}</SelectItem>
+                              <SelectItem value="current_account">{accountLabel('current_account', 'HDFC CURRENT')}</SelectItem>
+                              <SelectItem value="direct_transfer">{accountLabel('direct_transfer', 'CASH D/T')}</SelectItem>
+                              <SelectItem value="cash">{accountLabel('cash', 'Cash')}</SelectItem>
+                              <SelectItem value="cheque">{accountLabel('cheque', 'Cheque')}</SelectItem>
                               <SelectItem value="escrow">Escrow</SelectItem>
+                              {addedAccounts().map(a => <SelectItem key={a.key} value={a.key}>{a.label}</SelectItem>)}
                             </SelectContent>
                           </Select>
                         </td>
@@ -2998,7 +3009,7 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
                         {/* Built-ins taken off the forms drop out, unless this payment already uses one. */}
                         {[['savings_account', 'HDFC SAVINGS'], ['current_account', 'HDFC CURRENT'], ['direct_transfer', 'CASH D/T'], ['cash', 'Cash'], ['cheque', 'Cheque'], ['escrow', 'Escrow']]
                           .filter(([key]) => !paymentModes || key === editIncomeForm.payment_mode || paymentModes.modes.some(m => m.built_in && m.key === key))
-                          .map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
+                          .map(([key, label]) => <SelectItem key={key} value={key}>{accountLabel(key, label)}</SelectItem>)}
                         {(paymentModes?.modes || []).filter(m => !m.built_in).map(m => (
                           <SelectItem key={m.key} value={m.key}>{m.label}</SelectItem>
                         ))}
@@ -3101,12 +3112,13 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
                 <Select value={newExpense.payment_method} onValueChange={v => setNewExpense(p => ({...p, payment_method: v}))}>
                   <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="savings_account">HDFC SAVINGS</SelectItem>
-                    <SelectItem value="current_account">HDFC CURRENT</SelectItem>
-                    <SelectItem value="direct_transfer">CASH D/T</SelectItem>
-                    <SelectItem value="cash">Cash</SelectItem>
-                    <SelectItem value="cheque">Cheque</SelectItem>
+                    <SelectItem value="savings_account">{accountLabel('savings_account', 'HDFC SAVINGS')}</SelectItem>
+                    <SelectItem value="current_account">{accountLabel('current_account', 'HDFC CURRENT')}</SelectItem>
+                    <SelectItem value="direct_transfer">{accountLabel('direct_transfer', 'CASH D/T')}</SelectItem>
+                    <SelectItem value="cash">{accountLabel('cash', 'Cash')}</SelectItem>
+                    <SelectItem value="cheque">{accountLabel('cheque', 'Cheque')}</SelectItem>
                     <SelectItem value="escrow">Escrow</SelectItem>
+                              {addedAccounts().map(a => <SelectItem key={a.key} value={a.key}>{a.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -5790,7 +5802,7 @@ function CarryForwardTab({ userRole }) {
     { key: 'savings', label: 'HDFC Savings', dot: 'bg-primary' },
     { key: 'cheque', label: 'Cheque', dot: 'bg-ink-700' },
     { key: 'direct_transfer', label: 'Cash DT', dot: 'bg-blue-500' },
-  ];
+  ].map(b => ({ ...b, label: accountLabel(b.key, b.label) }));
   const bv = (k, field) => (data?.buckets?.[k]?.[field] ?? 0);
 
   return (

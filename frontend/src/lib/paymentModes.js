@@ -24,15 +24,24 @@ export const MODE_TEXT = {
 // Same normalisation as the server's payment_mode_key().
 const norm = (mode) => String(mode || '').toLowerCase().trim().replace(/\s+/g, '_');
 
+// Other spellings forms use for the built-in accounts.
+const ACCOUNT_ALIASES = {
+  hdfc_current: 'current_account', hdfc_savings: 'savings_account', savings: 'savings_account',
+  bank: 'current_account', cash_dt: 'direct_transfer', dt: 'direct_transfer',
+};
+
 let snapshot = null;   // { modes, removed, accounts }
 let inflight = null;
 let added = {};        // key -> added mode (current or removed)
+let accounts = {};     // key -> account { key, label, built_in, renamed, color }
 const listeners = new Set();
 
 function store(data) {
   snapshot = { modes: data.modes || [], removed: data.removed || [], accounts: data.accounts || [] };
   added = {};
   [...snapshot.modes, ...snapshot.removed].forEach((m) => { if (!m.built_in) added[m.key] = m; });
+  accounts = {};
+  snapshot.accounts.forEach((a) => { accounts[a.key] = a; });
   listeners.forEach((fn) => fn(snapshot));
 }
 
@@ -48,6 +57,21 @@ export function loadPaymentModes(force = false) {
 // The added mode a raw payment_mode value belongs to, or null for built-ins.
 export function addedModeFor(raw) {
   return added[norm(raw)] || null;
+}
+
+// The name to show for an account, given any spelling of its key. A built-in
+// account keeps the screen's own spelling (`fallback`, e.g. 'HDFC CURRENT')
+// until the finance team renames it on the Finance Board.
+export function accountLabel(raw, fallback) {
+  const k = norm(raw);
+  const a = accounts[k] || accounts[ACCOUNT_ALIASES[k]];
+  if (!a) return fallback;
+  return a.built_in && !a.renamed && fallback ? fallback : a.label;
+}
+
+// Accounts the finance team added (a second bank, …), oldest first.
+export function addedAccounts() {
+  return (snapshot?.accounts || []).filter((a) => !a.built_in);
 }
 
 // { modes, removed, accounts } once loaded, null before.

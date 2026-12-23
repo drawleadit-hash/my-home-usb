@@ -11,6 +11,7 @@ import { Card, CardContent } from './ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Loader2, CheckCircle2, AlertCircle, Banknote, Building2, CreditCard, FileText, Wallet, Search, Lock, Send, Plus, Trash2 } from 'lucide-react';
 import { tabChipClass } from './ui/tabs';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmt = (n) => '₹' + (Number(n) || 0).toLocaleString('en-IN');
@@ -458,7 +459,7 @@ function LegEditor({ leg, idx, canRemove, ctx, allCheques, claimedByOther, updat
             </SelectTrigger>
             <SelectContent>
               {METHOD_OPTS.map(({ v, label, icon: Icon }) => (
-                <SelectItem key={v} value={v}><div className="flex items-center gap-2"><Icon className="h-3.5 w-3.5" /> {label}</div></SelectItem>
+                <SelectItem key={v} value={v}><div className="flex items-center gap-2"><Icon className="h-3.5 w-3.5" /> {accountLabel(v, label)}</div></SelectItem>
               ))}
             </SelectContent>
           </Select>

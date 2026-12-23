@@ -7,7 +7,7 @@ import { Badge } from './ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Plus, Trash2, CreditCard, Banknote, Building2, Smartphone, ChevronDown, ChevronUp, ArrowRightLeft, Landmark } from 'lucide-react';
 import { NumericInput } from './NumericInput';
-import { MODE_TEXT, addedModeFor, usePaymentModes } from '../lib/paymentModes';
+import { MODE_TEXT, accountLabel, addedModeFor, usePaymentModes } from '../lib/paymentModes';
 
 // Aligned with Accountant Cash Mode accounts (AccountsBoard MODE_LABELS)
 const PAYMENT_MODES = [
@@ -39,7 +39,8 @@ export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial
   const paymentModes = usePaymentModes();
   // Built-ins taken off the forms on the Finance Board drop out (all show until the list loads).
   const modeOptions = useMemo(() => [
-    ...(paymentModes ? PAYMENT_MODES.filter((p) => paymentModes.modes.some((m) => m.built_in && m.key === p.value)) : PAYMENT_MODES),
+    ...(paymentModes ? PAYMENT_MODES.filter((p) => paymentModes.modes.some((m) => m.built_in && m.key === p.value)) : PAYMENT_MODES)
+      .map((p) => ({ ...p, label: accountLabel(p.value, p.label) })),
     ...(paymentModes?.modes || []).filter((m) => !m.built_in).map((m) => ({
       value: m.key, label: m.label, icon: Smartphone, color: MODE_TEXT[m.color] || 'text-emerald-600',
     })),

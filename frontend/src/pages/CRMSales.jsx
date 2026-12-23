@@ -56,6 +56,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popove
 import { DayPicker } from 'react-day-picker';
 import { generateREPDF } from '../utils/pdfGenerator';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
+import { accountLabel } from '../lib/paymentModes';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -3206,11 +3207,11 @@ export default function CRMSales() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="savings_account">HDFC SAVINGS</SelectItem>
-                  <SelectItem value="current_account">HDFC CURRENT</SelectItem>
-                  <SelectItem value="direct_transfer">CASH D/T</SelectItem>
-                  <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="cheque">Cheque</SelectItem>
+                  <SelectItem value="savings_account">{accountLabel('savings_account', 'HDFC SAVINGS')}</SelectItem>
+                  <SelectItem value="current_account">{accountLabel('current_account', 'HDFC CURRENT')}</SelectItem>
+                  <SelectItem value="direct_transfer">{accountLabel('direct_transfer', 'CASH D/T')}</SelectItem>
+                  <SelectItem value="cash">{accountLabel('cash', 'Cash')}</SelectItem>
+                  <SelectItem value="cheque">{accountLabel('cheque', 'Cheque')}</SelectItem>
                   <SelectItem value="escrow">Escrow</SelectItem>
                 </SelectContent>
               </Select>

@@ -86,6 +86,7 @@ import WorkflowMasterPage from '@/pages/WorkflowMasterPage';
 import SetupWizard from '@/pages/SetupWizard';
 import PaymentSchedulePage from '@/pages/PaymentSchedulePage';
 import ProfilePage from '@/pages/ProfilePage';
+import { loadPaymentModes } from './lib/paymentModes';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -316,6 +317,8 @@ function ProtectedRoute({ children }) {
       .then(userData => {
         setUser(userData);
         setIsAuthenticated(true);
+        // Account and payment-mode names the finance team set (Finance Board → Payment Modes).
+        loadPaymentModes().catch(() => {});
       })
       .catch((err) => {
         const status = err?.response?.status;

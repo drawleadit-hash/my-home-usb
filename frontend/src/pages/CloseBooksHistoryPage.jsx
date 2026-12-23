@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { ChevronDown, ChevronUp, Loader2, CalendarDays, ArrowLeft } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
 import MobileBottomNav from '../components/MobileBottomNav';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -154,7 +155,7 @@ export default function CloseBooksHistoryPage() {
                                 const v = Number(row.variance || 0);
                                 return (
                                   <tr key={m} data-testid={`close-books-row-${d.date}-${m}`}>
-                                    <td className="py-1.5 pr-3 font-medium">{MODE_LABELS[m] || m}</td>
+                                    <td className="py-1.5 pr-3 font-medium">{accountLabel(m, MODE_LABELS[m]) || m}</td>
                                     <td className="py-1.5 pr-3 text-right">{fmtInr(row.computed_balance)}</td>
                                     <td className="py-1.5 pr-3 text-right">{fmtInr(row.actual_balance)}</td>
                                     <td className={`py-1.5 pr-3 text-right font-semibold ${v === 0 ? 'text-emerald-700' : v > 0 ? 'text-blue-700' : 'text-red-700'}`}>

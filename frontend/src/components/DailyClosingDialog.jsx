@@ -22,6 +22,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Wallet, Building2, Landmark, FileText, ArrowLeftRight, Loader2, CheckCircle2, AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -108,7 +109,7 @@ export default function DailyClosingDialog({ open, onClose, date, computed, onSa
     })();
   }, [open, date, computed]);
 
-  const rows = useMemo(() => MODES.map(m => {
+  const rows = useMemo(() => MODES.map(mode => ({ ...mode, label: accountLabel(mode.key, mode.label) })).map(m => {
     const list = subs[m.key] || [];
     const book = Number(computed?.[m.key] ?? 0);
     const total = list.reduce((s, r) => {
@@ -152,7 +153,7 @@ export default function DailyClosingDialog({ open, onClose, date, computed, onSa
       for (let i = 0; i < list.length; i++) {
         const v = list[i].amount;
         if (v === '' || v == null || Number.isNaN(Number(v))) {
-          toast.error(`${m.label} · row ${i + 1} — enter a valid amount`);
+          toast.error(`${accountLabel(m.key, m.label)} · row ${i + 1} — enter a valid amount`);
           return;
         }
       }

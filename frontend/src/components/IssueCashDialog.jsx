@@ -11,6 +11,7 @@ import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Wallet, CheckCircle, AlertTriangle } from 'lucide-react';
+import { accountLabel } from '../lib/paymentModes';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -168,7 +169,7 @@ export default function IssueCashDialog({
               <p className="mt-1.5 text-[11px] text-gray-600 flex items-center gap-1.5" data-testid="approve-inherited-mode">
                 <span className="text-gray-400">Mode:</span>
                 <span className="font-semibold text-emerald-700 uppercase">
-                  {(PAYMENT_MODES.find(m => m.value === displayInheritedMode)?.label) || String(displayInheritedMode).replace(/_/g, ' ')}
+                  {accountLabel(displayInheritedMode, PAYMENT_MODES.find(m => m.value === displayInheritedMode)?.label) || String(displayInheritedMode).replace(/_/g, ' ')}
                 </span>
               </p>
             )}
@@ -181,7 +182,7 @@ export default function IssueCashDialog({
                 <SelectTrigger className="mt-1" data-testid="issue-cash-mode"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {PAYMENT_MODES.map(m => (
-                    <SelectItem key={m.value} value={m.value} data-testid={`issue-cash-mode-${m.value}`}>{m.label}</SelectItem>
+                    <SelectItem key={m.value} value={m.value} data-testid={`issue-cash-mode-${m.value}`}>{accountLabel(m.value, m.label)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -232,7 +233,7 @@ export default function IssueCashDialog({
                 />
               )}
               {refRequired && !refNum.trim() && (
-                <p className="text-[10px] text-red-600 mt-0.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Reference is required for {PAYMENT_MODES.find(m => m.value === paymentMode)?.label}</p>
+                <p className="text-[10px] text-red-600 mt-0.5 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Reference is required for {accountLabel(paymentMode, PAYMENT_MODES.find(m => m.value === paymentMode)?.label)}</p>
               )}
             </div>
           )}

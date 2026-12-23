@@ -61,6 +61,7 @@ import SrSERequestsTab from '../components/SrSERequestsTab';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { accountLabel } from '../lib/paymentModes';
 
 // Fix leaflet default marker icon
 const defaultIcon = L.icon({
@@ -3180,7 +3181,7 @@ export default function SiteEngineerDashboard() {
                   cheque: 'Cheque', direct_transfer: 'CASH D/T', escrow: 'Escrow',
                   current_account: 'HDFC CURRENT', savings_account: 'HDFC SAVINGS',
                 };
-                const fmtMode = (m) => MODE_LABEL[m] || (m ? m.replace(/_/g, ' ').toUpperCase() : '—');
+                const fmtMode = (m) => accountLabel(m, MODE_LABEL[m]) || (m ? m.replace(/_/g, ' ').toUpperCase() : '—');
                 // Remaining balance = issued − spent − exp_waiting_amount so
                 // the SE can only pick from what's actually free to allocate.
                 const balanceOf = (pc) => Math.max(0, (pc.amount_issued || 0) - (pc.amount_spent || 0) - (pc.exp_waiting_amount || 0));
