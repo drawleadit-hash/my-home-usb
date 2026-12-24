@@ -11,6 +11,7 @@ import {
   Building2,
   MapPin,
   ChevronRight,
+  ChevronLeft,
   Calendar,
   IndianRupee,
   FolderOpen,
@@ -102,7 +103,14 @@ export default function ClientPortalV2() {
     return <ProjectListScreen user={user} projects={projects} onPick={(p) => navigate(`/client/${p.project_id}`)} onLogout={handleLogout} />;
   }
 
-  return <ProjectDetailScreen user={user} project={selected} onBack={() => navigate('/client')} onLogout={handleLogout} />;
+  return (
+    <ProjectDetailScreen
+      user={user}
+      project={selected}
+      onBack={projects.length > 1 ? () => navigate('/client') : null}
+      onLogout={handleLogout}
+    />
+  );
 }
 
 // =========================================================
@@ -110,42 +118,60 @@ export default function ClientPortalV2() {
 // =========================================================
 function ProjectListScreen({ user, projects, onPick, onLogout }) {
   return (
-    <div className="min-h-screen bg-gray-50 max-w-md mx-auto">
-      <header className="bg-white border-b sticky top-0 z-30 px-4 py-3 flex items-center justify-between">
-        <div>
-          <p className="text-[10px] text-gray-500 uppercase tracking-wide">Welcome</p>
-          <p className="text-sm font-bold">{user?.name || 'Client'}</p>
+    <div className="min-h-screen bg-gray-50">
+      <header className="bg-white border-b sticky top-0 z-30">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-3 md:py-4 flex items-center justify-between">
+          <div>
+            <p className="text-[10px] md:text-xs text-gray-500 uppercase tracking-wide">Welcome</p>
+            <p className="text-sm md:text-lg font-bold">{user?.name || 'Client'}</p>
+          </div>
+          <Button variant="ghost" size="sm" className="h-9 gap-2" onClick={onLogout} data-testid="cp-logout">
+            <LogOut className="h-4 w-4" /> <span className="hidden sm:inline">Log out</span>
+          </Button>
         </div>
-        <Button variant="ghost" size="icon" className="h-9 w-9" onClick={onLogout} data-testid="cp-logout">
-          <LogOut className="h-4 w-4" />
-        </Button>
       </header>
-      <div className="p-3 space-y-2">
-        <h2 className="text-xs font-semibold text-gray-700 px-1">Your Projects</h2>
+      <div className="mx-auto max-w-6xl px-3 sm:px-6 lg:px-8 py-3 md:py-6 space-y-2 md:space-y-4">
+        <h2 className="text-xs md:text-sm font-semibold text-gray-700 px-1 uppercase md:normal-case">Your Projects</h2>
         {projects.length === 0 ? (
-          <Card><CardContent className="p-8 text-center text-xs text-gray-400">No projects assigned to your account yet</CardContent></Card>
-        ) : projects.map(p => (
-          <Card key={p.project_id} className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => onPick(p)} data-testid={`cp-project-${p.project_id}`}>
-            <CardContent className="p-3 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center shrink-0">
-                <Building2 className="h-5 w-5 text-amber-600" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-sm truncate">{p.name}</p>
-                <p className="text-[11px] text-gray-500 truncate flex items-center gap-1"><MapPin className="h-3 w-3" /> {p.location || '—'}</p>
-                <p className="text-[10px] text-amber-700 mt-0.5">{fmt(p.total_value)}</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-gray-400" />
-            </CardContent>
-          </Card>
-        ))}
+          <Card><CardContent className="p-8 text-center text-xs md:text-sm text-gray-400">No projects assigned to your account yet</CardContent></Card>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
+            {projects.map(p => (
+              <Card key={p.project_id} className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => onPick(p)} data-testid={`cp-project-${p.project_id}`}>
+                <CardContent className="p-3 md:p-4 flex items-center gap-3">
+                  <div className="w-10 h-10 md:w-12 md:h-12 rounded-lg bg-amber-100 flex items-center justify-center shrink-0">
+                    <Building2 className="h-5 w-5 md:h-6 md:w-6 text-amber-600" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-sm md:text-base truncate">{p.name}</p>
+                    <p className="text-[11px] md:text-xs text-gray-500 truncate flex items-center gap-1"><MapPin className="h-3 w-3" /> {p.location || '—'}</p>
+                    <p className="text-[10px] md:text-xs font-semibold text-amber-700 mt-0.5">{fmt(p.total_value)}</p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-gray-400" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
+function CountBadge({ n, className = '' }) {
+  if (!(n > 0)) return null;
+  return (
+    <span className={`min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-[18px] text-center ${className}`}>
+      {n}
+    </span>
+  );
+}
+
 // =========================================================
-// Project detail screen — header + tab content + footer nav
+// Project detail screen.
+// Phone: header + content + bottom tab bar.
+// Tablet (md): header with a tab strip under it.
+// Desktop (lg): left sidebar with the tabs, wider content.
 // =========================================================
 function ProjectDetailScreen({ user, project, onBack, onLogout }) {
   const [data, setData] = useState(null);
@@ -165,76 +191,176 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
   useEffect(() => { load(); }, [project.project_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pending = getPendingApprovals(data);
+  const received = data?.total_income || data?.total_paid || 0;
+  const balance = (project.total_value || 0) - received;
+  const badgeFor = (id) => (id === 'approvals' ? pending.count : 0);
+  const activeTab = FOOTER_TABS.find(t => t.id === tab);
+
+  const selectTab = (id) => {
+    setTab(id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
-    <div className="min-h-screen bg-gray-50 max-w-md mx-auto pb-20">
-      <header className="bg-white border-b sticky top-0 z-30 px-4 py-3 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-[10px] text-gray-500 uppercase tracking-wide truncate">Project</p>
-          <p className="text-sm font-bold truncate">{project.name}</p>
+    <div className="min-h-screen bg-gray-50 lg:flex">
+      {/* Desktop sidebar */}
+      <aside className="hidden lg:flex lg:flex-col w-64 xl:w-72 shrink-0 h-screen sticky top-0 bg-white border-r" data-testid="cp-sidebar">
+        <div className="px-5 py-5 border-b">
+          {onBack && (
+            <button type="button" onClick={onBack} className="mb-3 flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-800" data-testid="cp-side-back">
+              <ChevronLeft className="h-3.5 w-3.5" /> All projects
+            </button>
+          )}
+          <p className="text-[11px] text-gray-500 uppercase tracking-wide">Project</p>
+          <p className="text-base font-bold text-gray-900 leading-snug break-words">{project.name}</p>
+          {project.location && (
+            <p className="mt-1 text-xs text-gray-500 flex items-center gap-1"><MapPin className="h-3 w-3 shrink-0" /> <span className="truncate">{project.location}</span></p>
+          )}
         </div>
-        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={onLogout} data-testid="cp-logout">
-          <LogOut className="h-4 w-4" />
-        </Button>
-      </header>
-
-      {/* Top summary card */}
-      <div className="p-3">
-        <Card className="bg-primary text-white border-0">
-          <CardContent className="p-4">
-            <p className="text-[10px] uppercase opacity-80">Project Value</p>
-            <p className="text-2xl font-bold mb-2">{fmt(project.total_value)}</p>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="bg-white/15 rounded px-2 py-1.5 backdrop-blur-sm">
-                <p className="opacity-80">Received</p>
-                <p className="font-bold">{fmt(data?.total_income || data?.total_paid)}</p>
-              </div>
-              <div className="bg-white/15 rounded px-2 py-1.5 backdrop-blur-sm">
-                <p className="opacity-80">Balance</p>
-                <p className="font-bold">{fmt((project.total_value || 0) - (data?.total_income || data?.total_paid || 0))}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {!loading && tab !== 'approvals' && <PendingApprovalsBanner pending={pending} onOpen={() => setTab('approvals')} />}
-
-      {/* Tab content */}
-      <div className="px-3 pb-4">
-        {loading ? (
-          <Card><CardContent className="p-8 text-center text-xs text-gray-400">Loading…</CardContent></Card>
-        ) : (
-          <>
-            {tab === 'estimates' && <EstimatesTab data={data} onOpenApprovals={() => setTab('approvals')} />}
-            {tab === 'approvals' && <ApprovalsTab data={data} pending={pending} projectId={project.project_id} onChanged={() => load({ quiet: true })} />}
-            {tab === 'pre' && <PreConstructionTab data={data} />}
-            {tab === 'stages' && <StagesTab data={data} />}
-            {tab === 'schedule' && <ScheduleTab data={data} />}
-            {tab === 'income' && <IncomeTab data={data} />}
-            {tab === 'documents' && <DocumentsTab data={data} />}
-          </>
-        )}
-      </div>
-
-      {/* Footer Nav */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t shadow-lg z-30">
-        <div className="max-w-md mx-auto grid grid-cols-7">
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
           {FOOTER_TABS.map(t => {
             const Icon = t.icon;
             const active = tab === t.id;
             return (
               <button
                 key={t.id}
-                onClick={() => setTab(t.id)}
+                type="button"
+                onClick={() => selectTab(t.id)}
+                className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${active ? 'bg-amber-50 text-amber-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}
+                aria-current={active ? 'page' : undefined}
+                data-testid={`cp-side-${t.id}`}
+              >
+                <Icon className={`h-4 w-4 shrink-0 ${active ? 'stroke-[2.5]' : ''}`} />
+                <span className="truncate">{t.id === 'pre' ? 'Pre-Construction' : t.label}</span>
+                <CountBadge n={badgeFor(t.id)} className="ml-auto" />
+              </button>
+            );
+          })}
+        </nav>
+        <div className="border-t p-3 flex items-center gap-3">
+          <div className="h-9 w-9 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-sm font-bold shrink-0">
+            {(user?.name || 'C').trim().charAt(0).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-gray-900 truncate">{user?.name || 'Client'}</p>
+            <p className="text-[11px] text-gray-500 truncate">Client</p>
+          </div>
+          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={onLogout} title="Log out" data-testid="cp-side-logout">
+            <LogOut className="h-4 w-4" />
+          </Button>
+        </div>
+      </aside>
+
+      <div className="flex-1 min-w-0 pb-20 md:pb-10">
+        {/* Phone / tablet header (the sidebar replaces it on desktop) */}
+        <header className="lg:hidden bg-white border-b sticky top-0 z-30">
+          <div className="mx-auto max-w-4xl px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 min-w-0">
+              {onBack && (
+                <Button variant="ghost" size="icon" className="h-9 w-9 -ml-2 shrink-0" onClick={onBack} title="All projects" data-testid="cp-back">
+                  <ChevronLeft className="h-5 w-5" />
+                </Button>
+              )}
+              <div className="min-w-0">
+                <p className="text-[10px] md:text-xs text-gray-500 uppercase tracking-wide truncate">Project</p>
+                <p className="text-sm md:text-base font-bold truncate">{project.name}</p>
+              </div>
+            </div>
+            <Button variant="ghost" size="sm" className="h-9 gap-2 shrink-0" onClick={onLogout} data-testid="cp-logout">
+              <LogOut className="h-4 w-4" /> <span className="hidden md:inline">Log out</span>
+            </Button>
+          </div>
+          {/* Tablet tab strip */}
+          <div className="hidden md:block border-t">
+            <div className="mx-auto max-w-4xl px-4 sm:px-6 flex gap-1 overflow-x-auto">
+              {FOOTER_TABS.map(t => {
+                const Icon = t.icon;
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => selectTab(t.id)}
+                    className={`relative flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm font-medium border-b-2 transition-colors ${active ? 'border-amber-600 text-amber-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
+                    data-testid={`cp-strip-${t.id}`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {t.label}
+                    <CountBadge n={badgeFor(t.id)} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-4xl lg:max-w-6xl px-3 sm:px-6 lg:px-8 py-3 md:py-6 space-y-3 md:space-y-5">
+          {/* Desktop page title */}
+          <div className="hidden lg:flex items-end justify-between gap-4">
+            <div>
+              <p className="text-xs text-gray-500">{project.name}</p>
+              <h1 className="text-2xl font-bold text-gray-900">{tab === 'pre' ? 'Pre-Construction' : activeTab?.label}</h1>
+            </div>
+          </div>
+
+          {/* Summary card */}
+          <Card className="bg-primary text-white border-0">
+            <CardContent className="p-4 md:p-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:items-center">
+              <div className="mb-2 sm:mb-0">
+                <p className="text-[10px] md:text-xs uppercase opacity-80">Project Value</p>
+                <p className="text-2xl md:text-3xl font-bold">{fmt(project.total_value)}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:col-span-2 sm:gap-4 text-[11px] md:text-sm">
+                <div className="bg-white/15 rounded-lg px-3 py-2 md:py-3 backdrop-blur-sm">
+                  <p className="opacity-80">Received</p>
+                  <p className="font-bold md:text-lg">{fmt(received)}</p>
+                </div>
+                <div className="bg-white/15 rounded-lg px-3 py-2 md:py-3 backdrop-blur-sm">
+                  <p className="opacity-80">Balance</p>
+                  <p className="font-bold md:text-lg">{fmt(balance)}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {!loading && tab !== 'approvals' && <PendingApprovalsBanner pending={pending} onOpen={() => selectTab('approvals')} />}
+
+          {/* Tab content */}
+          {loading ? (
+            <Card><CardContent className="p-8 text-center text-xs md:text-sm text-gray-400">Loading…</CardContent></Card>
+          ) : (
+            <>
+              {tab === 'estimates' && <EstimatesTab data={data} onOpenApprovals={() => selectTab('approvals')} />}
+              {tab === 'approvals' && <ApprovalsTab data={data} pending={pending} projectId={project.project_id} onChanged={() => load({ quiet: true })} />}
+              {tab === 'pre' && <PreConstructionTab data={data} />}
+              {tab === 'stages' && <StagesTab data={data} />}
+              {tab === 'schedule' && <ScheduleTab data={data} />}
+              {tab === 'income' && <IncomeTab data={data} />}
+              {tab === 'documents' && <DocumentsTab data={data} />}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Phone bottom nav */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t shadow-lg z-30 pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-7">
+          {FOOTER_TABS.map(t => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => selectTab(t.id)}
                 className={`relative flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${active ? 'text-amber-600' : 'text-gray-500 hover:text-gray-700'}`}
                 data-testid={`cp-tab-${t.id}`}
               >
                 <span className="relative">
                   <Icon className={`h-4 w-4 ${active ? 'stroke-[2.5]' : ''}`} />
-                  {t.id === 'approvals' && pending.count > 0 && (
+                  {badgeFor(t.id) > 0 && (
                     <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold leading-4 text-center" data-testid="cp-approvals-count">
-                      {pending.count}
+                      {badgeFor(t.id)}
                     </span>
                   )}
                 </span>
@@ -294,21 +420,20 @@ function PendingApprovalsBanner({ pending, onOpen }) {
   if (pending.additionCount) parts.push(`${pending.additionCount} Additional Work`);
   if (pending.deductions.length) parts.push(`${pending.deductions.length} Deduction${pending.deductions.length === 1 ? '' : 's'}`);
   return (
-    <div className="px-3 pb-3">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="w-full text-left flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 hover:bg-amber-100 transition-colors"
-        data-testid="cp-pending-banner"
-      >
-        <Clock className="h-5 w-5 text-amber-600 shrink-0" />
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-amber-900">{pending.count} item{pending.count === 1 ? '' : 's'} awaiting your approval</p>
-          <p className="text-[11px] text-amber-700 truncate">{parts.join(' · ')} · Tap to review</p>
-        </div>
-        <ChevronRight className="h-4 w-4 text-amber-600 shrink-0" />
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={onOpen}
+      className="w-full text-left flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 md:px-4 md:py-3 hover:bg-amber-100 transition-colors"
+      data-testid="cp-pending-banner"
+    >
+      <Clock className="h-5 w-5 text-amber-600 shrink-0" />
+      <div className="flex-1 min-w-0">
+        <p className="text-sm md:text-base font-semibold text-amber-900">{pending.count} item{pending.count === 1 ? '' : 's'} awaiting your approval</p>
+        <p className="text-[11px] md:text-xs text-amber-700 truncate">{parts.join(' · ')}</p>
+      </div>
+      <span className="hidden sm:inline text-xs font-semibold text-amber-700 shrink-0">Review</span>
+      <ChevronRight className="h-4 w-4 text-amber-600 shrink-0" />
+    </button>
   );
 }
 
@@ -360,8 +485,8 @@ function ApprovalsTab({ data, pending, projectId, onChanged }) {
 
       {pending.count === 0 && (
         <Card>
-          <CardContent className="p-6 text-center">
-            <CheckCircle2 className="h-8 w-8 text-emerald-500 mx-auto mb-2" />
+          <CardContent className="p-6 md:p-12 text-center">
+            <CheckCircle2 className="h-8 w-8 md:h-10 md:w-10 text-emerald-500 mx-auto mb-2" />
             <p className="text-sm font-semibold text-gray-800">Nothing waiting for your approval</p>
             <p className="text-[11px] text-gray-500 mt-1">We'll show items here when our team sends something for you to approve.</p>
           </CardContent>
@@ -370,7 +495,7 @@ function ApprovalsTab({ data, pending, projectId, onChanged }) {
 
       {/* Final Estimate */}
       {pending.fePending && (
-        <Card className="border-amber-300" data-testid="cp-approval-fe">
+        <Card className="border-amber-300 lg:max-w-2xl" data-testid="cp-approval-fe">
           <CardContent className="p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -403,6 +528,7 @@ function ApprovalsTab({ data, pending, projectId, onChanged }) {
             <p className="text-[11px] font-semibold text-gray-600 uppercase">Additional Work</p>
             <p className="text-[11px] font-bold text-amber-700">{fmt(pending.additionTotal)}</p>
           </div>
+          <div className="grid gap-2 lg:grid-cols-2 lg:gap-4 items-start">
           {pending.sectionGroups.map(({ section, items }) => {
             const k = `sec-${section.section_id}`;
             const total = items.reduce((s, c) => s + additionAmount(c), 0);
@@ -453,6 +579,7 @@ function ApprovalsTab({ data, pending, projectId, onChanged }) {
               </Card>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -463,6 +590,7 @@ function ApprovalsTab({ data, pending, projectId, onChanged }) {
             <p className="text-[11px] font-semibold text-gray-600 uppercase">Deductions</p>
             <p className="text-[11px] font-bold text-emerald-700">− {fmt(pending.deductionTotal)}</p>
           </div>
+          <div className="grid gap-2 lg:grid-cols-2 lg:gap-4 items-start">
           {pending.deductions.map(d => {
             const k = `ded-${d.deduction_id}`;
             return (
@@ -484,6 +612,7 @@ function ApprovalsTab({ data, pending, projectId, onChanged }) {
               </Card>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -552,7 +681,39 @@ function EstimatesTab({ data, onOpenApprovals }) {
       ) : (
         <Card>
           <CardContent className="p-0">
-            <div className="divide-y">
+            {/* Tablet / desktop: table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-semibold w-12">#</th>
+                    <th className="px-4 py-3 text-left font-semibold">Item</th>
+                    <th className="px-4 py-3 text-right font-semibold">Qty</th>
+                    <th className="px-4 py-3 text-right font-semibold">Rate</th>
+                    <th className="px-4 py-3 text-right font-semibold">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {items.map((it, i) => (
+                    <tr key={i} className="hover:bg-gray-50/60">
+                      <td className="px-4 py-3 text-gray-400">{i + 1}</td>
+                      <td className="px-4 py-3 font-medium text-gray-900">{it.name || it.item_name || it.description || '—'}</td>
+                      <td className="px-4 py-3 text-right text-gray-600 whitespace-nowrap">{it.quantity} {it.unit}</td>
+                      <td className="px-4 py-3 text-right text-gray-600 whitespace-nowrap">{(it.rate || it.unit_rate) ? fmt(it.rate || it.unit_rate) : '—'}</td>
+                      <td className="px-4 py-3 text-right font-bold text-amber-700 whitespace-nowrap">{fmt(it.total ?? it.total_amount ?? 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-amber-50">
+                    <td colSpan={4} className="px-4 py-3 text-xs font-semibold text-gray-700 uppercase">Estimate Total</td>
+                    <td className="px-4 py-3 text-right text-lg font-bold text-amber-800 whitespace-nowrap">{fmt(subTotal)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            {/* Phone: list */}
+            <div className="divide-y md:hidden">
               {items.map((it, i) => (
                 <div key={i} className="px-3 py-2.5">
                   <p className="text-sm font-medium text-gray-900">{it.name || it.item_name || it.description || '—'}</p>
@@ -658,7 +819,41 @@ function ScheduleTab({ data }) {
       ) : (
         <Card>
           <CardContent className="p-0">
-            <div className="divide-y">
+            {/* Tablet / desktop: table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-semibold">Stage</th>
+                    <th className="px-4 py-3 text-left font-semibold">Due</th>
+                    <th className="px-4 py-3 text-right font-semibold">Amount</th>
+                    <th className="px-4 py-3 text-right font-semibold">Received</th>
+                    <th className="px-4 py-3 text-center font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {stages.map((s, i) => {
+                    const recv = s.amount_received || 0;
+                    const paid = recv >= (s.amount || 0) && (s.amount || 0) > 0;
+                    return (
+                      <tr key={i} className="hover:bg-gray-50/60">
+                        <td className="px-4 py-3 font-medium text-gray-900">{i + 1}. {s.name || s.stage}</td>
+                        <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{s.due_date ? fmtDate(s.due_date) : '—'}</td>
+                        <td className="px-4 py-3 text-right font-semibold text-gray-900 whitespace-nowrap">{fmt(s.amount)}</td>
+                        <td className="px-4 py-3 text-right font-semibold text-green-700 whitespace-nowrap">{fmt(recv)}</td>
+                        <td className="px-4 py-3 text-center">
+                          <Badge variant="outline" className={`text-[10px] ${paid ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                            {paid ? 'Paid' : 'Pending'}
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {/* Phone: list */}
+            <div className="divide-y md:hidden">
               {stages.map((s, i) => {
                 const recv = s.amount_received || 0;
                 const paid = recv >= (s.amount || 0) && (s.amount || 0) > 0;
@@ -706,7 +901,31 @@ function IncomeTab({ data }) {
       ) : (
         <Card>
           <CardContent className="p-0">
-            <div className="divide-y">
+            {/* Tablet / desktop: table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-semibold">Date</th>
+                    <th className="px-4 py-3 text-left font-semibold">Description</th>
+                    <th className="px-4 py-3 text-left font-semibold">Mode</th>
+                    <th className="px-4 py-3 text-right font-semibold">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {entries.map((e, i) => (
+                    <tr key={i} className="hover:bg-gray-50/60">
+                      <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{fmtDate(e.payment_date)}</td>
+                      <td className="px-4 py-3 text-gray-600">{e.description || '—'}</td>
+                      <td className="px-4 py-3 text-gray-600 capitalize">{e.payment_mode ? e.payment_mode.replace('_', ' ') : '—'}</td>
+                      <td className="px-4 py-3 text-right font-bold text-green-700 whitespace-nowrap">{fmt(e.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* Phone: list */}
+            <div className="divide-y md:hidden">
               {entries.map((e, i) => (
                 <div key={i} className="px-3 py-2.5 flex items-center justify-between gap-2" data-testid={`cp-income-${i}`}>
                   <div className="min-w-0">
@@ -735,7 +954,7 @@ function DocumentsTab({ data }) {
       ) : (
         <Card>
           <CardContent className="p-0">
-            <div className="divide-y">
+            <div className="divide-y md:divide-y-0 md:grid md:grid-cols-2 xl:grid-cols-3 md:gap-px md:bg-gray-100">
               {docs.map((d, i) => {
                 const url = d.url || (d.file_id ? `${API}/files/${d.file_id}/download` : null);
                 return (
@@ -744,7 +963,7 @@ function DocumentsTab({ data }) {
                     href={url || '#'}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3 py-2.5 flex items-center gap-3 hover:bg-gray-50 transition-colors"
+                    className="px-3 py-2.5 md:px-4 md:py-3.5 flex items-center gap-3 bg-white hover:bg-gray-50 transition-colors"
                     data-testid={`cp-doc-${i}`}
                   >
                     <div className="w-9 h-9 rounded-lg bg-amber-100 flex items-center justify-center shrink-0">
