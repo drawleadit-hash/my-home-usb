@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Building2, LogOut, Settings as SettingsIcon, Users, Package, Truck, Save, Building, ArrowDownRight, GitBranch, Headphones } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ const CURRENCIES = [
 ];
 
 export default function Settings() {
+  const navigate = useNavigate();
   const [user, setUser] = useState(null);
   const [activeTab, setActiveTab] = useState('company');
   const [loading, setLoading] = useState(true);
@@ -134,12 +136,20 @@ export default function Settings() {
   const fetchData = async (showLoader = true) => {
     try {
       if (showLoader) setLoading(true);
-      const [userRes, settingsRes, summaryRes] = await Promise.all([
-        axios.get(`${API}/auth/me`),
+      // Settings is Super Admin only, and /settings/summary returns 403 for
+      // anyone else — fetching it alongside /auth/me made the whole load
+      // fail and left other roles on "Loading..." forever. Check the role
+      // first and send everyone else to their own profile page.
+      const userRes = await axios.get(`${API}/auth/me`);
+      if (userRes.data?.role !== 'super_admin') {
+        navigate('/profile', { replace: true });
+        return;
+      }
+      setUser(userRes.data);
+      const [settingsRes, summaryRes] = await Promise.all([
         axios.get(`${API}/settings/company`),
         axios.get(`${API}/settings/summary`)
       ]);
-      setUser(userRes.data);
       if (settingsRes.data) {
         setCompanySettings({
           company_name: settingsRes.data.company_name || '',
@@ -185,10 +195,20 @@ export default function Settings() {
     }
   };
 
-  if (loading || !user) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-lg font-semibold">Loading...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    // Either we're redirecting a non-admin to /profile, or /auth/me failed.
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen gap-3">
+        <div className="text-sm text-gray-500">Couldn't load settings.</div>
+        <Button variant="outline" onClick={() => fetchData()}>Retry</Button>
       </div>
     );
   }

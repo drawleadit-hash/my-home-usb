@@ -82,26 +82,26 @@ const OTHER_ROLES = {
     { label: 'Command', icon: Shield, path: '/gm-dashboard' },
     { label: 'Projects', icon: FolderKanban, path: '/projects' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
-    { label: 'Settings', icon: Settings, path: '/settings' },
+    { label: 'Profile', icon: User, path: '/profile' },
   ],
   project_manager: [
     { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
     { label: 'Projects', icon: FolderKanban, path: '/projects' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
-    { label: 'Settings', icon: Settings, path: '/settings' },
+    { label: 'Profile', icon: User, path: '/profile' },
   ],
   planning: [
     { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
     { label: 'Planning', icon: Calculator, path: '/planning-board' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
-    { label: 'Settings', icon: Settings, path: '/settings' },
+    { label: 'Profile', icon: User, path: '/profile' },
   ],
   site_engineer: [
     { label: 'Projects', icon: HardHat, path: '/site-engineer' },
     { label: 'Receipt', icon: Camera, path: '/site-engineer/material-receipt' },
     { label: 'Visits', icon: MapPin, path: '/site-engineer?tab=sitevisits' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
-    { label: 'Profile', icon: User, path: '/settings' },
+    { label: 'Profile', icon: User, path: '/profile' },
   ],
   // Aug 5 2026 — Sr. Site Engineer had no entry here, so it silently fell
   // back to SA_BOTTOM (Dashboard/Projects/Accounts/Planning/More) — a
@@ -120,13 +120,13 @@ const OTHER_ROLES = {
     { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
     { label: 'Procurement', icon: ShoppingCart, path: '/procurement-board-v2' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
-    { label: 'Settings', icon: Settings, path: '/settings' },
+    { label: 'Profile', icon: User, path: '/profile' },
   ],
   cre: [
     { label: 'CRE Board', icon: Target, path: '/cre-board' },
     { label: 'Projects', icon: FolderKanban, path: '/projects' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
-    { label: 'Settings', icon: Settings, path: '/settings' },
+    { label: 'Profile', icon: User, path: '/profile' },
   ],
   // Aug 6 2026 — Overview/Payments used to both point at the exact same
   // path with no way to tell them apart, and none of the portal's other
@@ -144,12 +144,12 @@ const OTHER_ROLES = {
   pre_sales: [
     { label: 'Leads', icon: Target, path: '/crm-pre-sales' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
-    { label: 'Profile', icon: User, path: '/settings' },
+    { label: 'Profile', icon: User, path: '/profile' },
   ],
   sales: [
     { label: 'Sales', icon: TrendingUp, path: '/crm-sales' },
     { label: 'Alerts', icon: Bell, path: '/notifications' },
-    { label: 'Profile', icon: User, path: '/settings' },
+    { label: 'Profile', icon: User, path: '/profile' },
   ],
 };
 
