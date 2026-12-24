@@ -24,6 +24,7 @@ from core.deps import get_current_user, create_notification, create_audit_log, s
 from security import InputValidator
 from core.models import *
 from core.counters import next_seq, backfill_collection
+from core.lead_rules import check_cheque_details
 from security import InputValidator
 
 # Resend (transactional email) — initialised at module load so all email-OTP
@@ -4066,6 +4067,10 @@ async def collect_stage_payment(stage_id: str, collection: PaymentCollectionInpu
     """CRE collects payment for a stage"""
     if user.role not in [UserRole.CRE, UserRole.SUPER_ADMIN]:
         raise HTTPException(status_code=403, detail="Only CRE can collect payments")
+    check_cheque_details(collection.payment_entries or [{
+        "amount": collection.amount_received, "payment_mode": collection.payment_mode,
+        "cheque_details": collection.cheque_details,
+    }])
     
     stage = await db.payment_stages.find_one({"stage_id": stage_id}, {"_id": 0})
     if not stage:
@@ -4260,6 +4265,7 @@ async def collect_payment_bulk(
     incoming_amount = float(body.amount or 0)
     if incoming_amount <= 0:
         raise HTTPException(status_code=400, detail="Amount must be greater than zero")
+    check_cheque_details([{"amount": incoming_amount, "payment_mode": body.payment_mode, "cheque_details": body.cheque_details}])
 
     # FIFO order: stages first requested by Planning are paid first.
     # Sort key — `requested_at` ascending, fall back to stage_number/sort_order/created_at.

@@ -53,7 +53,7 @@ import {
 } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
-import { MultiPaymentInput } from '../components/MultiPaymentInput';
+import { MultiPaymentInput, chequeDetailsError } from '../components/MultiPaymentInput';
 import { NumericInput } from '../components/NumericInput';
 import ChequeListView from '../components/ChequeListView';
 import CreateClientPortalDialog from '../components/CreateClientPortalDialog';
@@ -733,10 +733,9 @@ export default function CREBoard() {
       const mode = collectPaymentEntries[0]?.payment_mode || 'bank_transfer';
       const ref = collectPaymentEntries[0]?.reference || '';
       const cheque_details = mode === 'cheque' ? (collectPaymentEntries[0]?.cheque_details || []) : null;
-      if (mode === 'cheque' && (!cheque_details || cheque_details.length === 0 || !cheque_details[0]?.cheque_number)) {
-        toast.error('Please add at least one cheque number before confirming');
-        return;
-      }
+      // The bulk amount is what the cheques must add up to (the entry's own amount is not used here).
+      const chequeError = chequeDetailsError([{ ...collectPaymentEntries[0], payment_mode: mode, amount: bulkAmt }]);
+      if (chequeError) { toast.error(chequeError); return; }
       try {
         // If CRE picked specific stages, send explicit allocations so the
         // backend only credits those (legacy: empty → FIFO across all pending).
@@ -790,17 +789,9 @@ export default function CREBoard() {
     const balance = (selectedPaymentStage.amount || 0) - (selectedPaymentStage.amount_received || 0);
     if (totalPayEntries > balance + 1) { toast.error(`Amount exceeds remaining balance of ${formatCurrency(balance)}`); return; }
 
-    // Validate cheque entries: each cheque-mode payment must have cheque details with at least cheque_number
-    for (let i = 0; i < collectPaymentEntries.length; i++) {
-      const e = collectPaymentEntries[i];
-      if (e.payment_mode === 'cheque') {
-        const valid = (e.cheque_details || []).filter(c => c && c.cheque_number && String(c.cheque_number).trim());
-        if (valid.length === 0) {
-          toast.error(`Payment ${i + 1}: Please click "+ Add Cheque" and enter at least one cheque number before confirming`);
-          return;
-        }
-      }
-    }
+    // Each cheque payment needs full cheque details that add up to it
+    const chequeError = chequeDetailsError(collectPaymentEntries);
+    if (chequeError) { toast.error(chequeError); return; }
 
     try {
       const payload = {
