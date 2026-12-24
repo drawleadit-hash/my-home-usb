@@ -438,8 +438,10 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
   }
 
   // ── Sidebar building blocks (desktop rail + mobile drawer) ──
-  const renderBrand = (rail, withTestId) => (
-    <div className={`flex h-[76px] shrink-0 items-center ${rail ? 'justify-center' : 'px-5'}`}>
+  // In the mobile drawer the Sheet's close (X) button sits in the top-right
+  // corner, so the brand row keeps extra right padding to stay clear of it.
+  const renderBrand = (rail, withTestId, inDrawer = false) => (
+    <div className={`flex h-[76px] shrink-0 items-center ${rail ? 'justify-center' : inDrawer ? 'pl-5 pr-14' : 'px-5'}`}>
       <button
         type="button"
         onClick={() => { goHome(); setDrawerOpen(false); }}
@@ -654,7 +656,7 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
           >
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <SheetDescription className="sr-only">Main navigation</SheetDescription>
-            {renderBrand(false, false)}
+            {renderBrand(false, false, true)}
             {renderRoleChip()}
             {renderNav(true)}
             {renderFooter(true)}
