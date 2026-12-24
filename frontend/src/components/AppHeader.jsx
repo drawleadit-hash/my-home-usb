@@ -205,9 +205,12 @@ const NAV_ICONS = {
   'Client Relations': Headset, 'Project Management': LayoutDashboard, 'Site Engineer': HardHat,
   'Quality Check': ShieldCheck, 'Architect': DraftingCompass,
 };
-// Pages that pass `customNav` name each item's icon as a string.
+// Pages that pass `customNav` name each item's icon as a string, or pass the
+// icon component itself.
 const CUSTOM_NAV_ICONS = { Building2, Package, Truck, Users, FileText, Radio };
-const iconFor = (item) => CUSTOM_NAV_ICONS[item.icon] || NAV_ICONS[item.label] || CircleDot;
+const iconFor = (item) =>
+  (item.icon && typeof item.icon !== 'string' ? item.icon : CUSTOM_NAV_ICONS[item.icon])
+  || NAV_ICONS[item.label] || CircleDot;
 
 const ACRONYMS = { crm: 'CRM', hr: 'HR', boq: 'BOQ', gm: 'GM', pm: 'PM', qc: 'QC', re: 'RE', dt: 'DT', usb: 'USB' };
 // Fallback page title from the URL ("/crm/re-projects" → "RE Projects"), skipping id-like segments.
@@ -338,6 +341,7 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
         icon: iconFor(item),
         testid: `nav-${item.value.replace(/_/g, '-')}`,
         active: activeCustomNav === item.value,
+        badge: item.badge > 0 ? item.badge : 0,
         onSelect: () => onCustomNavChange?.(item.value),
       }))
     : (showMainNav && navItems.length > 1 ? navItems.map((item) => {
@@ -502,6 +506,11 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
             >
               <Icon className={navIconClass(item.active)} />
               {rail ? <span className="sr-only">{item.label}</span> : <span className="truncate">{item.label}</span>}
+              {item.badge > 0 && (rail ? (
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-sidebar" aria-hidden="true" />
+              ) : (
+                <span className="ml-auto shrink-0 rounded-full bg-red-500 px-1.5 text-[10px] font-semibold leading-[18px] text-white">{item.badge}</span>
+              ))}
             </button>
           );
           return (

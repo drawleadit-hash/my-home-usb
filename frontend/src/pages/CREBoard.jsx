@@ -49,7 +49,12 @@ import {
   MessageSquare,
   X,
   KeyRound,
-  Trash2
+  Trash2,
+  CalendarClock,
+  HardHat,
+  ArrowLeftRight,
+  FolderKanban,
+  Wallet
 } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
@@ -950,102 +955,85 @@ export default function CREBoard() {
 
   const pendingCount = (pendingApprovals.advance_verified?.length || 0) + (pendingApprovals.pending_income?.length || 0);
 
+  // CRE Board tabs: one definition drives both the pill strip and the sidebar.
+  // Order and visibility come from Workflow Master, plus the optional tabs
+  // Super Admin switches on in Settings → CRE Module.
+  const CRE_TABS = {
+    payment_schedule: {
+      label: 'Payment Schedule', icon: CalendarClock, testid: 'tab-payment-schedule',
+      // Same rows as the table's Pending tab, across all months.
+      count: psAllEntries
+        .filter(isPsCollectible)
+        .filter(e => !isPsCollected(e))
+        .filter(e => !(dateRange.from || dateRange.to) || inDateRange(e.expected_payment_date))
+        .length,
+    },
+    final_estimate: {
+      label: 'Final Estimate', icon: FileText, testid: 'tab-final-estimate',
+      count: feProjects.filter(p => p.fe?.status !== 'approved').length,
+    },
+    pre_construction: { label: 'Pre-Construction', icon: HardHat, testid: 'tab-pre-construction', count: 0 },
+    cheques: {
+      label: 'Cheque Management', icon: Banknote, testid: 'tab-cheque-management',
+      count: (chequeEntries || []).length,
+    },
+    dt_requests: { label: 'DT Requests', icon: ArrowLeftRight, testid: 'tab-dt-requests', count: dtPendingCount },
+    additional_costs: {
+      label: 'Additional Costs', icon: Receipt, testid: 'tab-additional-costs',
+      count: (additionalCostsQueue || []).filter(r => r.client_approval_status === 'pending_client' || (r.client_approval_status === 'client_approved' && !r.cre_approved)).length,
+    },
+    client_logins: { label: 'Client Logins', icon: KeyRound, testid: 'tab-client-logins', count: 0 },
+    all_projects: { label: 'All Projects', icon: FolderKanban, testid: 'tab-all-projects', count: projectsInRange.length },
+    income: { label: 'Income', icon: Wallet, testid: 'tab-income', count: (incomeCollected || []).length },
+  };
+  const creTabKeys = (() => {
+    // Use wfMenus order if loaded; otherwise fall back to default order.
+    let ordered = (wfMenus && wfMenus.length > 0)
+      ? wfMenus.filter(m => m.enabled).map(m => m.key)
+      : ['payment_schedule', 'final_estimate', 'pre_construction', 'cheques', 'dt_requests', 'additional_costs', 'client_logins', 'all_projects', 'income'];
+    // Force-include optional tabs when Super Admin has toggled them ON
+    // globally — the per-user workflow menu config may not include newer
+    // keys yet, so we must merge instead of relying solely on it.
+    if (showAllProjectsTab && !ordered.includes('all_projects')) ordered = [...ordered, 'all_projects'];
+    if (showIncomeTab && !ordered.includes('income')) ordered = [...ordered, 'income'];
+    return ordered.filter(k => {
+      if (!CRE_TABS[k]) return false;
+      if (k === 'all_projects') return showAllProjectsTab;
+      if (k === 'income') return showIncomeTab;
+      return true;
+    });
+  })();
+  // Super Admin keeps their own sidebar on this page, so only the CRE's
+  // header gets these tabs as its sidebar (and the mobile menu).
+  const creSidebarNav = isSuperAdmin ? undefined : creTabKeys.map(k => ({
+    value: k, label: CRE_TABS[k].label, icon: CRE_TABS[k].icon, badge: CRE_TABS[k].count,
+  }));
+
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900" data-testid="cre-board">
-      <AppHeader user={user} />
+      <AppHeader
+        user={user}
+        customNav={creSidebarNav}
+        activeCustomNav={activeTab}
+        onCustomNavChange={setActiveTab}
+      />
 
       <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6">
         {/* Main Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
+          {/* With the CRE sidebar on desktop, this strip is only needed on smaller screens. */}
+          <div className={`flex items-center justify-between mb-3 gap-3 flex-wrap ${creSidebarNav?.length > 1 ? 'lg:hidden' : ''}`}>
             <TabsList>
-              {(() => {
-                // Render tabs in the order saved by Super Admin via Workflow Master.
-                // Each entry must be enabled in workflow + pass the optional CRE Module flag.
-                const ALL_TAB_DEFS = {
-                  payment_schedule: () => (
-                    <TabsTrigger key="payment_schedule" value="payment_schedule" className="text-xs sm:text-sm gap-1.5" data-testid="tab-payment-schedule">
-                      Payment Schedule {(() => {
-                        // Same rows as the table's Pending tab, across all months.
-                        const c = psAllEntries
-                          .filter(isPsCollectible)
-                          .filter(e => !isPsCollected(e))
-                          .filter(e => !(dateRange.from || dateRange.to) || inDateRange(e.expected_payment_date))
-                          .length;
-                        return c > 0 ? <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{c}</Badge> : null;
-                      })()}
-                    </TabsTrigger>
-                  ),
-                  final_estimate: () => (
-                    <TabsTrigger key="final_estimate" value="final_estimate" className="text-xs sm:text-sm gap-1.5" data-testid="tab-final-estimate">
-                      Final Estimate {(() => {
-                        const c = feProjects.filter(p => p.fe?.status !== 'approved').length;
-                        return c > 0 ? <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{c}</Badge> : null;
-                      })()}
-                    </TabsTrigger>
-                  ),
-                  pre_construction: () => (
-                    <TabsTrigger key="pre_construction" value="pre_construction" className="text-xs sm:text-sm gap-1.5" data-testid="tab-pre-construction">
-                      Pre-Construction
-                    </TabsTrigger>
-                  ),
-                  cheques: () => (
-                    <TabsTrigger key="cheques" value="cheques" className="text-xs sm:text-sm gap-1.5" data-testid="tab-cheque-management">
-                      Cheque Management {(chequeEntries || []).length > 0 && (
-                        <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{chequeEntries.length}</Badge>
-                      )}
-                    </TabsTrigger>
-                  ),
-                  dt_requests: () => (
-                    <TabsTrigger key="dt_requests" value="dt_requests" className="text-xs sm:text-sm gap-1.5" data-testid="tab-dt-requests">
-                      DT Requests {dtPendingCount > 0 && (
-                        <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{dtPendingCount}</Badge>
-                      )}
-                    </TabsTrigger>
-                  ),
-                  additional_costs: () => (
-                    <TabsTrigger key="additional_costs" value="additional_costs" className="text-xs sm:text-sm gap-1.5" data-testid="tab-additional-costs">
-                      Additional Costs {(() => {
-                        const c = (additionalCostsQueue || []).filter(r => r.client_approval_status === 'pending_client' || (r.client_approval_status === 'client_approved' && !r.cre_approved)).length;
-                        return c > 0 ? <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{c}</Badge> : null;
-                      })()}
-                    </TabsTrigger>
-                  ),
-                  client_logins: () => (
-                    <TabsTrigger key="client_logins" value="client_logins" className="text-xs sm:text-sm gap-1.5" data-testid="tab-client-logins">
-                      Client Logins
-                    </TabsTrigger>
-                  ),
-                  all_projects: () => showAllProjectsTab ? (
-                    <TabsTrigger key="all_projects" value="all_projects" className="text-xs sm:text-sm gap-1.5" data-testid="tab-all-projects">
-                      All Projects {projectsInRange.length > 0 && (
-                        <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{projectsInRange.length}</Badge>
-                      )}
-                    </TabsTrigger>
-                  ) : null,
-                  income: () => showIncomeTab ? (
-                    <TabsTrigger key="income" value="income" className="text-xs sm:text-sm gap-1.5" data-testid="tab-income">
-                      Income {(incomeCollected || []).length > 0 && (
-                        <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{incomeCollected.length}</Badge>
-                      )}
-                    </TabsTrigger>
-                  ) : null,
-                };
-                // Use wfMenus order if loaded; otherwise fall back to default order.
-                let ordered = (wfMenus && wfMenus.length > 0)
-                  ? wfMenus.filter(m => m.enabled).map(m => m.key)
-                  : ['payment_schedule', 'final_estimate', 'pre_construction', 'cheques', 'dt_requests', 'additional_costs', 'client_logins', 'all_projects', 'income'];
-                // Force-include optional tabs when Super Admin has toggled them
-                // ON globally — the per-user workflow menu config may not include
-                // newer keys yet, so we must merge instead of relying solely on it.
-                if (showAllProjectsTab && !ordered.includes('all_projects')) {
-                  ordered = [...ordered, 'all_projects'];
-                }
-                if (showIncomeTab && !ordered.includes('income')) {
-                  ordered = [...ordered, 'income'];
-                }
-                return ordered.map(k => ALL_TAB_DEFS[k]?.()).filter(Boolean);
-              })()}
+              {creTabKeys.map(k => {
+                const t = CRE_TABS[k];
+                return (
+                  <TabsTrigger key={k} value={k} className="text-xs sm:text-sm gap-1.5" data-testid={t.testid}>
+                    {t.label} {t.count > 0 && (
+                      <Badge className="bg-red-500 text-white text-[10px] h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full">{t.count}</Badge>
+                    )}
+                  </TabsTrigger>
+                );
+              })}
             </TabsList>
           </div>
 
