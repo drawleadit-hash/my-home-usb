@@ -2196,7 +2196,8 @@ async def assign_site_visit(lead_id: str, data: AssignSiteVisitInput, user: User
     if data.visit_type not in VISIT_STAGES:
         raise HTTPException(status_code=400, detail="Invalid visit type")
     if not data.sr_engineer_id:
-        raise HTTPException(status_code=400, detail="Sr. Site Engineer is required for a site visit")
+        # A page loaded before the Sr. Engineer field existed can't send one: tell the user to reload.
+        raise HTTPException(status_code=400, detail="Pick a Sr. Site Engineer for the visit. No such field? Refresh the page (Ctrl+Shift+R) to load the latest version.")
     eng = await db.users.find_one({"user_id": data.sr_engineer_id}, {"_id": 0, "name": 1, "phone": 1, "email": 1})
     site_visit_data["sr_engineer_id"] = data.sr_engineer_id
     site_visit_data["sr_engineer_name"] = eng["name"] if eng else "Unknown"
