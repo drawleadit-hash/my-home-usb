@@ -3677,6 +3677,7 @@ function SiteVisitsSection({ user }) {
                           {v.client_phone && <p className="text-sm text-gray-600">Phone: {v.client_phone}</p>}
                           {v.location && <p className="text-sm text-gray-500 flex items-center gap-1"><MapPin className="h-3 w-3" />{v.location}</p>}
                           {v.project_name && <p className="text-sm text-gray-500">Project: {v.project_name}</p>}
+                          {v.project_site_engineer_name && !v.jr_engineer_id && <p className="text-sm text-gray-500">Project's Site Engineer: {v.project_site_engineer_name}</p>}
                           {v.notes && <p className="text-sm text-gray-400 mt-1">{v.notes}</p>}
 
                           {/* Jr Engineer info */}
@@ -3690,7 +3691,7 @@ function SiteVisitsSection({ user }) {
                         <div className="flex flex-col gap-2">
                           {/* Sr. Engineer: Assign Jr. Engineer button */}
                           {isSr && !v.jr_engineer_id && (
-                            <Button size="sm" className="bg-primary hover:bg-primary-hover" onClick={() => { setSelectedVisit(v); setSelectedJrId(''); setAssignDialog(true); }} data-testid={`assign-jr-${v.lead_id}`}>
+                            <Button size="sm" className="bg-primary hover:bg-primary-hover" onClick={() => { setSelectedVisit(v); setSelectedJrId(v.project_site_engineer_id || ''); setAssignDialog(true); }} data-testid={`assign-jr-${v.lead_id}`}>
                               <Users className="h-4 w-4 mr-1" /> Assign Jr.
                             </Button>
                           )}

@@ -2096,9 +2096,9 @@ async def get_all_site_engineers(user: User = Depends(get_current_user)):
 
 @router.get("/crm/ongoing-projects")
 async def get_ongoing_projects(search: Optional[str] = None, user: User = Depends(get_current_user)):
-    """Projects under construction that a lead can be taken to see, each with its Site Engineer."""
+    """Our current client projects that a lead can be taken to see, each with its Site Engineer."""
     query: Dict[str, Any] = {
-        "status": {"$in": ONGOING_PROJECT_STATUSES},
+        "status": {"$nin": NOT_ONGOING_PROJECT_STATUSES},
         "is_deleted": {"$ne": True},
     }
     if search:
@@ -2125,9 +2125,9 @@ async def get_ongoing_projects(search: Optional[str] = None, user: User = Depend
     ]
 
 
-# Projects that are being built, so a client can be taken to see the work.
-ONGOING_PROJECT_STATUSES = ["active", "in_progress", "ongoing", "documentation",
-                            "sub_structure", "super_structure", "finishing"]
+# A project is a current client project once onboarding is through and until it is
+# finished. Running projects stay at planning_approved, so list what to leave out.
+NOT_ONGOING_PROJECT_STATUSES = ["draft", "pending_payment", "completed", "handover", "cancelled", "rejected"]
 
 
 async def _project_site_engineers(project_ids: List[str]) -> Dict[str, Optional[dict]]:
@@ -2191,17 +2191,18 @@ async def assign_site_visit(lead_id: str, data: AssignSiteVisitInput, user: User
         "notes": data.notes or ""
     }
     
-    # Determine target stage and engineer
-    target_stage = None
-    if data.visit_type == "client_land":
-        if not data.sr_engineer_id:
-            raise HTTPException(status_code=400, detail="Sr. Site Engineer is required for client land visit")
-        site_visit_data["sr_engineer_id"] = data.sr_engineer_id
-        eng = await db.users.find_one({"user_id": data.sr_engineer_id}, {"_id": 0, "name": 1, "phone": 1, "email": 1})
-        site_visit_data["sr_engineer_name"] = eng["name"] if eng else "Unknown"
-        site_visit_data["sr_engineer_phone"] = eng.get("phone") if eng else None
-        target_stage = "stg_sv_client_land"
-    elif data.visit_type == "ongoing_project":
+    # Every visit goes to a Sr. Site Engineer, who assigns a Jr. Engineer or does it themselves.
+    if data.visit_type not in VISIT_STAGES:
+        raise HTTPException(status_code=400, detail="Invalid visit type")
+    if not data.sr_engineer_id:
+        raise HTTPException(status_code=400, detail="Sr. Site Engineer is required for a site visit")
+    eng = await db.users.find_one({"user_id": data.sr_engineer_id}, {"_id": 0, "name": 1, "phone": 1, "email": 1})
+    site_visit_data["sr_engineer_id"] = data.sr_engineer_id
+    site_visit_data["sr_engineer_name"] = eng["name"] if eng else "Unknown"
+    site_visit_data["sr_engineer_phone"] = eng.get("phone") if eng else None
+    target_stage = VISIT_STAGES[data.visit_type]
+
+    if data.visit_type == "ongoing_project":
         if not data.project_id:
             raise HTTPException(status_code=400, detail="Project is required for ongoing project visit")
         project = await db.projects.find_one({"project_id": data.project_id, "is_deleted": {"$ne": True}}, {"_id": 0, "name": 1, "project_name": 1, "location": 1})
@@ -2210,15 +2211,12 @@ async def assign_site_visit(lead_id: str, data: AssignSiteVisitInput, user: User
         site_visit_data["project_id"] = data.project_id
         site_visit_data["project_name"] = project.get("name") or project.get("project_name")
         site_visit_data["project_location"] = project.get("location")
-        eng = (await _project_site_engineers([data.project_id])).get(data.project_id)
-        if eng:
-            site_visit_data["site_engineer_id"] = eng["user_id"]
-            site_visit_data["site_engineer_name"] = eng.get("name") or "Unknown"
-            site_visit_data["site_engineer_phone"] = eng.get("phone")
-            site_visit_data["site_engineer_email"] = eng.get("email")
-        target_stage = "stg_sv_our_projects"
-    else:
-        raise HTTPException(status_code=400, detail="Invalid visit type")
+        # The project's own Site Engineer, offered to the Sr. Engineer as the one to send.
+        se = (await _project_site_engineers([data.project_id])).get(data.project_id)
+        if se:
+            site_visit_data["project_site_engineer_id"] = se["user_id"]
+            site_visit_data["project_site_engineer_name"] = se.get("name") or "Unknown"
+            site_visit_data["project_site_engineer_phone"] = se.get("phone")
     
     # Update lead with site visit data and move to target stage
     stage_history = lead.get("stage_history", [])
@@ -2240,8 +2238,8 @@ async def assign_site_visit(lead_id: str, data: AssignSiteVisitInput, user: User
         }}
     )
     
-    # Notify the assigned engineer
-    engineer_id = site_visit_data.get("sr_engineer_id") or site_visit_data.get("site_engineer_id")
+    # Notify the Sr. Site Engineer
+    engineer_id = site_visit_data["sr_engineer_id"]
     if engineer_id:
         notification = {
             "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
@@ -2429,7 +2427,8 @@ async def get_my_site_visits(user: User = Depends(get_current_user)):
             "client_name": lead.get("name"),
             "client_phone": lead.get("phone"),
             "client_email": lead.get("email"),
-            "location": lead.get("city") or sv.get("project_location", ""),
+            # A project visit happens at the project, not where the client lives.
+            "location": (sv.get("project_location") if sv.get("visit_type") == "ongoing_project" else None) or lead.get("city") or sv.get("project_location", ""),
             "visit_type": sv.get("visit_type"),
             "visit_date": visit_date,
             "visit_status": sv.get("visit_status", "scheduled"),
@@ -2440,6 +2439,8 @@ async def get_my_site_visits(user: User = Depends(get_current_user)):
             "jr_engineer_id": sv.get("jr_engineer_id"),
             "jr_engineer_name": sv.get("jr_engineer_name"),
             "jr_engineer_phone": sv.get("jr_engineer_phone"),
+            "project_site_engineer_id": sv.get("project_site_engineer_id"),
+            "project_site_engineer_name": sv.get("project_site_engineer_name"),
             "current_stage_id": lead.get("current_stage_id"),
             "assigned_to_me_as": "sr" if sv.get("sr_engineer_id") == user.user_id else ("jr" if sv.get("jr_engineer_id") == user.user_id else "other")
         }

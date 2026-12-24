@@ -777,23 +777,27 @@ export default function CRMSales() {
     setProjectSearch('');
     setSvVisitDate(new Date().toISOString().split('T')[0]);
     setSvNotes('');
-    try {
-      const res = await axios.get(`${API}/crm/ongoing-projects`);
-      setOngoingProjects(res.data);
-    } catch { setOngoingProjects([]); }
+    setSelectedSrEngineer('');
+    const [projects, engineers] = await Promise.all([
+      axios.get(`${API}/crm/ongoing-projects`).then(r => r.data).catch(() => []),
+      axios.get(`${API}/crm/sr-site-engineers`).then(r => r.data).catch(() => []),
+    ]);
+    setOngoingProjects(projects);
+    setSrEngineers(engineers);
     setOngoingProjectDialog(true);
   };
 
   const handleAssignOngoingProjectVisit = async () => {
-    if (!ongoingProjectLead || !selectedProject) return;
+    if (!ongoingProjectLead || !selectedProject || !selectedSrEngineer) return;
     try {
       await axios.post(`${API}/crm/leads/${ongoingProjectLead.lead_id}/assign-site-visit`, {
         visit_type: 'ongoing_project',
         project_id: selectedProject.project_id,
+        sr_engineer_id: selectedSrEngineer,
         visit_date: svVisitDate,
         notes: svNotes
       });
-      toast.success('Site visit assigned');
+      toast.success('Site visit sent to Sr. Engineer');
       setOngoingProjectDialog(false);
       fetchData(false);
     } catch (error) {
@@ -3349,7 +3353,7 @@ export default function CRMSales() {
         <DialogContent className="max-w-2xl max-h-[90vh]" style={{ overflowY: 'auto' }}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground"><Building2 className="h-5 w-5" />Site Visit - Our Ongoing Projects</DialogTitle>
-            <DialogDescription>Select an ongoing project for the client to visit</DialogDescription>
+            <DialogDescription>Pick one of our current client projects for the client to visit, and the Sr. Site Engineer who approves it</DialogDescription>
           </DialogHeader>
           {ongoingProjectLead && (
             <div className="space-y-4">
@@ -3400,7 +3404,7 @@ export default function CRMSales() {
                   const q = projectSearch.toLowerCase();
                   return [p.project_name, p.location, p.project_code].some(v => (v || '').toLowerCase().includes(q));
                 }).length === 0 && (
-                  <p className="text-sm text-gray-400 text-center py-4">No ongoing projects found</p>
+                  <p className="text-sm text-gray-400 text-center py-4">No current client projects found</p>
                 )}
               </div>
               {selectedProject && selectedProject.site_engineer && (
@@ -3412,15 +3416,32 @@ export default function CRMSales() {
                 </div>
               )}
               <div>
+                <Label>Sr. Site Engineer *</Label>
+                <Select value={selectedSrEngineer} onValueChange={setSelectedSrEngineer}>
+                  <SelectTrigger className="mt-1" data-testid="ongoing-select-sr-engineer"><SelectValue placeholder="Select Sr. Engineer to approve the visit" /></SelectTrigger>
+                  <SelectContent>
+                    {srEngineers.map(eng => (
+                      <SelectItem key={eng.user_id} value={eng.user_id}>
+                        {eng.name} {eng.region ? `(${eng.region})` : ''} {eng.phone ? `- ${eng.phone}` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
                 <Label>Visit Date</Label>
                 <Input type="date" value={svVisitDate} onChange={(e) => setSvVisitDate(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label>Notes</Label>
+                <Input placeholder="Any notes for the engineer..." value={svNotes} onChange={(e) => setSvNotes(e.target.value)} className="mt-1" />
               </div>
             </div>
           )}
           <DialogFooter className="gap-2 mt-4">
             <Button variant="outline" onClick={() => setOngoingProjectDialog(false)}>Cancel</Button>
-            <Button onClick={handleAssignOngoingProjectVisit} disabled={!selectedProject} className="bg-primary hover:bg-primary-hover" data-testid="confirm-ongoing-project-visit">
-              <CheckCircle className="h-4 w-4 mr-2" />Assign Visit
+            <Button onClick={handleAssignOngoingProjectVisit} disabled={!selectedProject || !selectedSrEngineer} className="bg-primary hover:bg-primary-hover" data-testid="confirm-ongoing-project-visit">
+              <CheckCircle className="h-4 w-4 mr-2" />Send to Sr. Engineer
             </Button>
           </DialogFooter>
         </DialogContent>
