@@ -33,6 +33,31 @@ export function paymentDateError(entries) {
   return '';
 }
 
+// Message for the first cheque payment with missing or mismatched cheque details, or '' when all are fine.
+// The server checks the same in backend/core/lead_rules.py.
+export function chequeDetailsError(entries) {
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (e.payment_mode !== 'cheque') continue;
+    const label = entries.length > 1 ? `Payment ${i + 1}: ` : '';
+    const cheques = e.cheque_details || [];
+    if (cheques.length === 0) return `${label}Add the cheque details (click "+ Add Cheque").`;
+    for (let ci = 0; ci < cheques.length; ci++) {
+      const c = cheques[ci] || {};
+      const which = cheques.length > 1 ? `Cheque ${ci + 1}` : 'Cheque';
+      if (!String(c.cheque_number || '').trim()) return `${label}${which}: enter the cheque number.`;
+      if (!String(c.bank_name || '').trim()) return `${label}${which}: enter the bank name.`;
+      if (!(parseFloat(c.amount) > 0)) return `${label}${which}: enter the cheque amount.`;
+      if (!c.cheque_date) return `${label}${which}: enter the cheque date.`;
+    }
+    const chequeTotal = cheques.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0);
+    if (Math.abs(chequeTotal - (parseFloat(e.amount) || 0)) > 1) {
+      return `${label}Cheque amounts (${fmtCurrency(chequeTotal)}) must add up to the cheque payment (${fmtCurrency(parseFloat(e.amount) || 0)}).`;
+    }
+  }
+  return '';
+}
+
 export function MultiPaymentInput({ totalAmount, entries, onChange, allowPartial = false }) {
   const [expandedIdx, setExpandedIdx] = useState(null);
   // Built-in modes plus any the finance team added on the Finance Board (G Pay, …).

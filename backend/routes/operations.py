@@ -21,7 +21,7 @@ from bson import ObjectId
 from core.database import db, fs
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
-from core.lead_rules import check_payment_dates, deal_block_reason
+from core.lead_rules import check_cheque_details, check_payment_dates, deal_block_reason
 from core.contact_visibility import strip_contact_fields, PRIVILEGED_ROLES, filter_contacts_leads
 from security import InputValidator
 
@@ -205,6 +205,7 @@ async def convert_deal_to_project(
         raise HTTPException(status_code=400, detail="Accountant confirmation required")
     
     check_payment_dates(data.payment_entries)
+    check_cheque_details(data.payment_entries)
     
     # Get the lead - use 'leads' collection
     lead = await db.leads.find_one({"lead_id": lead_id})
@@ -471,6 +472,7 @@ async def convert_re_project_to_project(
     if reason:
         raise HTTPException(status_code=400, detail=reason)
     check_payment_dates(data.payment_entries)
+    check_cheque_details(data.payment_entries)
     
     existing_project = await db.projects.find_one({"re_project_id": re_project_id})
     if existing_project:

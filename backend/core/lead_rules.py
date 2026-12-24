@@ -45,3 +45,33 @@ def check_payment_dates(payment_entries) -> None:
                 raise HTTPException(status_code=400, detail=f"{label} '{value}' is not a valid date.")
             if not 2000 <= year <= last_year:
                 raise HTTPException(status_code=400, detail=f"{label} has a wrong year ({year:04d}). Please correct it.")
+
+
+def check_cheque_details(payment_entries) -> None:
+    """Refuse a cheque payment without full cheque details, or whose cheques don't add up to it."""
+    many = len(payment_entries or []) > 1
+    for i, entry in enumerate(payment_entries or [], start=1):
+        if entry.get("payment_mode") != "cheque":
+            continue
+        label = f"Payment {i}: " if many else ""
+        cheques = entry.get("cheque_details") or []
+        if not cheques:
+            raise HTTPException(status_code=400, detail=f"{label}Add the cheque details (cheque number, bank, amount and date).")
+        for ci, c in enumerate(cheques, start=1):
+            which = f"Cheque {ci}" if len(cheques) > 1 else "Cheque"
+            c = c or {}
+            if not str(c.get("cheque_number") or "").strip():
+                raise HTTPException(status_code=400, detail=f"{label}{which}: enter the cheque number.")
+            if not str(c.get("bank_name") or "").strip():
+                raise HTTPException(status_code=400, detail=f"{label}{which}: enter the bank name.")
+            try:
+                amount = float(c.get("amount") or 0)
+            except (TypeError, ValueError):
+                amount = 0
+            if amount <= 0:
+                raise HTTPException(status_code=400, detail=f"{label}{which}: enter the cheque amount.")
+            if not c.get("cheque_date"):
+                raise HTTPException(status_code=400, detail=f"{label}{which}: enter the cheque date.")
+        cheque_total = sum(float((c or {}).get("amount") or 0) for c in cheques)
+        if abs(cheque_total - float(entry.get("amount") or 0)) > 1:
+            raise HTTPException(status_code=400, detail=f"{label}Cheque amounts must add up to the cheque payment.")

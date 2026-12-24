@@ -23,7 +23,7 @@ from core.database import db, fs
 from bson import ObjectId as _ObjectId
 from core.deps import get_current_user, create_notification, create_audit_log
 from core.models import UserRole, User
-from core.lead_rules import GM_APPROVED_RE, check_payment_dates, deal_block_reason
+from core.lead_rules import GM_APPROVED_RE, check_cheque_details, check_payment_dates, deal_block_reason
 from core.contact_visibility import filter_contacts_re_projects, filter_contacts_leads, strip_contact_fields, PRIVILEGED_ROLES
 from security import InputValidator
 
@@ -1715,6 +1715,7 @@ async def resubmit_lead_advance(lead_id: str, data: ResubmitAdvanceRequest, user
         raise HTTPException(status_code=400, detail="Payment entries must sum to the advance amount")
 
     check_payment_dates([e.model_dump() for e in data.payment_entries])
+    check_cheque_details([e.model_dump() for e in data.payment_entries])
 
     now = datetime.now(timezone.utc)
 
