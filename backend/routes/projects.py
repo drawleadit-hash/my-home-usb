@@ -7394,6 +7394,23 @@ async def gm_reject_deduction(deduction_id: str, body: dict, user: User = Depend
     return {"message": "Rejected", "approval_status": "rejected"}
 
 
+async def _get_deduction_for_client_decision(deduction_id: str, user: User) -> dict:
+    """Load a deduction the client may decide on: it must be waiting on the
+    client and, for a client login, belong to one of their own projects."""
+    d = await db.deductions.find_one({"deduction_id": deduction_id}, {"_id": 0})
+    if not d:
+        raise HTTPException(status_code=404, detail="Deduction not found")
+    if user.role == UserRole.CLIENT:
+        owns = await db.projects.find_one(
+            {"project_id": d.get("project_id"), "client_user_id": user.user_id}, {"_id": 0, "project_id": 1},
+        )
+        if not owns:
+            raise HTTPException(status_code=403, detail="You can only decide on your own project")
+    if d.get("client_approval_status") != "pending_client":
+        raise HTTPException(status_code=400, detail="Not pending client approval")
+    return d
+
+
 @router.post("/deductions/{deduction_id}/client-approve")
 async def client_approve_deduction(deduction_id: str, user: User = Depends(get_current_user)):
     # Called from the client portal — client role only. Mirrors additional cost client decision.
@@ -7401,11 +7418,7 @@ async def client_approve_deduction(deduction_id: str, user: User = Depends(get_c
         # Allow super_admin to record approval on client's behalf
         if user.role != UserRole.SUPER_ADMIN:
             raise HTTPException(status_code=403, detail="Client only")
-    d = await db.deductions.find_one({"deduction_id": deduction_id}, {"_id": 0})
-    if not d:
-        raise HTTPException(status_code=404, detail="Deduction not found")
-    if d.get("client_approval_status") != "pending_client":
-        raise HTTPException(status_code=400, detail="Not pending client approval")
+    d = await _get_deduction_for_client_decision(deduction_id, user)
     now = datetime.now(timezone.utc).isoformat()
     await _set_deduction_status(deduction_id, "client_approved", user.user_id, extra_set={
         "client_approval_status": "client_approved",
@@ -7422,6 +7435,7 @@ async def client_reject_deduction(deduction_id: str, body: dict, user: User = De
     reason = (body.get("reason") or "").strip()
     if not reason:
         raise HTTPException(status_code=400, detail="Reason required")
+    await _get_deduction_for_client_decision(deduction_id, user)
     await _set_deduction_status(deduction_id, "rejected", user.user_id, reason=reason, extra_set={
         "client_approval_status": "client_rejected",
         "client_rejection_reason": reason,

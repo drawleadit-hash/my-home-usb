@@ -19,11 +19,15 @@ import {
   Hammer,
   CheckCircle2,
   Clock,
-  CalendarClock
+  CalendarClock,
+  ClipboardCheck,
+  XCircle
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -32,6 +36,7 @@ const fmtDate = (s) => { try { return new Date(s).toLocaleDateString('en-IN', { 
 
 const FOOTER_TABS = [
   { id: 'estimates', label: 'Estimates', icon: FileText },
+  { id: 'approvals', label: 'Approvals', icon: ClipboardCheck },
   { id: 'pre',       label: 'Pre-Const', icon: Hammer },
   { id: 'stages',    label: 'Stages',    icon: ListChecks },
   { id: 'schedule',  label: 'Schedule',  icon: Calendar },
@@ -147,17 +152,19 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('estimates');
 
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      try {
-        const res = await axios.get(`${API}/client-portal/project/${project.project_id}`);
-        setData(res.data);
-      } catch (err) {
-        toast.error(err.response?.data?.detail || 'Failed to load project');
-      } finally { setLoading(false); }
-    })();
-  }, [project.project_id]);
+  const load = async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
+    try {
+      const res = await axios.get(`${API}/client-portal/project/${project.project_id}`);
+      setData(res.data);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to load project');
+    } finally { if (!quiet) setLoading(false); }
+  };
+
+  useEffect(() => { load(); }, [project.project_id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pending = getPendingApprovals(data);
 
   return (
     <div className="min-h-screen bg-gray-50 max-w-md mx-auto pb-20">
@@ -191,7 +198,7 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
         </Card>
       </div>
 
-      {!loading && <PendingApprovalsBanner data={data} projectId={project.project_id} />}
+      {!loading && tab !== 'approvals' && <PendingApprovalsBanner pending={pending} onOpen={() => setTab('approvals')} />}
 
       {/* Tab content */}
       <div className="px-3 pb-4">
@@ -199,7 +206,8 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
           <Card><CardContent className="p-8 text-center text-xs text-gray-400">Loading…</CardContent></Card>
         ) : (
           <>
-            {tab === 'estimates' && <EstimatesTab data={data} />}
+            {tab === 'estimates' && <EstimatesTab data={data} onOpenApprovals={() => setTab('approvals')} />}
+            {tab === 'approvals' && <ApprovalsTab data={data} pending={pending} projectId={project.project_id} onChanged={() => load({ quiet: true })} />}
             {tab === 'pre' && <PreConstructionTab data={data} />}
             {tab === 'stages' && <StagesTab data={data} />}
             {tab === 'schedule' && <ScheduleTab data={data} />}
@@ -211,7 +219,7 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
 
       {/* Footer Nav */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t shadow-lg z-30">
-        <div className="max-w-md mx-auto grid grid-cols-6">
+        <div className="max-w-md mx-auto grid grid-cols-7">
           {FOOTER_TABS.map(t => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -219,10 +227,17 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${active ? 'text-amber-600' : 'text-gray-500 hover:text-gray-700'}`}
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${active ? 'text-amber-600' : 'text-gray-500 hover:text-gray-700'}`}
                 data-testid={`cp-tab-${t.id}`}
               >
-                <Icon className={`h-4 w-4 ${active ? 'stroke-[2.5]' : ''}`} />
+                <span className="relative">
+                  <Icon className={`h-4 w-4 ${active ? 'stroke-[2.5]' : ''}`} />
+                  {t.id === 'approvals' && pending.count > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold leading-4 text-center" data-testid="cp-approvals-count">
+                      {pending.count}
+                    </span>
+                  )}
+                </span>
                 <span className="text-[9px] font-medium">{t.label}</span>
                 {active && <div className="absolute top-0 w-8 h-0.5 bg-amber-600 rounded-b" />}
               </button>
@@ -234,50 +249,304 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
   );
 }
 
-// Additions / Deductions the GM has sent for the client's approval. This mobile
-// portal has no screens to approve them, so link to the full portal's tab where
-// the Approve / Reject buttons are (same login session).
-function PendingApprovalsBanner({ data, projectId }) {
-  const additionAmount = (c) => ((c.qty || 0) * (c.price || 0)) || c.estimated_amount || c.actual_amount || 0;
-  const additions = (data?.additional_costs || []).filter(c =>
-    c.client_approval_status === 'pending_client'
-    || (c.payment_requested && !c.client_approved && !c.client_rejected && !((c.income_received || 0) >= (c.estimated_amount || 0)))
-  );
+// ----- APPROVALS -----
+const FE_PENDING = ['pending_client_review', 'feedback_received'];
+const additionAmount = (c) => ((c.qty || 0) * (c.price || 0)) || c.estimated_amount || c.actual_amount || 0;
+const deductionAmount = (d) => d.amount || d.estimated_amount || d.actual_amount || 0;
+// "Pre-approval" (Planning sent the item before raising a payment request) vs
+// the older "payment requested" flow — each has its own approve/reject endpoint.
+const isPreApprovalPending = (c) => c.client_approval_status === 'pending_client';
+const isPaymentApprovalPending = (c) =>
+  c.payment_requested && !c.client_approved && !c.client_rejected && !((c.income_received || 0) >= (c.estimated_amount || 0));
+
+// Everything currently waiting on the client, in the shape the Approvals tab renders.
+function getPendingApprovals(data) {
+  const fe = data?.final_estimate || {};
+  const fePending = FE_PENDING.includes(fe.status);
+  const sections = data?.addition_sections || [];
+  const pendingSectionIds = new Set(sections.filter(s => s.client_approval_status === 'pending_client').map(s => s.section_id));
+  const additions = (data?.additional_costs || []).filter(c => isPreApprovalPending(c) || isPaymentApprovalPending(c));
+  // A section sent as a whole is decided as a whole (same as the full portal).
+  const sectionGroups = sections
+    .filter(s => pendingSectionIds.has(s.section_id))
+    .map(s => ({ section: s, items: (data?.additional_costs || []).filter(c => c.section_id === s.section_id) }))
+    .filter(g => g.items.length > 0);
+  const looseAdditions = additions.filter(c => !pendingSectionIds.has(c.section_id));
   const deductions = (data?.deductions || []).filter(d => d.client_approval_status === 'pending_client');
-  const rows = [
-    { tab: 'additional', label: 'Additional Work', items: additions, total: additions.reduce((s, c) => s + additionAmount(c), 0) },
-    { tab: 'deductions', label: 'Deductions', items: deductions, total: deductions.reduce((s, d) => s + (d.amount || d.estimated_amount || d.actual_amount || 0), 0) },
-  ].filter(r => r.items.length > 0);
-  if (rows.length === 0) return null;
+  const additionCount = looseAdditions.length + sectionGroups.reduce((n, g) => n + g.items.length, 0);
+  return {
+    fePending,
+    sectionGroups,
+    looseAdditions,
+    deductions,
+    additionCount,
+    additionTotal: looseAdditions.reduce((s, c) => s + additionAmount(c), 0)
+      + sectionGroups.reduce((s, g) => s + g.items.reduce((t, c) => t + additionAmount(c), 0), 0),
+    deductionTotal: deductions.reduce((s, d) => s + deductionAmount(d), 0),
+    count: (fePending ? 1 : 0) + additionCount + deductions.length,
+  };
+}
+
+function PendingApprovalsBanner({ pending, onOpen }) {
+  if (!pending.count) return null;
+  const parts = [];
+  if (pending.fePending) parts.push('Final Estimate');
+  if (pending.additionCount) parts.push(`${pending.additionCount} Additional Work`);
+  if (pending.deductions.length) parts.push(`${pending.deductions.length} Deduction${pending.deductions.length === 1 ? '' : 's'}`);
   return (
-    <div className="px-3 pb-3 space-y-2">
-      {rows.map(r => (
-        <a
-          key={r.tab}
-          href={`/client-portal/${projectId}?tab=${r.tab}`}
-          className="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 hover:bg-amber-100 transition-colors"
-          data-testid={`cp-pending-${r.tab}`}
-        >
-          <Clock className="h-5 w-5 text-amber-600 shrink-0" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-amber-900">{r.items.length} {r.label} item{r.items.length === 1 ? '' : 's'} awaiting your approval</p>
-            <p className="text-[11px] text-amber-700">{fmt(r.total)} · Tap to review and approve</p>
+    <div className="px-3 pb-3">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="w-full text-left flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 hover:bg-amber-100 transition-colors"
+        data-testid="cp-pending-banner"
+      >
+        <Clock className="h-5 w-5 text-amber-600 shrink-0" />
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold text-amber-900">{pending.count} item{pending.count === 1 ? '' : 's'} awaiting your approval</p>
+          <p className="text-[11px] text-amber-700 truncate">{parts.join(' · ')} · Tap to review</p>
+        </div>
+        <ChevronRight className="h-4 w-4 text-amber-600 shrink-0" />
+      </button>
+    </div>
+  );
+}
+
+function ApprovalsTab({ data, pending, projectId, onChanged }) {
+  const [busy, setBusy] = useState(null); // key of the item being submitted
+  const [rejecting, setRejecting] = useState(null); // { key, title, run(reason) }
+  const [reason, setReason] = useState('');
+
+  const act = async (key, fn, okMsg) => {
+    setBusy(key);
+    try {
+      await fn();
+      toast.success(okMsg);
+      setRejecting(null);
+      setReason('');
+      await onChanged();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Action failed. Please try again.');
+    } finally { setBusy(null); }
+  };
+
+  const approveAddition = (c) => isPreApprovalPending(c)
+    ? axios.post(`${API}/additional-costs/${c.cost_id}/client-decision`, { decision: 'approve' })
+    : axios.post(`${API}/client-portal/additional-costs/${c.cost_id}/approve`);
+  const rejectAddition = (c, r) => isPreApprovalPending(c)
+    ? axios.post(`${API}/additional-costs/${c.cost_id}/client-decision`, { decision: 'reject', reason: r })
+    : axios.post(`${API}/client-portal/additional-costs/${c.cost_id}/reject`, { reason: r });
+
+  const fe = data?.final_estimate || {};
+  const scope = data?.scope_items || [];
+  const feTotal = scope.reduce((s, it) => s + (Number(it.total ?? it.total_amount) || 0), 0);
+
+  const askReject = (key, title, run) => { setReason(''); setRejecting({ key, title, run }); };
+
+  const DecisionButtons = ({ k, onApprove, onReject, approveLabel = 'Approve', rejectLabel = 'Reject' }) => (
+    <div className="grid grid-cols-2 gap-2 mt-3">
+      <Button size="sm" variant="outline" className="h-9 border-rose-300 text-rose-700 hover:bg-rose-50" disabled={!!busy} onClick={onReject} data-testid={`cp-reject-${k}`}>
+        <XCircle className="h-4 w-4 mr-1" /> {rejectLabel}
+      </Button>
+      <Button size="sm" className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={!!busy} onClick={onApprove} data-testid={`cp-approve-${k}`}>
+        <CheckCircle2 className="h-4 w-4 mr-1" /> {busy === k ? 'Saving…' : approveLabel}
+      </Button>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4" data-testid="cp-approvals-tab">
+      <h3 className="text-xs font-bold text-gray-700 px-1 uppercase">Approvals</h3>
+
+      {pending.count === 0 && (
+        <Card>
+          <CardContent className="p-6 text-center">
+            <CheckCircle2 className="h-8 w-8 text-emerald-500 mx-auto mb-2" />
+            <p className="text-sm font-semibold text-gray-800">Nothing waiting for your approval</p>
+            <p className="text-[11px] text-gray-500 mt-1">We'll show items here when our team sends something for you to approve.</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Final Estimate */}
+      {pending.fePending && (
+        <Card className="border-amber-300" data-testid="cp-approval-fe">
+          <CardContent className="p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-wide text-gray-500">Final Estimate · Revision {fe.revision ?? 0}</p>
+                <p className="text-lg font-bold text-gray-900">{fmt(feTotal)}</p>
+                <p className="text-[11px] text-gray-500">{scope.length} item{scope.length === 1 ? '' : 's'}{fe.sent_to_client_at ? ` · Shared ${fmtDate(fe.sent_to_client_at)}` : ''}</p>
+              </div>
+              <Badge variant="outline" className={`text-[10px] shrink-0 ${fe.status === 'feedback_received' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                {fe.status === 'feedback_received' ? 'Changes requested' : 'Awaiting you'}
+              </Badge>
+            </div>
+            {fe.status === 'feedback_received' && fe.client_rejection_reason && (
+              <p className="text-[11px] text-rose-700 bg-rose-50 rounded px-2 py-1.5 mt-2 italic">You asked: "{fe.client_rejection_reason}"</p>
+            )}
+            <p className="text-[11px] text-gray-500 mt-2">Check the line items in the Estimates tab before you decide.</p>
+            <DecisionButtons
+              k="fe"
+              rejectLabel="Request changes"
+              onApprove={() => act('fe', () => axios.post(`${API}/client-portal/final-estimate/${projectId}/approve`), 'Final Estimate approved — thank you!')}
+              onReject={() => askReject('fe', 'Final Estimate', (r) => axios.post(`${API}/client-portal/final-estimate/${projectId}/reject`, { reason: r }))}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Additional Work */}
+      {pending.additionCount > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <p className="text-[11px] font-semibold text-gray-600 uppercase">Additional Work</p>
+            <p className="text-[11px] font-bold text-amber-700">{fmt(pending.additionTotal)}</p>
           </div>
-          <ChevronRight className="h-4 w-4 text-amber-600 shrink-0" />
-        </a>
-      ))}
+          {pending.sectionGroups.map(({ section, items }) => {
+            const k = `sec-${section.section_id}`;
+            const total = items.reduce((s, c) => s + additionAmount(c), 0);
+            return (
+              <Card key={k} data-testid={`cp-approval-${k}`}>
+                <CardContent className="p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{section.title || 'Additional Work'}</p>
+                    <p className="text-sm font-bold text-amber-700 shrink-0">{fmt(total)}</p>
+                  </div>
+                  <div className="mt-2 divide-y border rounded">
+                    {items.map(c => (
+                      <div key={c.cost_id} className="px-2 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-gray-700 min-w-0 truncate">{c.name || c.description || '—'}{c.qty ? ` · ${c.qty} ${c.unit || ''}` : ''}</span>
+                        <span className="font-semibold text-gray-900 shrink-0">{fmt(additionAmount(c))}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <DecisionButtons
+                    k={k}
+                    approveLabel="Approve all"
+                    onApprove={() => act(k, () => axios.post(`${API}/projects/${projectId}/addition-sections/${section.section_id}/client-decision`, { decision: 'approve' }), 'Additional work approved')}
+                    onReject={() => askReject(k, section.title || 'Additional Work', (r) => axios.post(`${API}/projects/${projectId}/addition-sections/${section.section_id}/client-decision`, { decision: 'reject', reason: r }))}
+                  />
+                </CardContent>
+              </Card>
+            );
+          })}
+          {pending.looseAdditions.map(c => {
+            const k = `add-${c.cost_id}`;
+            return (
+              <Card key={k} data-testid={`cp-approval-${k}`}>
+                <CardContent className="p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900">{c.name || c.description || '—'}</p>
+                      {(c.qty || c.price) ? <p className="text-[11px] text-gray-500">{c.qty} {c.unit || ''}{c.price ? ` · @ ${fmt(c.price)}` : ''}</p> : null}
+                      {c.remarks && <p className="text-[11px] text-gray-500 mt-0.5">{c.remarks}</p>}
+                    </div>
+                    <p className="text-sm font-bold text-amber-700 shrink-0">{fmt(additionAmount(c))}</p>
+                  </div>
+                  <DecisionButtons
+                    k={k}
+                    onApprove={() => act(k, () => approveAddition(c), 'Additional work approved')}
+                    onReject={() => askReject(k, c.name || c.description || 'this item', (r) => rejectAddition(c, r))}
+                  />
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Deductions */}
+      {pending.deductions.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <p className="text-[11px] font-semibold text-gray-600 uppercase">Deductions</p>
+            <p className="text-[11px] font-bold text-emerald-700">− {fmt(pending.deductionTotal)}</p>
+          </div>
+          {pending.deductions.map(d => {
+            const k = `ded-${d.deduction_id}`;
+            return (
+              <Card key={k} data-testid={`cp-approval-${k}`}>
+                <CardContent className="p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900">{d.name || d.description || '—'}</p>
+                      {d.remarks && <p className="text-[11px] text-gray-500 mt-0.5">{d.remarks}</p>}
+                    </div>
+                    <p className="text-sm font-bold text-emerald-700 shrink-0">− {fmt(deductionAmount(d))}</p>
+                  </div>
+                  <DecisionButtons
+                    k={k}
+                    onApprove={() => act(k, () => axios.post(`${API}/deductions/${d.deduction_id}/client-approve`), 'Deduction approved')}
+                    onReject={() => askReject(k, d.name || d.description || 'this deduction', (r) => axios.post(`${API}/deductions/${d.deduction_id}/client-reject`, { reason: r }))}
+                  />
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <Dialog open={!!rejecting} onOpenChange={(o) => { if (!o && !busy) setRejecting(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{rejecting?.key === 'fe' ? 'Request changes' : 'Reject'}</DialogTitle>
+            <DialogDescription>
+              Tell our team why you're not approving "{rejecting?.title}". They'll see your note and send it back after making changes.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Your reason"
+            rows={4}
+            autoFocus
+            data-testid="cp-reject-reason"
+          />
+          <DialogFooter className="gap-2">
+            <Button variant="outline" disabled={!!busy} onClick={() => setRejecting(null)}>Cancel</Button>
+            <Button
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+              disabled={!!busy || !reason.trim()}
+              onClick={() => act(rejecting.key, () => rejecting.run(reason.trim()), 'Sent back to our team')}
+              data-testid="cp-reject-submit"
+            >
+              {busy ? 'Sending…' : 'Send'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
 // ----- TABS -----
-function EstimatesTab({ data }) {
+function EstimatesTab({ data, onOpenApprovals }) {
   const items = data?.scope_items || [];
   // Sub-total for the footer
   const subTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+  const fe = data?.final_estimate || {};
   return (
     <div className="space-y-2">
-      <h3 className="text-xs font-bold text-gray-700 px-1 uppercase">Final Estimates</h3>
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h3 className="text-xs font-bold text-gray-700 uppercase">Final Estimates</h3>
+        {fe.status === 'approved' && (
+          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200" data-testid="cp-fe-approved">
+            <CheckCircle2 className="h-3 w-3 mr-1" /> Approved{fe.client_approved_at ? ` ${fmtDate(fe.client_approved_at)}` : ''}
+          </Badge>
+        )}
+      </div>
+      {FE_PENDING.includes(fe.status) && (
+        <button
+          type="button"
+          onClick={onOpenApprovals}
+          className="w-full flex items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left"
+          data-testid="cp-fe-review"
+        >
+          <span className="text-xs font-semibold text-amber-900">{fe.status === 'feedback_received' ? 'Waiting for the revised estimate — you can still approve' : 'This estimate needs your approval'}</span>
+          <span className="text-xs font-bold text-amber-700 shrink-0 flex items-center">Review <ChevronRight className="h-3.5 w-3.5" /></span>
+        </button>
+      )}
       {items.length === 0 ? (
         <Card><CardContent className="p-8 text-center text-xs text-gray-400">No estimate items yet</CardContent></Card>
       ) : (
