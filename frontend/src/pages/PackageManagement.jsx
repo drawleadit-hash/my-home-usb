@@ -47,6 +47,10 @@ function SortableRow({ id, children }) {
   );
 }
 
+// Procurement can look packages up; the API refuses their edits.
+const EDIT_ROLES = ['super_admin', 'general_manager', 'planning'];
+const VIEW_ROLES = ['procurement'];
+
 export default function PackageManagement() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -89,7 +93,7 @@ export default function PackageManagement() {
         axios.get(`${API}/packages`),
         axios.get(`${API}/brands`)
       ]);
-      if (!['super_admin', 'general_manager', 'planning'].includes(userRes.data.role)) {
+      if (![...EDIT_ROLES, ...VIEW_ROLES].includes(userRes.data.role)) {
         toast.error('Access denied'); window.location.href = '/dashboard'; return;
       }
       setUser(userRes.data);
@@ -235,6 +239,7 @@ export default function PackageManagement() {
     if (oldIndex !== -1 && newIndex !== -1) setForm({ ...form, material_items: arrayMove(items, oldIndex, newIndex) });
   };
 
+  const canEdit = EDIT_ROLES.includes(user?.role);
   const estTotal = estForm.items.reduce((s, it) => s + ((parseFloat(it.amount) || 0) * (parseFloat(it.qty) || 0)), 0);
 
   if (loading && !user) return <div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div>;
@@ -253,11 +258,11 @@ export default function PackageManagement() {
               <span className="text-sm text-gray-500">{fmt(selectedPkg.base_rate_per_sqft)}/sq.ft</span>
             </div>
           </div>
-          <Button onClick={openCreateEstimate} className="ml-auto bg-primary hover:bg-primary-hover" data-testid="create-estimate-btn"><Plus className="h-4 w-4 mr-1" />New Rough Estimate</Button>
+          {canEdit && (<Button onClick={openCreateEstimate} className="ml-auto bg-primary hover:bg-primary-hover" data-testid="create-estimate-btn"><Plus className="h-4 w-4 mr-1" />New Rough Estimate</Button>)}
         </div>
 
         {estimates.length === 0 ? (
-          <Card className="p-8 text-center text-gray-500"><FileText className="h-12 w-12 mx-auto mb-3 opacity-40" /><p>No rough estimates yet</p><Button className="mt-3" onClick={openCreateEstimate}>Create First Estimate</Button></Card>
+          <Card className="p-8 text-center text-gray-500"><FileText className="h-12 w-12 mx-auto mb-3 opacity-40" /><p>No rough estimates yet</p>{canEdit && (<Button className="mt-3" onClick={openCreateEstimate}>Create First Estimate</Button>)}</Card>
         ) : (
           <div className="space-y-4">
             {FLOOR_CONFIGS.map(fc => {
@@ -280,10 +285,10 @@ export default function PackageManagement() {
                                 )}
                               </div>
                             </div>
-                            <div className="flex gap-1">
+                            {canEdit && (<div className="flex gap-1">
                               <Button size="sm" variant="ghost" onClick={() => openEditEstimate(est)} data-testid={`edit-est-${est.estimate_id}`}><Edit className="h-4 w-4" /></Button>
                               <Button size="sm" variant="ghost" className="text-red-500" onClick={() => handleDeleteEstimate(est.estimate_id)} data-testid={`delete-est-${est.estimate_id}`}><Trash2 className="h-4 w-4" /></Button>
-                            </div>
+                            </div>)}
                           </div>
                         </CardHeader>
                         <CardContent>
@@ -382,9 +387,9 @@ export default function PackageManagement() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900" data-testid="packages-title">Packages</h1>
-            <p className="text-sm text-gray-500">Manage construction packages, materials & rough estimates</p>
+            <p className="text-sm text-gray-500">{canEdit ? 'Manage construction packages, materials & rough estimates' : 'View construction packages & rough estimates'}</p>
           </div>
-          {packages.length < 4 && (
+          {canEdit && packages.length < 4 && (
             <Button onClick={openCreate} className="bg-primary hover:bg-primary-hover" data-testid="create-package-btn"><Plus className="h-4 w-4 mr-1" />New Package</Button>
           )}
         </div>
@@ -400,7 +405,7 @@ export default function PackageManagement() {
                     {pkg.tag && <Badge className="bg-amber-100 text-amber-700">{pkg.tag}</Badge>}
                     {pkg.is_locked && <Lock className="h-4 w-4 text-amber-600" />}
                   </div>
-                  <div className="flex gap-1">
+                  {canEdit && (<div className="flex gap-1">
                     {!pkg.is_locked && (
                       <>
                         <Button variant="ghost" size="icon" onClick={() => openEdit(pkg)} data-testid={`edit-pkg-${pkg.package_id}`}><Edit className="h-4 w-4" /></Button>
@@ -409,7 +414,7 @@ export default function PackageManagement() {
                     )}
                     <Button variant="ghost" size="icon" onClick={() => { setDupPkg(pkg); setDupName(`${pkg.name} (Copy)`); setDupTag(pkg.tag || ''); setDupDialog(true); }} data-testid={`dup-pkg-${pkg.package_id}`}><Copy className="h-4 w-4" /></Button>
                     {!pkg.is_locked && <Button variant="ghost" size="icon" className="text-red-500" onClick={() => handleDelete(pkg.package_id)} data-testid={`del-pkg-${pkg.package_id}`}><Trash2 className="h-4 w-4" /></Button>}
-                  </div>
+                  </div>)}
                 </div>
                 <CardTitle className="text-lg">{pkg.name}</CardTitle>
                 {pkg.description && <CardDescription className="line-clamp-2">{pkg.description}</CardDescription>}
@@ -436,7 +441,7 @@ export default function PackageManagement() {
           ))}
 
           {packages.length === 0 && (
-            <Card className="col-span-full p-8 text-center text-gray-500"><Package className="h-12 w-12 mx-auto mb-4 opacity-40" /><p>No packages created yet</p><Button className="mt-3" onClick={openCreate}>Create First Package</Button></Card>
+            <Card className="col-span-full p-8 text-center text-gray-500"><Package className="h-12 w-12 mx-auto mb-4 opacity-40" /><p>No packages created yet</p>{canEdit && (<Button className="mt-3" onClick={openCreate}>Create First Package</Button>)}</Card>
           )}
         </div>
       </div>
