@@ -178,7 +178,7 @@ export default function Notifications() {
 
   return (
     <div className="min-h-screen bg-white" data-testid="notifications-page">
-      <AppHeader user={user} />
+      <AppHeader user={user} unreadNotifs={unreadCount} />
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 pb-24">
         {/* HERO */}

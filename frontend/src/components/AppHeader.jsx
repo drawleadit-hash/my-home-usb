@@ -19,6 +19,7 @@ import USBLookupBar from './USBLookupBar';
 import AttendanceClock from './AttendanceClock';
 import { AppMark } from './BrandMark';
 import { useBranding } from '../hooks/useBranding';
+import { useUnreadNotifications } from '../hooks/useUnreadNotifications';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -252,7 +253,7 @@ const readCollapsed = () => {
 // Sub-navigation strips use the same bordered pill as every other tab.
 const stripTabClass = (active) => tabChipClass(active);
 
-export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, onCustomNavChange, headerActions, hideNav = false, backTo = null }) {
+export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCustomNavChange, headerActions, hideNav = false, backTo = null }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { isDark, toggleTheme } = useTheme();
@@ -299,6 +300,11 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
       if (raw) effectiveUser = JSON.parse(raw);
     } catch { /* ignore */ }
   }
+  // Pages that already load notifications pass their own count; every other page
+  // gets it from the hook.
+  const fetchedUnread = useUnreadNotifications(effectiveUser?.user_id, !embedded && unreadNotifs === undefined);
+  const unreadCount = unreadNotifs ?? fetchedUnread;
+  const unreadLabel = unreadCount > 99 ? '99+' : unreadCount;
   const role = effectiveUser?.role;
   const navItems = role ? (ROLE_NAV[role] || []) : [];
   const currentPath = location.pathname;
@@ -557,7 +563,7 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
             <button type="button" onClick={() => { navigate('/notifications'); close(); }} className={navButtonClass(currentPath === '/notifications', false)} data-testid="drawer-notifications">
               <Bell className={navIconClass(currentPath === '/notifications')} />
               <span className="flex-1 text-left">Notifications</span>
-              {unreadNotifs > 0 && <span className="rounded-full bg-red-500 px-1.5 text-[10px] font-semibold text-white">{unreadNotifs}</span>}
+              {unreadCount > 0 && <span className="rounded-full bg-red-500 px-1.5 text-[10px] font-semibold text-white">{unreadLabel}</span>}
             </button>
             <button type="button" onClick={() => { navigate('/profile'); close(); }} className={navButtonClass(currentPath === '/profile', false)} data-testid="drawer-profile">
               <UserCircle className={navIconClass(currentPath === '/profile')} />
@@ -743,11 +749,11 @@ export function AppHeader({ user, unreadNotifs = 0, customNav, activeCustomNav, 
                 onClick={() => navigate('/notifications')}
                 className="relative h-8 w-8 rounded-full text-muted-foreground hover:text-foreground sm:h-9 sm:w-9"
                 data-testid="header-notifications"
-                aria-label="Notifications"
+                aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
               >
                 <Bell className="h-[18px] w-[18px]" />
-                {unreadNotifs > 0 && (
-                  <span className="absolute right-0.5 top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white ring-2 ring-background">{unreadNotifs}</span>
+                {unreadCount > 0 && (
+                  <span className="absolute right-0.5 top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white ring-2 ring-background">{unreadLabel}</span>
                 )}
               </Button>
               {/* Mobile / tablet: avatar only (full card is in the drawer). */}
