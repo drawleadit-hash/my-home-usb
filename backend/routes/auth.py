@@ -359,7 +359,7 @@ DEMO_LOGIN_EMAILS = {
     "admin@constructionos.com", "gm@constructionos.com", "cre@constructionos.com",
     "accountant@constructionos.com", "pm@constructionos.com", "planning@constructionos.com",
     "procurement@constructionos.com", "engineer@constructionos.com", "presales@constructionos.com",
-    "srengineer1@constructionos.com", "srengineer2@constructionos.com",
+    "srengineer1@constructionos.com", "srengineer2@constructionos.com", "jrengineer@constructionos.com",
     "sales@constructionos.com", "architect@constructionos.com", "hr@constructionos.com",
     "raj@client.com", "mohan@client.com", "vendor@balaji.com",
 }

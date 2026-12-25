@@ -359,6 +359,7 @@ async def startup_init():
                 {"user_id": "user_engineer001", "email": "engineer@constructionos.com", "name": "Vikram Singh", "role": "site_engineer", "phone": "+91 9876543215"},
                 {"user_id": "user_srengineer001", "email": "srengineer1@constructionos.com", "name": "Karthik Raman", "role": "sr_site_engineer", "phone": "+91 9876543218"},
                 {"user_id": "user_srengineer002", "email": "srengineer2@constructionos.com", "name": "Divya Prakash", "role": "sr_site_engineer", "phone": "+91 9876543219"},
+                {"user_id": "user_jrengineer001", "email": "jrengineer@constructionos.com", "name": "Naveen Kumar", "role": "site_engineer", "phone": "+91 9876543234"},
                 {"user_id": "user_presales001", "email": "presales@constructionos.com", "name": "Kavitha Nair", "role": "pre_sales", "phone": "+91 9876543230"},
                 {"user_id": "user_sales001", "email": "sales@constructionos.com", "name": "Ravi Sales", "role": "sales", "phone": "+91 9876543231"},
                 {"user_id": "user_architect001", "email": "architect@constructionos.com", "name": "Arjun Architect", "role": "architect", "phone": "+91 9876543232"},
