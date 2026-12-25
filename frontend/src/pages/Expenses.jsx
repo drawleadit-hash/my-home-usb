@@ -283,7 +283,7 @@ export default function Expenses() {
                           <Badge variant="outline">{expense.category}</Badge>
                         </td>
                         <td className="px-6 py-4 text-gray-600">{expense.description}</td>
-                        <td className="px-6 py-4 font-semibold text-orange-600">₹{expense.amount.toLocaleString()}</td>
+                        <td className="px-6 py-4 font-semibold text-orange-600">₹{expense.amount.toLocaleString('en-IN')}</td>
                         {canManage && (
                           <td className="px-6 py-4">
                             <div className="flex gap-2">

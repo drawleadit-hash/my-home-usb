@@ -274,7 +274,7 @@ export default function ExpenseManagement() {
   const formatCurrency = (amount) => {
     if (!amount && amount !== 0) return '₹0';
     if (amount >= 100000) return `₹${(amount / 100000).toFixed(2)}L`;
-    return `₹${amount?.toLocaleString() || 0}`;
+    return `₹${amount?.toLocaleString('en-IN') || 0}`;
   };
 
   const getStatusBadge = (status) => {
@@ -464,7 +464,7 @@ export default function ExpenseManagement() {
                               </div>
                             </div>
                             <div className="bg-gray-50 p-3 rounded">
-                              <p className="text-sm">Total: <strong>₹{((parseInt(labourForm.num_workers) || 0) * (parseFloat(labourForm.days_worked) || 0) * (parseFloat(labourForm.rate_per_day) || 0)).toLocaleString()}</strong></p>
+                              <p className="text-sm">Total: <strong>₹{((parseInt(labourForm.num_workers) || 0) * (parseFloat(labourForm.days_worked) || 0) * (parseFloat(labourForm.rate_per_day) || 0)).toLocaleString('en-IN')}</strong></p>
                             </div>
                             <div>
                               <Label>Work Date</Label>
@@ -634,8 +634,8 @@ export default function ExpenseManagement() {
                           <td className="px-4 py-4 capitalize">{exp.labour_type}</td>
                           <td className="px-4 py-4 text-right">{exp.num_workers}</td>
                           <td className="px-4 py-4 text-right">{exp.days_worked}</td>
-                          <td className="px-4 py-4 text-right">₹{exp.rate_per_day?.toLocaleString()}</td>
-                          <td className="px-4 py-4 text-right font-semibold text-amber-600">₹{exp.total_amount?.toLocaleString()}</td>
+                          <td className="px-4 py-4 text-right">₹{exp.rate_per_day?.toLocaleString('en-IN')}</td>
+                          <td className="px-4 py-4 text-right font-semibold text-amber-600">₹{exp.total_amount?.toLocaleString('en-IN')}</td>
                           <td className="px-4 py-4 text-center">{getStatusBadge(exp.status)}</td>
                           <td className="px-4 py-4 text-center">
                             <div className="flex items-center justify-center gap-1">
@@ -690,7 +690,7 @@ export default function ExpenseManagement() {
                           <td className="px-4 py-4 font-medium">{exp.project_name}</td>
                           <td className="px-4 py-4">{exp.vendor_name}</td>
                           <td className="px-4 py-4">{exp.service_type}</td>
-                          <td className="px-4 py-4 text-right font-semibold text-purple-600">₹{exp.amount?.toLocaleString()}</td>
+                          <td className="px-4 py-4 text-right font-semibold text-purple-600">₹{exp.amount?.toLocaleString('en-IN')}</td>
                           <td className="px-4 py-4 text-center text-sm">{exp.invoice_number || '-'}</td>
                           <td className="px-4 py-4 text-center">{getStatusBadge(exp.status)}</td>
                           <td className="px-4 py-4 text-center">
@@ -770,7 +770,7 @@ export default function ExpenseManagement() {
           <DialogHeader>
             <DialogTitle>Record Payment</DialogTitle>
             <DialogDescription>
-              Total Amount: ₹{(selectedExpense?.final_amount || selectedExpense?.total_amount || selectedExpense?.amount || 0).toLocaleString()}
+              Total Amount: ₹{(selectedExpense?.final_amount || selectedExpense?.total_amount || selectedExpense?.amount || 0).toLocaleString('en-IN')}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

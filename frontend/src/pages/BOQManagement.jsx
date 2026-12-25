@@ -259,7 +259,7 @@ export default function BOQManagement() {
                       <div className="p-3 bg-amber-50 rounded-lg">
                         <p className="text-sm text-gray-600">Total Cost:</p>
                         <p className="text-xl font-bold text-amber-600">
-                          ₹{(parseFloat(formData.quantity) * parseFloat(formData.unit_rate)).toLocaleString()}
+                          ₹{(parseFloat(formData.quantity) * parseFloat(formData.unit_rate)).toLocaleString('en-IN')}
                         </p>
                       </div>
                     )}
@@ -304,8 +304,8 @@ export default function BOQManagement() {
                         </td>
                         <td className="px-6 py-4">{item.unit}</td>
                         <td className="px-6 py-4">{item.quantity}</td>
-                        <td className="px-6 py-4">₹{item.unit_rate.toLocaleString()}</td>
-                        <td className="px-6 py-4 font-semibold text-amber-600">₹{item.total_cost.toLocaleString()}</td>
+                        <td className="px-6 py-4">₹{item.unit_rate.toLocaleString('en-IN')}</td>
+                        <td className="px-6 py-4 font-semibold text-amber-600">₹{item.total_cost.toLocaleString('en-IN')}</td>
                         <td className="px-6 py-4">
                           {item.locked ? (
                             <span className="flex items-center gap-1 text-red-600">
@@ -361,7 +361,7 @@ export default function BOQManagement() {
                   <tfoot className="bg-gray-50 border-t-2">
                     <tr>
                       <td colSpan="5" className="px-6 py-3 text-right font-semibold">Total BOQ Budget:</td>
-                      <td className="px-6 py-3 font-bold text-amber-700">₹{totalBudget.toLocaleString()}</td>
+                      <td className="px-6 py-3 font-bold text-amber-700">₹{totalBudget.toLocaleString('en-IN')}</td>
                       <td colSpan={canEdit ? 2 : 1}></td>
                     </tr>
                   </tfoot>

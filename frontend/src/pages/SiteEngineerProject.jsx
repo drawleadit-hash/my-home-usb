@@ -1038,7 +1038,7 @@ export default function SiteEngineerProject() {
     }
   };
 
-  const formatCurrency = (amount) => `₹${amount?.toLocaleString() || 0}`;
+  const formatCurrency = (amount) => `₹${amount?.toLocaleString('en-IN') || 0}`;
   // Single-button flow: in_transit -> [Material Collecting] (opens the full
   // receipt dialog directly) -> Confirm Receipt -> procurement_verifying.
   // The item only leaves Transit once Confirm Receipt is actually submitted —

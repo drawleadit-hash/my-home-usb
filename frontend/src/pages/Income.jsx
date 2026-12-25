@@ -173,7 +173,7 @@ export default function Income({ embedded = false }) {
     if (amount >= 100000) {
       return `₹${(amount / 100000).toFixed(2)}L`;
     }
-    return `₹${amount?.toLocaleString() || 0}`;
+    return `₹${amount?.toLocaleString('en-IN') || 0}`;
   };
 
   const getPaymentModeLabel = (mode) => {
@@ -484,7 +484,7 @@ export default function Income({ embedded = false }) {
                           </div>
                         </td>
                         <td className="px-4 py-4 text-right font-semibold text-green-600">
-                          ₹{entry.amount?.toLocaleString()}
+                          ₹{entry.amount?.toLocaleString('en-IN')}
                         </td>
                         <td className="px-4 py-4 text-center text-sm">
                           {entry.payment_date ? new Date(entry.payment_date).toLocaleDateString() : '-'}
@@ -521,7 +521,7 @@ export default function Income({ embedded = false }) {
                     <tr>
                       <td colSpan="3" className="px-4 py-3 text-right font-bold">Total:</td>
                       <td className="px-4 py-3 text-right font-bold text-green-700">
-                        ₹{incomeEntries.reduce((sum, e) => sum + (e.amount || 0), 0).toLocaleString()}
+                        ₹{incomeEntries.reduce((sum, e) => sum + (e.amount || 0), 0).toLocaleString('en-IN')}
                       </td>
                       <td colSpan={canManage ? 4 : 3}></td>
                     </tr>

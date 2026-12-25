@@ -243,7 +243,7 @@ export default function WorkOrders() {
                         <td className="px-6 py-4 text-gray-900">{getProjectName(wo.project_id)}</td>
                         <td className="px-6 py-4 text-gray-600 max-w-xs truncate">{wo.purpose}</td>
                         <td className="px-6 py-4 font-medium">{wo.requested_quantity}</td>
-                        <td className="px-6 py-4 font-semibold">₹{wo.estimated_cost?.toLocaleString() || 0}</td>
+                        <td className="px-6 py-4 font-semibold">₹{wo.estimated_cost?.toLocaleString('en-IN') || 0}</td>
                         <td className="px-6 py-4">
                           <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(wo.status)}`}>
                             {wo.status}

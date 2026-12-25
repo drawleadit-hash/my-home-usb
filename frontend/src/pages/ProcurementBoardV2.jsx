@@ -792,7 +792,7 @@ export default function ProcurementBoardV2() {
                           </div>
                           <h4 className="font-semibold mt-1">{req.material_name}</h4>
                           <p className="text-sm text-gray-500">
-                            Vendor: {req.vendor_name} • ₹{req.total_amount?.toLocaleString()}
+                            Vendor: {req.vendor_name} • ₹{req.total_amount?.toLocaleString('en-IN')}
                           </p>
                         </div>
                         <div className="flex gap-2">
@@ -858,7 +858,7 @@ export default function ProcurementBoardV2() {
                           </div>
                           <h4 className="font-semibold mt-1">{req.material_name}</h4>
                           <p className="text-sm text-gray-600">
-                            Vendor: {req.vendor_name} • Total: ₹{req.total_amount?.toLocaleString()}
+                            Vendor: {req.vendor_name} • Total: ₹{req.total_amount?.toLocaleString('en-IN')}
                           </p>
                           {(req.payment_type === 'advance' && req.advance_amount) && (
                             <p className="text-sm text-orange-600">
@@ -870,7 +870,7 @@ export default function ProcurementBoardV2() {
                           )}
                         </div>
                         <div className="text-right">
-                          <p className="text-2xl font-bold text-yellow-700">₹{req.total_amount?.toLocaleString()}</p>
+                          <p className="text-2xl font-bold text-yellow-700">₹{req.total_amount?.toLocaleString('en-IN')}</p>
                           <p className="text-xs text-gray-500">Pending Accounts Approval</p>
                         </div>
                       </div>
@@ -932,12 +932,12 @@ export default function ProcurementBoardV2() {
                   {creditLedger.overdue_count > 0 && (
                     <div className="text-right bg-red-50 px-3 py-1 rounded-lg">
                       <p className="text-xs text-red-500">Overdue</p>
-                      <p className="text-sm font-bold text-red-600">{creditLedger.overdue_count} items - ₹{creditLedger.overdue_amount?.toLocaleString()}</p>
+                      <p className="text-sm font-bold text-red-600">{creditLedger.overdue_count} items - ₹{creditLedger.overdue_amount?.toLocaleString('en-IN')}</p>
                     </div>
                   )}
                   <div className="text-right">
                     <p className="text-sm text-gray-500">Total Outstanding</p>
-                    <p className="text-2xl font-bold text-red-600">₹{creditLedger.total_outstanding?.toLocaleString()}</p>
+                    <p className="text-2xl font-bold text-red-600">₹{creditLedger.total_outstanding?.toLocaleString('en-IN')}</p>
                   </div>
                 </div>
               </div>
@@ -970,9 +970,9 @@ export default function ProcurementBoardV2() {
                           <td className="px-3 py-3 font-medium text-sm">{entry.vendor_name}</td>
                           <td className="px-3 py-3 text-sm text-gray-600">{entry.material_name || '-'}</td>
                           <td className="px-3 py-3 text-sm text-gray-600">{entry.project_name}</td>
-                          <td className="px-3 py-3 text-right text-sm">₹{entry.credit_amount?.toLocaleString()}</td>
-                          <td className="px-3 py-3 text-right text-sm text-green-600">₹{entry.paid_amount?.toLocaleString()}</td>
-                          <td className="px-3 py-3 text-right font-semibold text-sm text-red-600">₹{entry.balance_amount?.toLocaleString()}</td>
+                          <td className="px-3 py-3 text-right text-sm">₹{entry.credit_amount?.toLocaleString('en-IN')}</td>
+                          <td className="px-3 py-3 text-right text-sm text-green-600">₹{entry.paid_amount?.toLocaleString('en-IN')}</td>
+                          <td className="px-3 py-3 text-right font-semibold text-sm text-red-600">₹{entry.balance_amount?.toLocaleString('en-IN')}</td>
                           <td className="px-3 py-3 text-center text-xs">
                             {entry.delivery_date ? new Date(entry.delivery_date).toLocaleDateString('en-IN') : '-'}
                           </td>
@@ -1231,7 +1231,7 @@ export default function ProcurementBoardV2() {
             
             <div className="p-3 bg-amber-50 rounded-lg">
               <p className="text-sm text-gray-600">Total Amount</p>
-              <p className="text-2xl font-bold text-amber-700">₹{calculateTotal().toLocaleString()}</p>
+              <p className="text-2xl font-bold text-amber-700">₹{calculateTotal().toLocaleString('en-IN')}</p>
             </div>
             
             <div>
@@ -1368,7 +1368,7 @@ export default function ProcurementBoardV2() {
           <DialogHeader>
             <DialogTitle>Record Credit Payment</DialogTitle>
             <DialogDescription>
-              Vendor: {selectedCredit?.vendor_name} • Balance: ₹{selectedCredit?.balance_amount?.toLocaleString()}
+              Vendor: {selectedCredit?.vendor_name} • Balance: ₹{selectedCredit?.balance_amount?.toLocaleString('en-IN')}
             </DialogDescription>
           </DialogHeader>
           

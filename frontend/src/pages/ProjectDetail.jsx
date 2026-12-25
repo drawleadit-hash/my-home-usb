@@ -142,7 +142,7 @@ const InlineEditRate = ({ initial, onSave, mode = 'percent' }) => {
         <span>
           {isPct
             ? `${Number(initial || 0)}%`
-            : `₹${Number(initial || 0).toLocaleString()}`}
+            : `₹${Number(initial || 0).toLocaleString('en-IN')}`}
         </span>
         <Edit className="h-3 w-3 opacity-0 group-hover:opacity-70" />
       </button>
@@ -4319,20 +4319,20 @@ export default function ProjectDetail() {
             <div className="grid grid-cols-3 gap-2 sm:gap-4 text-xs mb-2">
               <div>
                 <div className="text-gray-500">Final Estimate</div>
-                <div className="font-semibold text-gray-900">₹{feTotal.toLocaleString()}</div>
+                <div className="font-semibold text-gray-900">₹{feTotal.toLocaleString('en-IN')}</div>
               </div>
               <div>
                 <div className="text-emerald-600">+ Additional</div>
-                <div className="font-semibold text-emerald-700">₹{addTotal.toLocaleString()}</div>
+                <div className="font-semibold text-emerald-700">₹{addTotal.toLocaleString('en-IN')}</div>
               </div>
               <div>
                 <div className="text-red-600">− Deductions</div>
-                <div className="font-semibold text-red-700">₹{dedTotal.toLocaleString()}</div>
+                <div className="font-semibold text-red-700">₹{dedTotal.toLocaleString('en-IN')}</div>
               </div>
             </div>
             <div className="flex items-end justify-between border-t border-amber-200 pt-2">
               <span className="text-xs text-gray-500">(FE + Additional) − Deductions</span>
-              <span className="text-lg sm:text-2xl font-bold text-amber-800" data-testid="fe-grand-total-value">₹{grand.toLocaleString()}</span>
+              <span className="text-lg sm:text-2xl font-bold text-amber-800" data-testid="fe-grand-total-value">₹{grand.toLocaleString('en-IN')}</span>
             </div>
           </div>
         )}
@@ -4931,7 +4931,7 @@ export default function ProjectDetail() {
                       </div>
                       <div>
                         <p className="text-xs text-gray-500">Area</p>
-                        <p className="font-medium">{reProject.sqft?.toLocaleString()} sqft</p>
+                        <p className="font-medium">{reProject.sqft?.toLocaleString('en-IN')} sqft</p>
                       </div>
                       <div>
                         <p className="text-xs text-gray-500">Building Type</p>
@@ -4945,7 +4945,7 @@ export default function ProjectDetail() {
                       </div>
                       <div>
                         <p className="text-xs text-gray-500">Estimated Total</p>
-                        <p className="font-bold text-purple-700">₹{(reProject.estimated_total || 0).toLocaleString()}</p>
+                        <p className="font-bold text-purple-700">₹{(reProject.estimated_total || 0).toLocaleString('en-IN')}</p>
                       </div>
                       <div>
                         <p className="text-xs text-gray-500">Handover Timeline</p>
@@ -4994,8 +4994,8 @@ export default function ProjectDetail() {
                                       <td className="px-3 py-2">{item.name || item.item_name}</td>
                                       <td className="px-3 py-2 text-right">{item.quantity}</td>
                                       <td className="px-3 py-2">{item.unit}</td>
-                                      <td className="px-3 py-2 text-right">₹{(item.rate || item.unit_rate || 0).toLocaleString()}</td>
-                                      <td className="px-3 py-2 text-right font-medium">₹{(item.total || 0).toLocaleString()}</td>
+                                      <td className="px-3 py-2 text-right">₹{(item.rate || item.unit_rate || 0).toLocaleString('en-IN')}</td>
+                                      <td className="px-3 py-2 text-right font-medium">₹{(item.total || 0).toLocaleString('en-IN')}</td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -5003,7 +5003,7 @@ export default function ProjectDetail() {
                                   <tr>
                                     <td colSpan="4" className="px-3 py-2 text-right font-semibold">Estimated Total:</td>
                                     <td className="px-3 py-2 text-right font-bold text-purple-700">
-                                      ₹{(reProject.rough_scope_items || reProject.scope_items).reduce((sum, i) => sum + (i.total || 0), 0).toLocaleString()}
+                                      ₹{(reProject.rough_scope_items || reProject.scope_items).reduce((sum, i) => sum + (i.total || 0), 0).toLocaleString('en-IN')}
                                     </td>
                                   </tr>
                                 </tfoot>
@@ -5043,7 +5043,7 @@ export default function ProjectDetail() {
                                         <td className="px-3 py-2 text-gray-500">{idx + 1}</td>
                                         <td className="px-3 py-2">{stage.stage_name}</td>
                                         <td className="px-3 py-2 text-right">{stage.percentage}%</td>
-                                        <td className="px-3 py-2 text-right font-medium">₹{(stage.amount || 0).toLocaleString()}</td>
+                                        <td className="px-3 py-2 text-right font-medium">₹{(stage.amount || 0).toLocaleString('en-IN')}</td>
                                         <td className="px-3 py-2">{stage.due_date ? new Date(stage.due_date).toLocaleDateString('en-IN') : '-'}</td>
                                       </tr>
                                     ))}
@@ -5055,7 +5055,7 @@ export default function ProjectDetail() {
                                         {reProject.payment_schedule.reduce((s, p) => s + (parseFloat(p.percentage) || 0), 0).toFixed(2)}%
                                       </td>
                                       <td className="px-3 py-2 text-right font-bold text-purple-700">
-                                        ₹{reProject.payment_schedule.reduce((s, p) => s + (parseFloat(p.amount) || 0), 0).toLocaleString()}
+                                        ₹{reProject.payment_schedule.reduce((s, p) => s + (parseFloat(p.amount) || 0), 0).toLocaleString('en-IN')}
                                       </td>
                                       <td></td>
                                     </tr>
@@ -5385,7 +5385,7 @@ export default function ProjectDetail() {
                                     />
                                   </td>
                                   <td className="px-2 py-1 text-amber-600 font-medium">
-                                    ₹{((parseFloat(row.quantity) || 0) * (parseFloat(row.unit_rate) || 0)).toLocaleString()}
+                                    ₹{((parseFloat(row.quantity) || 0) * (parseFloat(row.unit_rate) || 0)).toLocaleString('en-IN')}
                                   </td>
                                   <td className="px-2 py-1">
                                     <Input 
@@ -5564,14 +5564,14 @@ export default function ProjectDetail() {
                                   className="h-8 w-24 text-right"
                                 />
                               ) : (
-                                `₹${item.unit_rate?.toLocaleString()}`
+                                `₹${item.unit_rate?.toLocaleString('en-IN')}`
                               )}
                             </td>
                             <td className="px-4 py-3 text-right font-semibold text-amber-600">
                               {isEditing ? (
-                                `₹${((parseFloat(editScopeForm.quantity) || 0) * (parseFloat(editScopeForm.unit_rate) || 0)).toLocaleString()}`
+                                `₹${((parseFloat(editScopeForm.quantity) || 0) * (parseFloat(editScopeForm.unit_rate) || 0)).toLocaleString('en-IN')}`
                               ) : (
-                                `₹${item.total_amount?.toLocaleString()}`
+                                `₹${item.total_amount?.toLocaleString('en-IN')}`
                               )}
                             </td>
                             <td className="px-4 py-3 text-center">
@@ -5680,7 +5680,7 @@ export default function ProjectDetail() {
                             className="h-8 text-sm w-28" data-testid="inline-scope-rate" />
                         </td>
                         <td className="px-2 py-2 text-right text-sm font-medium text-amber-700">
-                          ₹{((parseFloat(inlineNewScope.quantity) || 0) * (parseFloat(inlineNewScope.unit_rate) || 0)).toLocaleString()}
+                          ₹{((parseFloat(inlineNewScope.quantity) || 0) * (parseFloat(inlineNewScope.unit_rate) || 0)).toLocaleString('en-IN')}
                         </td>
                         <td className="px-2 py-2"></td>
                         <td className="px-2 py-2">
@@ -5702,7 +5702,7 @@ export default function ProjectDetail() {
                           Project Value (Scope Total):
                         </td>
                         <td className="px-4 py-3 text-right font-bold text-amber-700" data-testid="scope-total-cell">
-                          ₹{(scope_items || []).reduce((s, it) => s + (it.total_amount || 0), 0).toLocaleString()}
+                          ₹{(scope_items || []).reduce((s, it) => s + (it.total_amount || 0), 0).toLocaleString('en-IN')}
                         </td>
                         <td colSpan={canManage ? 3 : 2}></td>
                       </tr>
@@ -6370,7 +6370,7 @@ export default function ProjectDetail() {
                     {/* 1. PROJECT VALUE */}
                     <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">Project Value</p>
-                      <p className="text-base sm:text-xl font-bold text-blue-700 mt-1">₹{totalValue.toLocaleString()}</p>
+                      <p className="text-base sm:text-xl font-bold text-blue-700 mt-1">₹{totalValue.toLocaleString('en-IN')}</p>
                       {!feClientApproved && (
                         <p className="text-[10px] text-amber-700 mt-0.5">Pending client approval</p>
                       )}
@@ -6378,7 +6378,7 @@ export default function ProjectDetail() {
                     {/* 2. TOTAL INCOME — sum of RECEIVED across payment schedule rows */}
                     <div className="bg-emerald-50 rounded-lg p-4 border border-emerald-200" data-testid="total-income-card">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Total Income</p>
-                      <p className="text-base sm:text-xl font-bold text-emerald-700 mt-1">₹{scheduleIncome.toLocaleString()}</p>
+                      <p className="text-base sm:text-xl font-bold text-emerald-700 mt-1">₹{scheduleIncome.toLocaleString('en-IN')}</p>
                       {totalValue > 0 && (
                         <p className="text-[10px] text-emerald-600 mt-0.5">{((scheduleIncome / totalValue) * 100).toFixed(1)}% of value</p>
                       )}
@@ -6386,8 +6386,8 @@ export default function ProjectDetail() {
                     {/* 3. TOTAL EXPENDITURE — material + labour + vendor expenses */}
                     <div className="bg-rose-50 rounded-lg p-4 border border-rose-200" data-testid="total-expenditure-card">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-rose-700">Total Expenditure</p>
-                      <p className="text-base sm:text-xl font-bold text-rose-700 mt-1">₹{(projectExpenseSummary.total_expenses || 0).toLocaleString()}</p>
-                      <p className="text-[10px] text-rose-600 mt-0.5">Paid: ₹{(projectExpenseSummary.total_paid || 0).toLocaleString()}</p>
+                      <p className="text-base sm:text-xl font-bold text-rose-700 mt-1">₹{(projectExpenseSummary.total_expenses || 0).toLocaleString('en-IN')}</p>
+                      <p className="text-[10px] text-rose-600 mt-0.5">Paid: ₹{(projectExpenseSummary.total_paid || 0).toLocaleString('en-IN')}</p>
                     </div>
                     {/* 4. YET TO RECEIVE — sum of Balance across schedule rows (Amount − Received) */}
                     {(() => {
@@ -6398,7 +6398,7 @@ export default function ProjectDetail() {
                           <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-600">Yet To Receive</p>
                           <div className="flex flex-wrap items-end justify-between gap-x-2 mt-1">
                             <p className={`text-base sm:text-xl font-bold ${yetToReceive > 0 ? 'text-amber-700' : 'text-green-600'}`}>
-                              {!isPM && `₹${yetToReceive.toLocaleString()}`}
+                              {!isPM && `₹${yetToReceive.toLocaleString('en-IN')}`}
                             </p>
                             <span className={`text-sm font-semibold ${yetToReceive > 0 ? 'text-amber-600' : 'text-green-600'}`}>{remPct.toFixed(1)}%</span>
                           </div>
@@ -6414,7 +6414,7 @@ export default function ProjectDetail() {
                   <h3 className="text-lg font-bold">Payment Schedule</h3>
                   <p className="text-sm text-gray-500">
                     Milestone payments as % of project value
-                    {user?.role !== 'project_manager' && ` (₹${(summary?.project_value || projectData?.project?.total_value || 0).toLocaleString()})`}
+                    {user?.role !== 'project_manager' && ` (₹${(summary?.project_value || projectData?.project?.total_value || 0).toLocaleString('en-IN')})`}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -6733,7 +6733,7 @@ export default function ProjectDetail() {
                       />
                     </div>
                     <div className="bg-gray-50 rounded-lg p-3 text-sm text-gray-600">
-                      <p>Project Total Value: <span className="font-semibold">₹{projectData?.summary?.total_value?.toLocaleString() || 0}</span></p>
+                      <p>Project Total Value: <span className="font-semibold">₹{projectData?.summary?.total_value?.toLocaleString('en-IN') || 0}</span></p>
                     </div>
                   </div>
                   <DialogFooter>
@@ -6771,8 +6771,8 @@ export default function ProjectDetail() {
                     return (
                       <div className="space-y-3 py-2">
                         <div className="rounded-md bg-amber-50 border border-amber-200 p-3 text-xs space-y-1">
-                          <div className="flex justify-between"><span>Total Project Value</span><span className="font-semibold">₹{totalFE.toLocaleString()}</span></div>
-                          <div className="flex justify-between"><span>Token Advance Collected (Sales)</span><span className="font-semibold text-emerald-700">₹{tokenCollected.toLocaleString()} <span className="text-gray-500">({tokenPct}%)</span></span></div>
+                          <div className="flex justify-between"><span>Total Project Value</span><span className="font-semibold">₹{totalFE.toLocaleString('en-IN')}</span></div>
+                          <div className="flex justify-between"><span>Token Advance Collected (Sales)</span><span className="font-semibold text-emerald-700">₹{tokenCollected.toLocaleString('en-IN')} <span className="text-gray-500">({tokenPct}%)</span></span></div>
                         </div>
                         <div className="space-y-2">
                           <Label htmlFor="adv-stage-name">Stage Name</Label>
@@ -6820,15 +6820,15 @@ export default function ProjectDetail() {
                           <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-1">
                             <div className="flex justify-between">
                               <span>Total Advance @ {pctNum}%</span>
-                              <span className="font-semibold">₹{totalAdvance.toLocaleString()}</span>
+                              <span className="font-semibold">₹{totalAdvance.toLocaleString('en-IN')}</span>
                             </div>
                             <div className="flex justify-between text-gray-600">
                               <span>− Token Collected</span>
-                              <span>− ₹{tokenCollected.toLocaleString()}</span>
+                              <span>− ₹{tokenCollected.toLocaleString('en-IN')}</span>
                             </div>
                             <div className="flex justify-between border-t border-emerald-200 pt-1 mt-1 text-emerald-700 font-semibold">
                               <span>Pending for {advanceDialog.stage_name || 'Stage 01'}</span>
-                              <span>₹{balanceAmt.toLocaleString()} <span className="text-[10px] font-normal">({balancePct}%)</span></span>
+                              <span>₹{balanceAmt.toLocaleString('en-IN')} <span className="text-[10px] font-normal">({balancePct}%)</span></span>
                             </div>
                           </div>
                         )}
@@ -7305,12 +7305,12 @@ export default function ProjectDetail() {
                                         <button
                                           type="button"
                                           className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 hover:bg-amber-200 transition"
-                                          title={`Recompute amount from %: ${stage.percentage}% × ₹${totalValProj.toLocaleString()} = ₹${expectedAmt.toLocaleString()}`}
+                                          title={`Recompute amount from %: ${stage.percentage}% × ₹${totalValProj.toLocaleString('en-IN')} = ₹${expectedAmt.toLocaleString('en-IN')}`}
                                           data-testid={`recompute-amt-${stage.stage_id}`}
                                           onClick={async () => {
                                             try {
                                               await axios.patch(`${API}/payment-stages/${stage.stage_id}`, { percentage: stage.percentage });
-                                              toast.success(`Recomputed: ₹${expectedAmt.toLocaleString()}`);
+                                              toast.success(`Recomputed: ₹${expectedAmt.toLocaleString('en-IN')}`);
                                               fetchData(false);
                                             } catch (e) {
                                               toast.error('Failed to recompute');
@@ -7338,7 +7338,7 @@ export default function ProjectDetail() {
                                       onSave={async (newAmt) => {
                                         try {
                                           await axios.post(`${API}/projects/${projectId}/materialize-advance-stage`, { amount: newAmt });
-                                          toast.success(`Amount set to ₹${newAmt.toLocaleString()}`);
+                                          toast.success(`Amount set to ₹${newAmt.toLocaleString('en-IN')}`);
                                           fetchData(false);
                                         } catch (e) {
                                           toast.error(typeof e.response?.data?.detail === 'string' ? e.response.data.detail : 'Failed to update amount');
@@ -7352,7 +7352,7 @@ export default function ProjectDetail() {
                                       onSave={async (newAmt) => {
                                         try {
                                           await axios.patch(`${API}/payment-stages/${stage.stage_id}`, { amount: newAmt });
-                                          toast.success(`Amount set to ₹${newAmt.toLocaleString()}`);
+                                          toast.success(`Amount set to ₹${newAmt.toLocaleString('en-IN')}`);
                                           fetchData(false);
                                         } catch (e) {
                                           toast.error(typeof e.response?.data?.detail === 'string' ? e.response.data.detail : 'Failed to update amount');
@@ -7360,15 +7360,15 @@ export default function ProjectDetail() {
                                       }}
                                     />
                                   ) : (
-                                    <span>₹{stage.amount?.toLocaleString()}</span>
+                                    <span>₹{stage.amount?.toLocaleString('en-IN')}</span>
                                   )}
                                 </td>
                                 <td className="px-4 py-3 text-right">
-                                  <span className="text-green-600 font-semibold">₹{(stage.amount_received || 0).toLocaleString()}</span>
+                                  <span className="text-green-600 font-semibold">₹{(stage.amount_received || 0).toLocaleString('en-IN')}</span>
                                 </td>
                                 <td className="px-4 py-3 text-right">
                                   <span className={balance > 0 ? 'text-red-600 font-semibold' : 'text-green-600 font-semibold'}>
-                                    ₹{balance.toLocaleString()}
+                                    ₹{balance.toLocaleString('en-IN')}
                                   </span>
                                 </td>
                               </>
@@ -7510,9 +7510,9 @@ export default function ProjectDetail() {
                         </td>
                         {user?.role !== 'project_manager' && (
                           <>
-                            <td className="px-4 py-3 text-right font-bold">₹{(summary.payment_schedule_total || 0).toLocaleString()}</td>
-                            <td className="px-4 py-3 text-right font-bold text-green-600">₹{(summary.payment_received || 0).toLocaleString()}</td>
-                            <td className="px-4 py-3 text-right font-bold text-red-600">₹{((summary.payment_schedule_total || 0) - (summary.payment_received || 0)).toLocaleString()}</td>
+                            <td className="px-4 py-3 text-right font-bold">₹{(summary.payment_schedule_total || 0).toLocaleString('en-IN')}</td>
+                            <td className="px-4 py-3 text-right font-bold text-green-600">₹{(summary.payment_received || 0).toLocaleString('en-IN')}</td>
+                            <td className="px-4 py-3 text-right font-bold text-red-600">₹{((summary.payment_schedule_total || 0) - (summary.payment_received || 0)).toLocaleString('en-IN')}</td>
                           </>
                         )}
                         <td colSpan={canManage ? 2 : 1}></td>
@@ -7644,7 +7644,7 @@ export default function ProjectDetail() {
                                     />
                                   </td>
                                   <td className="px-2 py-1 text-right font-semibold text-emerald-700" data-testid={`addition-total-${idx}`}>
-                                    ₹{rowTotal.toLocaleString()}
+                                    ₹{rowTotal.toLocaleString('en-IN')}
                                   </td>
                                   <td className="px-2 py-1">
                                     <Input
@@ -7669,7 +7669,7 @@ export default function ProjectDetail() {
                               <tr>
                                 <td colSpan={5} className="px-2 py-2 text-right font-bold">Grand Total:</td>
                                 <td className="px-2 py-2 text-right font-bold text-emerald-700" data-testid="addition-grand-total">
-                                  ₹{bulkAdditionRows.reduce((sum, r) => sum + ((parseFloat(r.quantity) || 0) * (parseFloat(r.unit_rate) || 0)), 0).toLocaleString()}
+                                  ₹{bulkAdditionRows.reduce((sum, r) => sum + ((parseFloat(r.quantity) || 0) * (parseFloat(r.unit_rate) || 0)), 0).toLocaleString('en-IN')}
                                 </td>
                                 <td colSpan={2}></td>
                               </tr>
@@ -8162,9 +8162,9 @@ export default function ProjectDetail() {
                             </td>
                             <td className="px-3 py-3 text-right font-semibold">
                               {isEditing ? (
-                                `₹${((parseFloat(editAdditionForm.quantity) || 0) * (parseFloat(editAdditionForm.unit_rate) || 0)).toLocaleString()}`
+                                `₹${((parseFloat(editAdditionForm.quantity) || 0) * (parseFloat(editAdditionForm.unit_rate) || 0)).toLocaleString('en-IN')}`
                               ) : (
-                                `₹${cost.estimated_amount?.toLocaleString()}`
+                                `₹${cost.estimated_amount?.toLocaleString('en-IN')}`
                               )}
                             </td>
                             <td className="px-3 py-3 text-sm text-gray-600 truncate max-w-[180px]" title={isEditing ? '' : (cost.remarks || '')}>
@@ -8427,7 +8427,7 @@ export default function ProjectDetail() {
                             className="h-8 text-sm w-24" data-testid="inline-addition-price" />
                         </td>
                         <td className="px-2 py-2 text-right text-sm font-medium text-amber-700">
-                          ₹{((parseFloat(inlineNewAddition.qty) || 0) * (parseFloat(inlineNewAddition.price) || 0)).toLocaleString()}
+                          ₹{((parseFloat(inlineNewAddition.qty) || 0) * (parseFloat(inlineNewAddition.price) || 0)).toLocaleString('en-IN')}
                         </td>
                         <td className="px-2 py-2 text-xs text-gray-400">—</td>
                         <td className="px-2 py-2 text-xs text-gray-400">—</td>
@@ -8449,11 +8449,11 @@ export default function ProjectDetail() {
                     <tfoot className="bg-cyan-50 border-t-2">
                       <tr>
                         <td colSpan="6" className="px-4 py-3 text-right font-bold">Total:</td>
-                        <td className="px-3 py-3 text-right font-bold">₹{t.total.toLocaleString()}</td>
+                        <td className="px-3 py-3 text-right font-bold">₹{t.total.toLocaleString('en-IN')}</td>
                         <td colSpan={canManage ? 3 : 2} className="px-3 py-3 text-right text-xs text-gray-600">
-                          <span className="text-green-700">Received ₹{t.received.toLocaleString()}</span>
+                          <span className="text-green-700">Received ₹{t.received.toLocaleString('en-IN')}</span>
                           <span className="mx-2 text-gray-300">·</span>
-                          <span className={t.balance > 0 ? 'text-red-600' : 'text-green-600'}>Balance ₹{t.balance.toLocaleString()}</span>
+                          <span className={t.balance > 0 ? 'text-red-600' : 'text-green-600'}>Balance ₹{t.balance.toLocaleString('en-IN')}</span>
                         </td>
                       </tr>
                     </tfoot>
@@ -8558,7 +8558,7 @@ export default function ProjectDetail() {
                               <tr>
                                 <td colSpan={3} className="px-2 py-2 text-right font-bold">Grand Deduction:</td>
                                 <td className="px-2 py-2 text-right font-bold text-red-700" data-testid="deduction-grand-total">
-                                  ₹{bulkDeductionRows.reduce((sum, r) => sum + (parseFloat(r.amount) || 0), 0).toLocaleString()}
+                                  ₹{bulkDeductionRows.reduce((sum, r) => sum + (parseFloat(r.amount) || 0), 0).toLocaleString('en-IN')}
                                 </td>
                                 <td></td>
                               </tr>
@@ -8768,7 +8768,7 @@ export default function ProjectDetail() {
                                     className="h-8 text-sm w-24" data-testid="inline-deduction-price" />
                                 </td>
                                 <td className="px-2 py-2 text-right text-sm font-medium text-orange-700">
-                                  -₹{((parseFloat(inlineNewDeduction.qty) || 0) * (parseFloat(inlineNewDeduction.price) || 0)).toLocaleString()}
+                                  -₹{((parseFloat(inlineNewDeduction.qty) || 0) * (parseFloat(inlineNewDeduction.price) || 0)).toLocaleString('en-IN')}
                                 </td>
                                 <td className="px-2 py-2">
                                   <Input placeholder="Remarks…" value={inlineNewDeduction.remarks || ''}
@@ -12224,7 +12224,7 @@ export default function ProjectDetail() {
                 <div className="text-right shrink-0">
                   <p className="text-xs text-gray-500 mb-0.5">Amount</p>
                   <p className="font-bold text-amber-700">
-                    ₹{(reqPayDialog.stage ? (reqPayDialog.stage.amount - (reqPayDialog.stage.amount_received || 0)) : 0).toLocaleString()}
+                    ₹{(reqPayDialog.stage ? (reqPayDialog.stage.amount - (reqPayDialog.stage.amount_received || 0)) : 0).toLocaleString('en-IN')}
                   </p>
                 </div>
               </div>

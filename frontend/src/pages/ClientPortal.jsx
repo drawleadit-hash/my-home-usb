@@ -983,15 +983,15 @@ export default function ClientPortal() {
                         </div>
                         <div className="bg-gray-50 rounded p-1.5">
                           <p className="text-[9px] text-gray-400 uppercase">Amount</p>
-                          <p className="text-xs font-semibold">₹{(stage.amount || 0).toLocaleString()}</p>
+                          <p className="text-xs font-semibold">₹{(stage.amount || 0).toLocaleString('en-IN')}</p>
                         </div>
                         <div className="bg-green-50 rounded p-1.5">
                           <p className="text-[9px] text-gray-400 uppercase">Received</p>
-                          <p className="text-xs font-semibold text-green-700">₹{(stage.amount_received || 0).toLocaleString()}</p>
+                          <p className="text-xs font-semibold text-green-700">₹{(stage.amount_received || 0).toLocaleString('en-IN')}</p>
                         </div>
                         <div className={`rounded p-1.5 ${stageBalance > 0 ? 'bg-orange-50' : 'bg-green-50'}`}>
                           <p className="text-[9px] text-gray-400 uppercase">Balance</p>
-                          <p className={`text-xs font-semibold ${stageBalance > 0 ? 'text-orange-600' : 'text-green-600'}`}>₹{stageBalance.toLocaleString()}</p>
+                          <p className={`text-xs font-semibold ${stageBalance > 0 ? 'text-orange-600' : 'text-green-600'}`}>₹{stageBalance.toLocaleString('en-IN')}</p>
                         </div>
                       </div>
                     </div>
@@ -999,13 +999,13 @@ export default function ClientPortal() {
                 })}
                 <div className="p-3 bg-amber-50">
                   <div className="flex items-center justify-between text-xs font-bold mb-1">
-                    <span>Total Amount</span><span>₹{totalScheduled.toLocaleString()}</span>
+                    <span>Total Amount</span><span>₹{totalScheduled.toLocaleString('en-IN')}</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-bold text-green-600 mb-1">
-                    <span>Total Received</span><span>₹{totalReceived.toLocaleString()}</span>
+                    <span>Total Received</span><span>₹{totalReceived.toLocaleString('en-IN')}</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-bold text-orange-600">
-                    <span>Balance</span><span>₹{balance.toLocaleString()}</span>
+                    <span>Balance</span><span>₹{balance.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               </div>
@@ -1049,11 +1049,11 @@ export default function ClientPortal() {
                               )}
                             </td>
                             <td className="px-4 py-3 text-right">{stage.percentage || 0}%</td>
-                            <td className="px-4 py-3 text-right font-semibold">₹{(stage.amount || 0).toLocaleString()}</td>
-                            <td className="px-4 py-3 text-right text-green-600 font-semibold">₹{(stage.amount_received || 0).toLocaleString()}</td>
+                            <td className="px-4 py-3 text-right font-semibold">₹{(stage.amount || 0).toLocaleString('en-IN')}</td>
+                            <td className="px-4 py-3 text-right text-green-600 font-semibold">₹{(stage.amount_received || 0).toLocaleString('en-IN')}</td>
                             <td className="px-4 py-3 text-right">
                               <span className={stageBalance > 0 ? 'text-orange-600 font-semibold' : 'text-green-600 font-semibold'}>
-                                ₹{stageBalance.toLocaleString()}
+                                ₹{stageBalance.toLocaleString('en-IN')}
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center">
@@ -1074,9 +1074,9 @@ export default function ClientPortal() {
                     <tfoot className="bg-amber-50 border-t-2">
                       <tr>
                         <td colSpan="3" className="px-4 py-3 text-right font-bold">Totals:</td>
-                        <td className="px-4 py-3 text-right font-bold">₹{totalScheduled.toLocaleString()}</td>
-                        <td className="px-4 py-3 text-right font-bold text-green-600">₹{totalReceived.toLocaleString()}</td>
-                        <td className="px-4 py-3 text-right font-bold text-orange-600">₹{balance.toLocaleString()}</td>
+                        <td className="px-4 py-3 text-right font-bold">₹{totalScheduled.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right font-bold text-green-600">₹{totalReceived.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right font-bold text-orange-600">₹{balance.toLocaleString('en-IN')}</td>
                         <td></td>
                       </tr>
                     </tfoot>
@@ -1347,7 +1347,7 @@ export default function ClientPortal() {
                       <td className="px-4 py-3 text-sm">{idx + 1}</td>
                       <td className="px-4 py-3 font-medium">{ded.description || ded.name || 'Deduction'}</td>
                       <td className="px-4 py-3 text-sm text-gray-600">{ded.remarks || '-'}</td>
-                      <td className="px-4 py-3 text-right font-semibold text-rose-600">- ₹{(ded.amount || 0).toLocaleString()}</td>
+                      <td className="px-4 py-3 text-right font-semibold text-rose-600">- ₹{(ded.amount || 0).toLocaleString('en-IN')}</td>
                       <td className="px-4 py-3 text-center print:hidden">
                         <div className="flex items-center justify-center gap-2 flex-wrap">
                           {isPending && (
@@ -1731,8 +1731,8 @@ export default function ClientPortal() {
                           <td className="px-4 py-3 font-medium">{item.item_name}</td>
                           <td className="px-4 py-3 text-right">{item.quantity}</td>
                           <td className="px-4 py-3">{item.unit}</td>
-                          <td className="px-4 py-3 text-right">₹{(item.unit_rate || 0).toLocaleString()}</td>
-                          <td className="px-4 py-3 text-right font-semibold">₹{(item.total_amount || 0).toLocaleString()}</td>
+                          <td className="px-4 py-3 text-right">₹{(item.unit_rate || 0).toLocaleString('en-IN')}</td>
+                          <td className="px-4 py-3 text-right font-semibold">₹{(item.total_amount || 0).toLocaleString('en-IN')}</td>
                         </tr>
                       ))
                     )}
@@ -1742,7 +1742,7 @@ export default function ClientPortal() {
                       <tr>
                         <td colSpan="5" className="px-4 py-3 text-right font-bold">Total Scope Value:</td>
                         <td className="px-4 py-3 text-right font-bold">
-                          ₹{scopeItems.reduce((sum, item) => sum + (item.total_amount || 0), 0).toLocaleString()}
+                          ₹{scopeItems.reduce((sum, item) => sum + (item.total_amount || 0), 0).toLocaleString('en-IN')}
                         </td>
                       </tr>
                     </tfoot>
@@ -1786,7 +1786,7 @@ export default function ClientPortal() {
               ) : (
                 <div className="space-y-3" data-testid="client-documents-list">
                   {documents.map((doc) => {
-                    const sizeKb = doc.size ? `${Math.round(doc.size / 1024).toLocaleString()} KB` : null;
+                    const sizeKb = doc.size ? `${Math.round(doc.size / 1024).toLocaleString('en-IN')} KB` : null;
                     // db.files-backed rows expose a `source: 'files'` flag and use the
                     // /files/{id}/download endpoint; legacy db.documents rows use /files/{id}.
                     const href = doc.source === 'files'

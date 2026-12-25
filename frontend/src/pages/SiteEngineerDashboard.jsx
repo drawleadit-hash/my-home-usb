@@ -3038,12 +3038,12 @@ export default function SiteEngineerDashboard() {
                     <div>
                       <p className="text-sm text-gray-500">Available Balance</p>
                       <p className="text-xl font-bold text-green-600">
-                        ₹{(selectedPettyCash.amount_issued - selectedPettyCash.amount_spent).toLocaleString()}
+                        ₹{(selectedPettyCash.amount_issued - selectedPettyCash.amount_spent).toLocaleString('en-IN')}
                       </p>
                     </div>
                     <div className="text-right">
                       <p className="text-sm text-gray-500">Total Issued</p>
-                      <p className="font-semibold">₹{selectedPettyCash.amount_issued?.toLocaleString()}</p>
+                      <p className="font-semibold">₹{selectedPettyCash.amount_issued?.toLocaleString('en-IN')}</p>
                     </div>
                   </div>
                 </CardContent>

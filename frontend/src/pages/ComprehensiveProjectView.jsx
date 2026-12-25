@@ -179,7 +179,7 @@ export default function ComprehensiveProjectView() {
     if (amount >= 100000) {
       return `₹${(amount / 100000).toFixed(2)}L`;
     }
-    return `₹${amount?.toLocaleString() || 0}`;
+    return `₹${amount?.toLocaleString('en-IN') || 0}`;
   };
 
   const canManage = user?.role === 'super_admin' || user?.role === 'project_manager' || user?.role === 'accountant';
@@ -435,8 +435,8 @@ export default function ComprehensiveProjectView() {
                           <td className="px-4 py-3"><Badge variant="outline">{item.category}</Badge></td>
                           <td className="px-4 py-3 text-right">{item.quantity}</td>
                           <td className="px-4 py-3 text-right">{item.unit}</td>
-                          <td className="px-4 py-3 text-right">₹{item.unit_rate?.toLocaleString()}</td>
-                          <td className="px-4 py-3 text-right font-semibold">₹{item.total_cost?.toLocaleString()}</td>
+                          <td className="px-4 py-3 text-right">₹{item.unit_rate?.toLocaleString('en-IN')}</td>
+                          <td className="px-4 py-3 text-right font-semibold">₹{item.total_cost?.toLocaleString('en-IN')}</td>
                         </tr>
                       ))
                     )}
@@ -445,7 +445,7 @@ export default function ComprehensiveProjectView() {
                     <tfoot className="bg-amber-50 border-t-2">
                       <tr>
                         <td colSpan="6" className="px-4 py-3 text-right font-bold">Total BOQ Value:</td>
-                        <td className="px-4 py-3 text-right font-bold text-amber-600">₹{summary.boq_total?.toLocaleString()}</td>
+                        <td className="px-4 py-3 text-right font-bold text-amber-600">₹{summary.boq_total?.toLocaleString('en-IN')}</td>
                       </tr>
                     </tfoot>
                   )}
@@ -561,7 +561,7 @@ export default function ComprehensiveProjectView() {
                             <td className="px-4 py-3 text-sm">{index + 1}</td>
                             <td className="px-4 py-3 font-medium">{stage.stage_name}</td>
                             <td className="px-4 py-3 text-right">{stage.percentage}%</td>
-                            <td className="px-4 py-3 text-right font-semibold">₹{stage.amount?.toLocaleString()}</td>
+                            <td className="px-4 py-3 text-right font-semibold">₹{stage.amount?.toLocaleString('en-IN')}</td>
                             <td className="px-4 py-3 text-right">
                               {isEditing ? (
                                 <NumericInput
@@ -571,12 +571,12 @@ export default function ComprehensiveProjectView() {
                                   onBlur={(e) => handleUpdatePaymentStage(stage.stage_id, { amount_received: parseFloat(e.target.value) || 0 })}
                                 />
                               ) : (
-                                <span className="text-green-600">₹{(stage.amount_received || 0).toLocaleString()}</span>
+                                <span className="text-green-600">₹{(stage.amount_received || 0).toLocaleString('en-IN')}</span>
                               )}
                             </td>
                             <td className="px-4 py-3 text-right">
                               <span className={balance > 0 ? 'text-red-600' : 'text-green-600'}>
-                                ₹{balance.toLocaleString()}
+                                ₹{balance.toLocaleString('en-IN')}
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center">
@@ -621,9 +621,9 @@ export default function ComprehensiveProjectView() {
                     <tfoot className="bg-green-50 border-t-2">
                       <tr>
                         <td colSpan="3" className="px-4 py-3 text-right font-bold">Totals:</td>
-                        <td className="px-4 py-3 text-right font-bold">₹{summary.payment_schedule_total?.toLocaleString()}</td>
-                        <td className="px-4 py-3 text-right font-bold text-green-600">₹{summary.payment_schedule_received?.toLocaleString()}</td>
-                        <td className="px-4 py-3 text-right font-bold text-red-600">₹{summary.payment_schedule_balance?.toLocaleString()}</td>
+                        <td className="px-4 py-3 text-right font-bold">₹{summary.payment_schedule_total?.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right font-bold text-green-600">₹{summary.payment_schedule_received?.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right font-bold text-red-600">₹{summary.payment_schedule_balance?.toLocaleString('en-IN')}</td>
                         <td colSpan={canManage ? 3 : 2}></td>
                       </tr>
                     </tfoot>
@@ -709,7 +709,7 @@ export default function ComprehensiveProjectView() {
                           <tr key={cost.cost_id} data-testid={`cost-row-${cost.cost_id}`} className="hover:bg-gray-50">
                             <td className="px-4 py-3 text-sm">{index + 1}</td>
                             <td className="px-4 py-3 font-medium">{cost.description}</td>
-                            <td className="px-4 py-3 text-right font-semibold">₹{cost.estimated_amount?.toLocaleString()}</td>
+                            <td className="px-4 py-3 text-right font-semibold">₹{cost.estimated_amount?.toLocaleString('en-IN')}</td>
                             <td className="px-4 py-3 text-right">
                               {isEditing ? (
                                 <NumericInput
@@ -719,7 +719,7 @@ export default function ComprehensiveProjectView() {
                                   onBlur={(e) => handleUpdateAdditionalCost(cost.cost_id, { actual_amount: parseFloat(e.target.value) || 0 })}
                                 />
                               ) : (
-                                <span className="text-orange-600">₹{(cost.actual_amount || 0).toLocaleString()}</span>
+                                <span className="text-orange-600">₹{(cost.actual_amount || 0).toLocaleString('en-IN')}</span>
                               )}
                             </td>
                             <td className="px-4 py-3 text-right">
@@ -731,12 +731,12 @@ export default function ComprehensiveProjectView() {
                                   onBlur={(e) => handleUpdateAdditionalCost(cost.cost_id, { income_received: parseFloat(e.target.value) || 0 })}
                                 />
                               ) : (
-                                <span className="text-green-600">₹{(cost.income_received || 0).toLocaleString()}</span>
+                                <span className="text-green-600">₹{(cost.income_received || 0).toLocaleString('en-IN')}</span>
                               )}
                             </td>
                             <td className="px-4 py-3 text-right">
                               <span className={balance > 0 ? 'text-red-600' : 'text-green-600'}>
-                                ₹{balance.toLocaleString()}
+                                ₹{balance.toLocaleString('en-IN')}
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center">
@@ -776,10 +776,10 @@ export default function ComprehensiveProjectView() {
                     <tfoot className="bg-cyan-50 border-t-2">
                       <tr>
                         <td colSpan="2" className="px-4 py-3 text-right font-bold">Totals:</td>
-                        <td className="px-4 py-3 text-right font-bold">₹{summary.additional_estimated?.toLocaleString()}</td>
-                        <td className="px-4 py-3 text-right font-bold text-orange-600">₹{summary.additional_actual?.toLocaleString()}</td>
-                        <td className="px-4 py-3 text-right font-bold text-green-600">₹{summary.additional_income?.toLocaleString()}</td>
-                        <td className="px-4 py-3 text-right font-bold text-red-600">₹{summary.additional_balance?.toLocaleString()}</td>
+                        <td className="px-4 py-3 text-right font-bold">₹{summary.additional_estimated?.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right font-bold text-orange-600">₹{summary.additional_actual?.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right font-bold text-green-600">₹{summary.additional_income?.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-right font-bold text-red-600">₹{summary.additional_balance?.toLocaleString('en-IN')}</td>
                         <td colSpan={canManage ? 2 : 1}></td>
                       </tr>
                     </tfoot>

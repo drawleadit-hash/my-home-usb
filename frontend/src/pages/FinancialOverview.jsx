@@ -47,10 +47,10 @@ const formatCurrency = (value) => {
   if (value >= 10000000) return `₹${(value / 10000000).toFixed(2)} Cr`;
   if (value >= 100000) return `₹${(value / 100000).toFixed(2)} L`;
   if (value >= 1000) return `₹${(value / 1000).toFixed(1)} K`;
-  return `₹${value.toLocaleString()}`;
+  return `₹${value.toLocaleString('en-IN')}`;
 };
 
-const formatFullCurrency = (value) => `₹${value.toLocaleString()}`;
+const formatFullCurrency = (value) => `₹${value.toLocaleString('en-IN')}`;
 
 export default function FinancialOverview() {
   const [user, setUser] = useState(null);

@@ -559,7 +559,7 @@ export default function MaterialReceipt() {
                 <div><p className="text-xs text-gray-500">Material</p><p className="font-semibold">{viewOrder.material_name}</p></div>
                 <div><p className="text-xs text-gray-500">Quantity</p><p className="font-semibold">{viewOrder.quantity} {viewOrder.unit}</p></div>
                 <div><p className="text-xs text-gray-500">Vendor</p><p className="font-semibold">{viewOrder.vendor_name}</p></div>
-                <div><p className="text-xs text-gray-500">Total Amount</p><p className="font-semibold">Rs. {viewOrder.total_amount?.toLocaleString()}</p></div>
+                <div><p className="text-xs text-gray-500">Total Amount</p><p className="font-semibold">Rs. {viewOrder.total_amount?.toLocaleString('en-IN')}</p></div>
                 <div><p className="text-xs text-gray-500">Vehicle Number</p><p className="font-semibold">{viewOrder.vehicle_number || '-'}</p></div>
                 <div><p className="text-xs text-gray-500">Driver Phone</p><p className="font-semibold">{viewOrder.driver_phone || '-'}</p></div>
               </div>

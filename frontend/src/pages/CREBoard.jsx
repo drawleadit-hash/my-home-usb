@@ -2223,7 +2223,7 @@ export default function CREBoard() {
                   <h4 className="font-semibold text-foreground flex items-center gap-2 mb-2"><FileText className="h-4 w-4" />Rough Estimate Reference</h4>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
                     <div><p className="text-xs text-purple-600">Project</p><p className="font-medium">{selectedDealRE.project_name}</p></div>
-                    <div><p className="text-xs text-purple-600">Area</p><p className="font-medium">{selectedDealRE.sqft?.toLocaleString()} sqft</p></div>
+                    <div><p className="text-xs text-purple-600">Area</p><p className="font-medium">{selectedDealRE.sqft?.toLocaleString('en-IN')} sqft</p></div>
                     <div><p className="text-xs text-purple-600">Timeline</p><p className="font-medium">{selectedDealRE.handover_months || 12} months</p></div>
                     <div><p className="text-xs text-purple-600">Value</p><p className="font-bold text-purple-700">{formatCurrency(selectedDealRE.estimated_total)}</p></div>
                   </div>
