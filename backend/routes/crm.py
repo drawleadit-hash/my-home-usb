@@ -643,7 +643,7 @@ async def get_pre_sales_leads(
             if not pre_sales_team:
                 # Fallback: get all pre_sales users
                 ps_users = await db.users.find(
-                    {"role": "pre_sales", "is_active": True},
+                    {"role": "pre_sales", "is_active": {"$ne": False}},
                     {"_id": 0, "user_id": 1}
                 ).to_list(50)
                 pre_sales_team = [u["user_id"] for u in ps_users]
