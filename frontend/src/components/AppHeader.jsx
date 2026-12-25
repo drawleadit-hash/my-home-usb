@@ -379,6 +379,12 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
   const userName = effectiveUser?.name || '';
   const initials = initialsOf(userName) || <UserCircle className="h-4 w-4" />;
   const goHome = () => navigate(navItems[0]?.path || '/dashboard');
+  // backTo is a path, or -1 for the previous page. With no previous page in the
+  // app (opened from a link or a new tab), -1 goes to the role's home instead.
+  const goBack = () => {
+    if (backTo === -1 && !(window.history.state?.idx > 0)) goHome();
+    else navigate(backTo);
+  };
 
   // Offset the page for the fixed desktop sidebar (see index.css). Removal is
   // deferred so a page → page navigation (old header unmounts, new one
@@ -707,7 +713,7 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => navigate(backTo)}
+                  onClick={goBack}
                   className="h-8 shrink-0 gap-1 rounded-full px-3 text-xs"
                   data-testid="app-header-back-btn"
                 >
