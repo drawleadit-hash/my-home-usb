@@ -108,7 +108,7 @@ export default function Notifications() {
       return '/site-engineer?tab=sitevisits';
     }
     const text = `${notif.title || ''} ${notif.message || ''}`.toLowerCase();
-    if (/petty cash request:/.test(text) && ['project_manager', 'super_admin'].includes(user?.role)) {
+    if (/petty cash request:/.test(text) && ['project_manager', 'associate_pm', 'super_admin'].includes(user?.role)) {
       return '/pm-dashboard?tab=requests&sub=petty_cash';
     }
     if (/petty cash approved by/.test(text) && ['accountant', 'super_admin'].includes(user?.role)) {

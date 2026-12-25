@@ -90,6 +90,11 @@ const OTHER_ROLES = {
     { label: 'Alerts', icon: Bell, path: '/notifications' },
     { label: 'Profile', icon: User, path: '/profile' },
   ],
+  associate_pm: [
+    { label: 'Petty Cash', icon: Wallet, path: '/pm-dashboard' },
+    { label: 'Alerts', icon: Bell, path: '/notifications' },
+    { label: 'Profile', icon: User, path: '/profile' },
+  ],
   planning: [
     { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
     { label: 'Planning', icon: Calculator, path: '/planning-board' },

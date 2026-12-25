@@ -3265,13 +3265,13 @@ async def request_petty_cash(data: PettyCashRequestCreate, user: User = Depends(
     
     # Notify all PMs. Older accounts have no is_active field; login treats those
     # as active, so only skip users explicitly switched off.
-    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "role": 1}).to_list(100)
+    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for pm in pms:
-        # Only Project Managers can open the PM dashboard.
-        link = "/pm-dashboard?tab=requests&sub=petty_cash" if pm.get("role") == "project_manager" else None
+        if pm["user_id"] == user.user_id:
+            continue
         await create_notification(
             pm["user_id"], f"Petty cash request: ₹{data.amount:,.0f} by {user.name}",
-            title="Petty Cash Request", link=link,
+            title="Petty Cash Request", link="/pm-dashboard?tab=requests&sub=petty_cash",
         )
     
     return petty_cash
@@ -3688,6 +3688,36 @@ async def send_petty_cash_for_correction(petty_cash_id: str, data: PettyCashCorr
 
 # ============ PETTY CASH - PM APPROVAL ============
 
+async def _pm_review_scope(user_id: str, role: str):
+    """Whose petty cash a PM / Associate PM reviews, as (project_ids, engineer_ids).
+
+    Covers the project's `team` and people added through "Assign Team", which
+    are stored only in `site_engineer_assignments`.
+    """
+    mine: List[Dict[str, Any]] = [
+        {"team.project_manager": user_id}, {"team.associate_pm": user_id}, {"assigned_pm": user_id},
+    ]
+    if role == "associate_pm":
+        assigned = await db.site_engineer_assignments.distinct("project_id", {"user_id": user_id, "is_active": True})
+        mine.append({"project_id": {"$in": assigned}})
+    projects = await db.projects.find({"$or": mine}, {"_id": 0, "project_id": 1, "team": 1}).to_list(None)
+    project_ids = [p["project_id"] for p in projects if p.get("project_id")]
+    engineer_ids = {
+        (p.get("team") or {}).get(k) for p in projects for k in ("site_engineer", "sr_site_engineer", "associate_pm")
+    }
+    if project_ids:
+        engineer_ids.update(await db.site_engineer_assignments.distinct(
+            "user_id", {"project_id": {"$in": project_ids}, "is_active": True}
+        ))
+    return project_ids, engineer_ids - {None, ""}
+
+
+def _block_own_petty_cash_review(user: User, raised_by: Optional[str]) -> None:
+    """Associate PMs can raise petty cash too; someone else must review theirs."""
+    if user.role == UserRole.ASSOCIATE_PM and raised_by == user.user_id:
+        raise HTTPException(status_code=403, detail="You cannot review your own petty cash. Another PM must do it.")
+
+
 @router.get("/pm/petty-cash-requests")
 async def get_petty_cash_for_pm(user: User = Depends(get_current_user)):
     """PM gets pending petty cash requests for approval.
@@ -3704,28 +3734,8 @@ async def get_petty_cash_for_pm(user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Only PM can access this")
     query: Dict[str, Any] = {"status": {"$in": ["requested", "pm_approved", "accountant_processing", "payment_done", "acknowledged"]}}
     if user.role in (UserRole.PROJECT_MANAGER, UserRole.ASSOCIATE_PM):
-        team_projects = await db.projects.find(
-            {"$or": [
-                {"team.project_manager": user.user_id},
-                {"team.associate_pm": user.user_id},
-                {"assigned_pm": user.user_id},
-            ]},
-            {"_id": 0, "project_id": 1, "team": 1}
-        ).to_list(None)
-        project_ids = [p["project_id"] for p in team_projects if p.get("project_id")]
-        team_se_ids = set()
-        for p in team_projects:
-            t = p.get("team") or {}
-            for k in ("site_engineer", "sr_site_engineer", "associate_pm"):
-                v = t.get(k)
-                if v:
-                    team_se_ids.add(v)
-        # Engineers added through "Assign Team" are stored only as assignments,
-        # not on the project's team.
-        if project_ids:
-            team_se_ids.update(await db.site_engineer_assignments.distinct(
-                "user_id", {"project_id": {"$in": project_ids}, "is_active": True}
-            ))
+        query["requested_by"] = {"$ne": user.user_id}  # nobody reviews their own request
+        project_ids, team_se_ids = await _pm_review_scope(user.user_id, user.role)
         if project_ids or team_se_ids:
             or_clause: List[Dict[str, Any]] = []
             if project_ids:
@@ -3746,6 +3756,7 @@ async def pm_approve_petty_cash(petty_cash_id: str, request: Request, user: User
     pc = await db.petty_cash.find_one({"petty_cash_id": petty_cash_id})
     if not pc:
         raise HTTPException(status_code=404, detail="Not found")
+    _block_own_petty_cash_review(user, pc.get("requested_by"))
     if pc["status"] != "requested":
         raise HTTPException(status_code=400, detail=f"Cannot approve - current status is {pc['status']}")
     data = {}
@@ -3780,6 +3791,7 @@ async def pm_reject_petty_cash(petty_cash_id: str, request: Request, user: User 
     pc = await db.petty_cash.find_one({"petty_cash_id": petty_cash_id})
     if not pc:
         raise HTTPException(status_code=404, detail="Not found")
+    _block_own_petty_cash_review(user, pc.get("requested_by"))
     if pc.get("status") != "requested":
         raise HTTPException(status_code=400, detail=f"Cannot reject - current status is {pc.get('status')}")
     data = {}
@@ -4085,24 +4097,17 @@ async def _notify_pms_of_expense(record: Dict[str, Any]) -> None:
         {"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1, "role": 1},
     ).to_list(100)
-    projects = await db.projects.find({}, {"_id": 0, "team": 1, "assigned_pm": 1}).to_list(None)
-    engineers_by_pm: Dict[str, set] = {}
-    for p in projects:
-        team = p.get("team") or {}
-        engineers = {team.get(k) for k in ("site_engineer", "sr_site_engineer", "associate_pm")} - {None, ""}
-        for pm_id in {team.get("project_manager"), team.get("associate_pm"), p.get("assigned_pm")} - {None, ""}:
-            engineers_by_pm.setdefault(pm_id, set()).update(engineers)
-
     message = f"₹{record['total_amount']:,.0f} expense recorded by {record['recorded_by_name']}"
     if record.get("project_name"):
         message += f" for {record['project_name']}"
     message += " is waiting for your approval"
     for pm in pms:
-        engineers = engineers_by_pm.get(pm["user_id"])
-        if pm["user_id"] == record["recorded_by"] or (engineers and record["recorded_by"] not in engineers):
+        if pm["user_id"] == record["recorded_by"]:
             continue
-        # Only Project Managers can open the PM dashboard.
-        link = "/pm-dashboard?tab=requests&sub=petty_cash&view=record_expense" if pm["role"] == "project_manager" else None
+        _, engineers = await _pm_review_scope(pm["user_id"], pm["role"])
+        if engineers and record["recorded_by"] not in engineers:
+            continue
+        link = "/pm-dashboard?tab=requests&sub=petty_cash&view=record_expense"
         await create_notification(pm["user_id"], message, title="Petty Cash Expense", link=link)
 
 
@@ -4798,24 +4803,10 @@ async def get_pm_recorded_expenses(user: User = Depends(get_current_user)):
     query: Dict[str, Any] = {"source": {"$in": se_sources}}
 
     if user.role in (UserRole.PROJECT_MANAGER, UserRole.ASSOCIATE_PM):
-        team_projects = await db.projects.find(
-            {"$or": [
-                {"team.project_manager": user.user_id},
-                {"team.associate_pm": user.user_id},
-                {"assigned_pm": user.user_id},
-            ]},
-            {"_id": 0, "team": 1}
-        ).to_list(None)
-        # Collect SE user_ids from those teams
-        team_se_ids = set()
-        for p in team_projects:
-            t = p.get("team") or {}
-            for k in ("site_engineer", "sr_site_engineer", "associate_pm"):
-                v = t.get(k)
-                if v:
-                    team_se_ids.add(v)
+        query["recorded_by"] = {"$ne": user.user_id}  # nobody reviews their own expense
+        _, team_se_ids = await _pm_review_scope(user.user_id, user.role)
         if team_se_ids:
-            query["recorded_by"] = {"$in": list(team_se_ids)}
+            query["recorded_by"]["$in"] = list(team_se_ids)
         # else: no team mapping yet — show everything so the PM can still work
 
     rows = await db.recorded_expenses.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
@@ -4849,6 +4840,7 @@ async def pm_approve_recorded_expense(expense_id: str, payload: RecordedExpenseR
     exp = await db.recorded_expenses.find_one({"expense_id": expense_id}, {"_id": 0})
     if not exp:
         raise HTTPException(status_code=404, detail="Recorded expense not found")
+    _block_own_petty_cash_review(user, exp.get("recorded_by"))
     if (exp.get("status") or "").lower() not in ("recorded", "pm_rejected", ""):
         raise HTTPException(status_code=400, detail=f"Cannot approve from status '{exp.get('status')}'")
 
@@ -4903,6 +4895,7 @@ async def pm_reject_recorded_expense(expense_id: str, payload: RecordedExpenseRe
     exp = await db.recorded_expenses.find_one({"expense_id": expense_id}, {"_id": 0})
     if not exp:
         raise HTTPException(status_code=404, detail="Recorded expense not found")
+    _block_own_petty_cash_review(user, exp.get("recorded_by"))
     # Once the Accountant has approved, the amount is spent from the bucket;
     # rejecting here would leave it deducted for an expense that no longer counts.
     if (exp.get("status") or "").lower() not in ("recorded", "pm_rejected", ""):

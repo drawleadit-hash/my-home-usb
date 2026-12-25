@@ -85,10 +85,21 @@ export default function PMDashboard() {
     try {
       if (showLoader) setLoading(true);
       const userRes = await axios.get(`${API}/auth/me`);
-      if (!['project_manager', 'super_admin'].includes(userRes.data.role)) {
+      if (!['project_manager', 'associate_pm', 'super_admin'].includes(userRes.data.role)) {
         toast.error('Access denied'); window.location.href = '/dashboard'; return;
       }
       setUser(userRes.data);
+
+      // Associate PMs only review petty cash here; the other queues are PM-only.
+      if (userRes.data.role === 'associate_pm') {
+        const [pcRes, expRes] = await Promise.allSettled([
+          axios.get(`${API}/pm/petty-cash-requests`),
+          axios.get(`${API}/pm/recorded-expenses`)
+        ]);
+        if (pcRes.status === 'fulfilled') setPettyCashRequests(pcRes.value.data || []);
+        if (expRes.status === 'fulfilled') setRecordedExpenses(expRes.value.data || []);
+        return;
+      }
 
       const [projRes, matReqRes, labReqRes, rabReqRes, teamRes, stagesRes, pcRes, expRes] = await Promise.allSettled([
         axios.get(`${API}/pm/projects`),
@@ -333,6 +344,22 @@ export default function PMDashboard() {
     : dlrDprRows;
 
   if (loading && !user) return <div className="min-h-screen bg-gray-50"><div className="max-w-7xl mx-auto px-4 py-8"><div className="bg-white rounded-lg border p-8 animate-pulse"><div className="h-6 bg-gray-200 rounded w-48" /></div></div></div>;
+
+  if (user?.role === 'associate_pm') return (
+    <div className="min-h-screen bg-gray-50" data-testid="associate-pm-dashboard">
+      <AppHeader user={user} />
+      <div className="max-w-7xl mx-auto px-4 py-4 pb-24 sm:px-6">
+        <h1 className="mb-3 text-lg font-semibold text-gray-900">Petty Cash Approvals<CountBadge count={pendingPcCount} /></h1>
+        <PMPettyCashTabs
+          pettyCashRequests={pettyCashRequests}
+          recordedExpenses={recordedExpenses}
+          initialView={linkParams.get('view')}
+          onRefresh={() => fetchData(false)}
+        />
+      </div>
+      <MobileBottomNav user={user} />
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-gray-50" data-testid="pm-dashboard">

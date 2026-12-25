@@ -62,6 +62,9 @@ const ROLE_NAV = {
   project_manager: [
     { label: 'Dashboard', path: '/pm-dashboard' },
   ],
+  associate_pm: [
+    { label: 'Petty Cash', path: '/pm-dashboard' },
+  ],
   planning: [
     { label: 'Planning Board', path: '/planning-board' },
     { label: 'Projects', path: '/projects' },
