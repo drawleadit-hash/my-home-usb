@@ -2,32 +2,38 @@
 
 ## Instant Login - No Google OAuth Required!
 
-**URL:** https://crm-onboard-flow.preview.emergentagent.com/login
+**URL:** https://construction.drawlead.com/login
 
 ### 📋 Demo Credentials
 
-Just click the role you want to test:
+Demo Access sits behind its own username and password. Once past it, click the role you want to test:
 
 | Role | Email | What You Can Do |
 |------|-------|-----------------|
 | **Super Admin** | admin@constructionos.com | **Everything!** Create projects, users, approve, manage |
+| General Manager | gm@constructionos.com | Final approvals and company-wide overview |
+| CRE | cre@constructionos.com | Project onboarding, payment collection |
 | Accountant | accountant@constructionos.com | Approve/reject work orders, manage expenses |
 | Project Manager | pm@constructionos.com | Create projects, submit work orders |
 | Planning | planning@constructionos.com | Create and manage BOQ (budgets), payment schedule |
-| CRO | cro@constructionos.com | Project onboarding, payment collection |
 | Procurement | procurement@constructionos.com | Create purchase orders, assign vendors |
 | Site Engineer | engineer@constructionos.com | Submit site receipts with GPS + photos |
+| Sr. Site Engineer 1 | srengineer1@constructionos.com | Supervise site engineers on assigned projects |
+| Sr. Site Engineer 2 | srengineer2@constructionos.com | Supervise site engineers on assigned projects |
+| Jr. Site Engineer | jrengineer@constructionos.com | Site engineer who works under a Sr. Site Engineer (assign both on a project's Team) |
 | **Pre-Sales** | presales@constructionos.com | CRM A - Lead qualification, Kanban management |
 | **Sales** | sales@constructionos.com | CRM B - Deal management, RE requests |
+| Architect | architect@constructionos.com | Designs and drawings |
+| HR | hr@constructionos.com | HR portal |
 | Client (Raj) | raj@client.com | View-only project portal |
 | **Client (Mohan)** | mohan@client.com | View Mohan Home project portal |
 
 ## 🚀 Getting Started
 
 ### Step 1: Login
-1. Go to: https://crm-onboard-flow.preview.emergentagent.com/login
+1. Go to: https://construction.drawlead.com/login
 2. Select "Super Admin" from dropdown (or click quick button)
-3. Click "LOGIN AS DEMO USER"
+3. Click "Login as Demo User"
 4. You're in! 🎉
 
 ### Step 2: Explore Super Admin
@@ -126,10 +132,10 @@ Once logged in as Super Admin, you'll see:
 
 ## 🔗 Direct Links
 
-- **Login:** https://crm-onboard-flow.preview.emergentagent.com/login
-- **Dashboard:** https://crm-onboard-flow.preview.emergentagent.com/dashboard  
-- **Projects:** https://crm-onboard-flow.preview.emergentagent.com/projects
-- **Users:** https://crm-onboard-flow.preview.emergentagent.com/users
+- **Login:** https://construction.drawlead.com/login
+- **Dashboard:** https://construction.drawlead.com/dashboard  
+- **Projects:** https://construction.drawlead.com/projects
+- **Users:** https://construction.drawlead.com/users
 
 ## ❓ FAQ
 
@@ -150,4 +156,4 @@ A: Yes, everything is saved in MongoDB
 
 ---
 
-**🎉 Start exploring now: https://crm-onboard-flow.preview.emergentagent.com/login**
+**🎉 Start exploring now: https://construction.drawlead.com/login**
