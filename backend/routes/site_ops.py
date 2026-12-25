@@ -3265,9 +3265,14 @@ async def request_petty_cash(data: PettyCashRequestCreate, user: User = Depends(
     
     # Notify all PMs. Older accounts have no is_active field; login treats those
     # as active, so only skip users explicitly switched off.
-    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "role": 1}).to_list(100)
     for pm in pms:
-        await create_notification(pm["user_id"], f"Petty cash request: ₹{data.amount:,.0f} by {user.name}")
+        # Only Project Managers can open the PM dashboard.
+        link = "/pm-dashboard?tab=requests&sub=petty_cash" if pm.get("role") == "project_manager" else None
+        await create_notification(
+            pm["user_id"], f"Petty cash request: ₹{data.amount:,.0f} by {user.name}",
+            title="Petty Cash Request", link=link,
+        )
     
     return petty_cash
 
@@ -3715,6 +3720,12 @@ async def get_petty_cash_for_pm(user: User = Depends(get_current_user)):
                 v = t.get(k)
                 if v:
                     team_se_ids.add(v)
+        # Engineers added through "Assign Team" are stored only as assignments,
+        # not on the project's team.
+        if project_ids:
+            team_se_ids.update(await db.site_engineer_assignments.distinct(
+                "user_id", {"project_id": {"$in": project_ids}, "is_active": True}
+            ))
         if project_ids or team_se_ids:
             or_clause: List[Dict[str, Any]] = []
             if project_ids:
