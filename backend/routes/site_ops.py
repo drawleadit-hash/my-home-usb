@@ -6166,7 +6166,10 @@ async def request_petrol_allowance(request: Request, user: User = Depends(get_cu
     # Notify accountants
     accountants = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for acc in accountants:
-        await create_notification(acc["user_id"], f"Petrol allowance request: ₹{float(amount):,.0f} ({float(km)} km) by {user.name}")
+        await create_notification(
+            acc["user_id"], f"Petrol allowance request: ₹{float(amount):,.0f} ({float(km)} km) by {user.name}",
+            title="Petrol Allowance Request", link="/accounts-board?tab=approvals&queue=petrol_allowance",
+        )
 
     return record
 

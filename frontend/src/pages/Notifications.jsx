@@ -114,6 +114,9 @@ export default function Notifications() {
     if (/petty cash approved by/.test(text) && ['accountant', 'super_admin'].includes(user?.role)) {
       return '/accounts-board?tab=approvals&queue=petty_cash';
     }
+    if (/petrol allowance request:/.test(text) && ['accountant', 'super_admin'].includes(user?.role)) {
+      return '/accounts-board?tab=approvals&queue=petrol_allowance';
+    }
     if (!/addition|deduction/.test(text)) return null;
     if (['general_manager', 'super_admin'].includes(user?.role) && /gm review|gm-approved|ready for gm/.test(text)) {
       return '/gm-dashboard?tab=additions_deductions';

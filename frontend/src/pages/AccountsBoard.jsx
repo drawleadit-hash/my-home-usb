@@ -3780,10 +3780,12 @@ function ApprovalsTab() {
   // WO stage payment requests forwarded by Planning (new SE Work Order V2 flow).
   // Lives in db.project_work_orders.stages.payment_requests, separate from legacy labour_expenses.
   const [woStagePayments, setWoStagePayments] = useState([]);
-  // ?queue=petty_cash / record_expense (petty cash notifications) opens straight on that queue.
+  // Petrol allowance requests (SE → Accountant). Separate collection, not part of /approvals/unified.
+  const [petrolRequests, setPetrolRequests] = useState([]);
+  // ?queue=petty_cash / record_expense / petrol_allowance (notifications) opens straight on that queue.
   const [linkedQueue] = useState(() => new URLSearchParams(window.location.search).get('queue'));
   const [activeTab, setActiveTab] = useState(
-    () => (['petty_cash', 'record_expense'].includes(linkedQueue) ? 'vendor' : 'income')
+    () => (['petty_cash', 'record_expense', 'petrol_allowance'].includes(linkedQueue) ? 'vendor' : 'income')
   );
   const [rejectDialog, setRejectDialog] = useState({ open: false, type: '', id: '', reason: '' });
   const [processing, setProcessing] = useState(null);
@@ -3822,11 +3824,16 @@ function ApprovalsTab() {
   const fetchApprovals = useCallback(async (showLoader = true) => {
     try {
       if (showLoader) setLoading(true);
-      const [unifiedRes, woRes] = await Promise.all([
+      const [unifiedRes, woRes, petrolRes] = await Promise.all([
         axios.get(`${API}/approvals/unified`, { params: { status_filter: statusFilter } }),
         axios.get(`${API}/accountant/labour-payments?status=pending`).catch(() => ({ data: { requests: [] } })),
+        axios.get(`${API}/accountant/petrol-allowance`).catch(() => {
+          toast.error('Failed to load petrol allowance requests');
+          return { data: [] };
+        }),
       ]);
       setData(unifiedRes.data);
+      setPetrolRequests(petrolRes.data || []);
       setWoStagePayments(woRes.data?.requests || []);
     } catch {
       toast.error('Failed to load approvals');
@@ -3878,6 +3885,24 @@ function ApprovalsTab() {
       fetchApprovals(false);
     } catch (error) {
       toast.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Failed to reject');
+    } finally {
+      setProcessing(null);
+    }
+  };
+
+  const handlePetrolDecision = async (id, action) => {
+    let reason;
+    if (action === 'reject') {
+      reason = window.prompt('Reason for rejecting this petrol allowance? (will be sent to the SE)');
+      if (!reason || !reason.trim()) return;
+    }
+    setProcessing(id);
+    try {
+      await axios.patch(`${API}/accountant/petrol-allowance/${id}/${action}`, reason ? { reason: reason.trim() } : {});
+      toast.success(action === 'approve' ? 'Petrol allowance approved' : 'Petrol allowance rejected');
+      fetchApprovals(false);
+    } catch (e) {
+      toast.error(typeof e.response?.data?.detail === 'string' ? e.response.data.detail : `Failed to ${action}`);
     } finally {
       setProcessing(null);
     }
@@ -4031,6 +4056,10 @@ function ApprovalsTab() {
   const filteredVendor = byProject(filterByDateRange(data.vendor || [], appDateFrom, appDateTo, r => r.created_at));
   const filteredPettyCash = byProject(filterByDateRange(data.petty_cash || [], appDateFrom, appDateTo, r => r.created_at));
   const filteredRecordedExpenses = byProject(filterByDateRange(data.recorded_expenses || [], appDateFrom, appDateTo, r => r.created_at));
+  // The petrol endpoint returns every status, so the status chip is applied here.
+  const petrolInStatus = petrolRequests.filter(r => statusFilter === 'all'
+    || r.status === (statusFilter === 'pending' ? 'requested' : statusFilter));
+  const filteredPetrol = byProject(filterByDateRange(petrolInStatus, appDateFrom, appDateTo, r => r.created_at));
   // WO stage payments use planning_approved_at (or requested_at) — apply same date filter so the
   // labour tab badge/count stays consistent with what's actually rendered.
   const filteredWoStagePayments = byProject(filterByDateRange(
@@ -4067,11 +4096,16 @@ function ApprovalsTab() {
     petty_cash_count: filteredPettyCash.length,
     petty_cash_total: filteredPettyCash.reduce((sum, x) => sum + (x.amount_requested || x.amount_issued || 0), 0),
   };
-  const totalPending = fSummary.income_count + fSummary.material_count + fSummary.labour_count + fSummary.vendor_count + fSummary.petty_cash_count + filteredRecordedExpenses.length;
+  // Everything listed under the Petty Cash tab: requests, recorded expenses, petrol allowance.
+  const pettyTabCount = fSummary.petty_cash_count + filteredRecordedExpenses.length + filteredPetrol.length;
+  const pettyTabTotal = fSummary.petty_cash_total
+    + filteredRecordedExpenses.reduce((sum, x) => sum + (x.amount || 0), 0)
+    + filteredPetrol.reduce((sum, x) => sum + (x.amount || 0), 0);
+  const totalPending = fSummary.income_count + fSummary.material_count + fSummary.labour_count + fSummary.vendor_count + pettyTabCount;
   // Rows in the current status queue (project filter applied) that the date
   // filter is hiding — surfaced so the accountant never misses older items.
   const unfilteredByDateCount = [
-    data.income, data.materials, data.labour, data.vendor, data.petty_cash, data.recorded_expenses,
+    data.income, data.materials, data.labour, data.vendor, data.petty_cash, data.recorded_expenses, petrolInStatus,
   ].reduce((sum, rows) => sum + byProject(rows || []).length, 0) + byProject(woStagePayments).length;
   const hiddenByDate = (appDateFrom || appDateTo) ? Math.max(0, unfilteredByDateCount - totalPending) : 0;
   // Keep s in scope for any downstream usage (e.g., non-filtered pieces)
@@ -4164,7 +4198,7 @@ function ApprovalsTab() {
         <SummaryCard compact label="Materials" icon={Building2} tone="warning" value={fSummary.material_count} sub={<MaskedValue value={fSummary.material_total} />} onClick={() => setActiveTab('materials')} testId="approvals-material-card" />
         <SummaryCard compact label="Labour" icon={Wallet} tone="info" value={fSummary.labour_count} sub={<MaskedValue value={fSummary.labour_total} />} onClick={() => setActiveTab('labour')} testId="approvals-labour-card" />
         <SummaryCard compact label="Suppliers" icon={CreditCard} tone="warning" value={fSummary.vendor_count} sub={<MaskedValue value={fSummary.vendor_total} />} onClick={() => setActiveTab('vendor')} testId="approvals-vendor-card" />
-        <SummaryCard compact label="Petty Cash" icon={Wallet} tone="warning" value={fSummary.petty_cash_count + filteredRecordedExpenses.length} sub={<MaskedValue value={fSummary.petty_cash_total + filteredRecordedExpenses.reduce((sum, x) => sum + (x.amount || 0), 0)} />} onClick={() => setActiveTab('vendor')} testId="approvals-petty-cash-card" />
+        <SummaryCard compact label="Petty Cash" icon={Wallet} tone="warning" value={pettyTabCount} sub={<MaskedValue value={pettyTabTotal} />} onClick={() => setActiveTab('vendor')} testId="approvals-petty-cash-card" />
       </div>
 
       {/* Top-level Approval Category Tabs */}
@@ -4174,7 +4208,7 @@ function ApprovalsTab() {
             <ArrowDownRight className="h-3.5 w-3.5" /> Income Approvals ({fSummary.income_count})
           </TabsTrigger>
           <TabsTrigger value="expense" className="text-xs sm:text-sm gap-1" data-testid="approval-expense-tab">
-            <ArrowUpRight className="h-3.5 w-3.5" /> Expense Approvals ({fSummary.material_count + fSummary.labour_count + fSummary.vendor_count + fSummary.petty_cash_count + filteredRecordedExpenses.length})
+            <ArrowUpRight className="h-3.5 w-3.5" /> Expense Approvals ({fSummary.material_count + fSummary.labour_count + fSummary.vendor_count + pettyTabCount})
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -4190,7 +4224,7 @@ function ApprovalsTab() {
               <Wallet className="h-3.5 w-3.5" /> Labour Work Order ({fSummary.labour_count})
             </TabsTrigger>
             <TabsTrigger value="vendor" className="text-xs sm:text-sm gap-1">
-              <CreditCard className="h-3.5 w-3.5" /> Petty Cash ({fSummary.petty_cash_count + filteredRecordedExpenses.length})
+              <CreditCard className="h-3.5 w-3.5" /> Petty Cash ({pettyTabCount})
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -4354,15 +4388,18 @@ function ApprovalsTab() {
           />
         </TabsContent>
 
-        {/* Petty Cash Approvals — 2 sub-tabs: Req Petty Cash | Record Expense */}
+        {/* Petty Cash Approvals — 3 sub-tabs: Req Petty Cash | Record Expense | Petrol Allowance */}
         <TabsContent value="vendor">
-          <Tabs defaultValue={linkedQueue === 'record_expense' ? 'record_expense' : 'req_petty_cash'} className="w-full">
-            <TabsList className="grid grid-cols-2 mb-3 max-w-md">
+          <Tabs defaultValue={['record_expense', 'petrol_allowance'].includes(linkedQueue) ? linkedQueue : 'req_petty_cash'} className="w-full">
+            <TabsList className="grid grid-cols-3 mb-3 max-w-2xl">
               <TabsTrigger value="req_petty_cash" className="text-xs gap-1">
                 <Wallet className="h-3.5 w-3.5" /> Req Petty Cash ({filteredPettyCash.length})
               </TabsTrigger>
               <TabsTrigger value="record_expense" className="text-xs gap-1">
                 <FileText className="h-3.5 w-3.5" /> Record Expense ({filteredRecordedExpenses.length})
+              </TabsTrigger>
+              <TabsTrigger value="petrol_allowance" className="text-xs gap-1" data-testid="approval-petrol-tab">
+                <Truck className="h-3.5 w-3.5" /> Petrol Allowance ({filteredPetrol.length})
               </TabsTrigger>
             </TabsList>
 
@@ -4419,6 +4456,62 @@ function ApprovalsTab() {
                             <Wallet className="h-3 w-3" /> Issue Cash
                           </Button>
                         </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+
+            <TabsContent value="petrol_allowance">
+              {filteredPetrol.length === 0 ? (
+                <Card><CardContent className="py-10 text-center text-gray-400">
+                  <CheckCircle className="h-8 w-8 mx-auto mb-2 text-green-300" />No petrol allowance requests here
+                </CardContent></Card>
+              ) : (
+                <div className="space-y-2" data-testid="approvals-petrol-list">
+                  {filteredPetrol.map((pa) => (
+                    <Card key={pa.allowance_id} className="border-l-4 border-l-blue-500" data-testid={`approval-petrol-card-${pa.allowance_id}`}>
+                      <CardContent className="p-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Badge variant="outline" className="text-[10px] capitalize bg-amber-50 text-amber-800 border-amber-300">{pa.status === 'requested' ? 'pending' : pa.status}</Badge>
+                            <span className="text-[10px] text-gray-400 font-mono">#{pa.allowance_id}</span>
+                            <span className="text-sm font-semibold">Petrol Allowance</span>
+                          </div>
+                          <span className="text-base font-bold text-emerald-700">₹{(pa.amount || 0).toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                          <div><p className="text-[10px] uppercase text-gray-400 font-semibold">Requested By</p><p className="font-medium truncate">{pa.requested_by_name || '-'}</p></div>
+                          <div><p className="text-[10px] uppercase text-gray-400 font-semibold">Distance</p><p className="font-medium">{pa.km} km</p></div>
+                          <div><p className="text-[10px] uppercase text-gray-400 font-semibold">Date</p><p className="font-medium">{new Date(pa.created_at).toLocaleDateString('en-IN')}</p></div>
+                          {pa.rejection_reason && (
+                            <div><p className="text-[10px] uppercase text-gray-400 font-semibold">Rejection Reason</p><p className="font-medium">{pa.rejection_reason}</p></div>
+                          )}
+                        </div>
+                        {pa.status === 'requested' && (
+                          <div className="flex justify-end gap-2 mt-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-[11px] gap-1 border-red-300 text-red-700 hover:bg-red-50"
+                              disabled={processing === pa.allowance_id}
+                              data-testid={`approval-petrol-reject-${pa.allowance_id}`}
+                              onClick={() => handlePetrolDecision(pa.allowance_id, 'reject')}
+                            >
+                              <XCircle className="h-3 w-3" /> Reject
+                            </Button>
+                            <Button
+                              size="sm"
+                              className="h-7 text-[11px] gap-1 bg-primary hover:bg-primary-hover"
+                              disabled={processing === pa.allowance_id}
+                              data-testid={`approval-petrol-approve-${pa.allowance_id}`}
+                              onClick={() => handlePetrolDecision(pa.allowance_id, 'approve')}
+                            >
+                              <CheckCircle className="h-3 w-3" /> Approve
+                            </Button>
+                          </div>
+                        )}
                       </CardContent>
                     </Card>
                   ))}
