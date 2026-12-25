@@ -95,8 +95,8 @@ async def send_notification_email(to_email: str, subject: str, html_content: str
         logger.error(f"Failed to send email: {str(e)}")
 
 
-async def create_notification(user_id: str, message: str):
-    """Create a notification for a user"""
+async def create_notification(user_id: str, message: str, title: str = None, link: str = None):
+    """Create a notification for a user. `link` is the page opened when it is clicked."""
     notification = {
         "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
         "user_id": user_id,
@@ -104,6 +104,10 @@ async def create_notification(user_id: str, message: str):
         "read": False,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
+    if title:
+        notification["title"] = title
+    if link:
+        notification["link"] = link
     await db.notifications.insert_one(notification)
     return notification
 

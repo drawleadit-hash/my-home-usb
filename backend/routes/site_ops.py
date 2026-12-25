@@ -4064,6 +4064,66 @@ async def create_expense_category(request: Request, user: User = Depends(get_cur
 
 # ============ DIRECT EXPENSE RECORDING (NO APPROVAL) ============
 
+async def _notify_pms_of_expense(record: Dict[str, Any]) -> None:
+    """Tell the PMs who must approve a recorded expense that it is waiting.
+
+    Recipients follow `get_pm_recorded_expenses`: PMs with this engineer on one
+    of their teams, plus PMs with no engineers mapped (they see every expense).
+    """
+    pms = await db.users.find(
+        {"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}},
+        {"_id": 0, "user_id": 1, "role": 1},
+    ).to_list(100)
+    projects = await db.projects.find({}, {"_id": 0, "team": 1, "assigned_pm": 1}).to_list(None)
+    engineers_by_pm: Dict[str, set] = {}
+    for p in projects:
+        team = p.get("team") or {}
+        engineers = {team.get(k) for k in ("site_engineer", "sr_site_engineer", "associate_pm")} - {None, ""}
+        for pm_id in {team.get("project_manager"), team.get("associate_pm"), p.get("assigned_pm")} - {None, ""}:
+            engineers_by_pm.setdefault(pm_id, set()).update(engineers)
+
+    message = f"₹{record['total_amount']:,.0f} expense recorded by {record['recorded_by_name']}"
+    if record.get("project_name"):
+        message += f" for {record['project_name']}"
+    message += " is waiting for your approval"
+    for pm in pms:
+        engineers = engineers_by_pm.get(pm["user_id"])
+        if pm["user_id"] == record["recorded_by"] or (engineers and record["recorded_by"] not in engineers):
+            continue
+        # Only Project Managers can open the PM dashboard.
+        link = "/pm-dashboard?tab=requests&sub=petty_cash&view=record_expense" if pm["role"] == "project_manager" else None
+        await create_notification(pm["user_id"], message, title="Petty Cash Expense", link=link)
+
+
+async def _notify_expense_reviewed(expense: Dict[str, Any], outcome: str, to_accountants: bool = False) -> None:
+    """Tell the engineer what happened to their recorded expense and, once the
+    PM approves it, tell the Accountants it is waiting for them.
+
+    The review is already saved, so a failure here is logged and not raised.
+    """
+    try:
+        what = f"₹{float(expense.get('amount') or 0):,.0f} expense"
+        where = f" for {expense['project_name']}" if expense.get("project_name") else ""
+        if to_accountants:
+            accountants = await db.users.find(
+                {"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}
+            ).to_list(100)
+            by = f" by {expense['recorded_by_name']}" if expense.get("recorded_by_name") else ""
+            for acc in accountants:
+                await create_notification(
+                    acc["user_id"], f"{what}{by}{where} was approved by the PM and is waiting for your approval",
+                    title="Petty Cash Expense", link="/accounts-board?tab=approvals&queue=record_expense",
+                )
+        recorder = await db.users.find_one({"user_id": expense.get("recorded_by")}, {"_id": 0, "user_id": 1, "role": 1})
+        if recorder:
+            link = "/site-engineer?tab=pettycash" if recorder.get("role") in ("site_engineer", "sr_site_engineer") else None
+            await create_notification(
+                recorder["user_id"], f"Your {what}{where} was {outcome}", title="Petty Cash Expense", link=link,
+            )
+    except Exception:
+        logging.exception("Could not send review notifications for expense %s", expense.get("expense_id"))
+
+
 @router.post("/site-engineer/direct-expense")
 async def record_direct_expense(request: Request, user: User = Depends(get_current_user)):
     """Record a direct expense with multiple line items - no approval needed"""
@@ -4243,6 +4303,11 @@ async def record_direct_expense(request: Request, user: User = Depends(get_curre
                 {"petty_cash_id": open_pc["petty_cash_id"]},
                 {"$set": {"updated_at": now}},
             )
+    try:
+        await _notify_pms_of_expense(record)
+    except Exception:
+        # The expense is already saved; an error here would make the SE submit it twice.
+        logging.exception("Could not notify PMs about expense %s", expense_id)
     return record
 
 
@@ -4814,6 +4879,7 @@ async def pm_approve_recorded_expense(expense_id: str, payload: RecordedExpenseR
             "updated_at": now,
         }}
     )
+    await _notify_expense_reviewed(exp, f"approved by PM {user.name} and sent to the Accountant", to_accountants=True)
     return {"message": "Approved and sent to Accountant", "expense_id": expense_id}
 
 
@@ -4843,6 +4909,7 @@ async def pm_reject_recorded_expense(expense_id: str, payload: RecordedExpenseRe
             "updated_at": now,
         }}
     )
+    await _notify_expense_reviewed(exp, f"rejected by PM {user.name}: {reason}")
     return {"message": "Rejected and returned to Site Engineer", "expense_id": expense_id}
 
 
@@ -4911,6 +4978,7 @@ async def accountant_approve_recorded_expense(expense_id: str, payload: Recorded
                     {"petty_cash_id": pc_id, "status": {"$in": ["payment_done", "acknowledged", "issued"]}},
                     {"$set": {"status": "partially_spent"}},
                 )
+    await _notify_expense_reviewed(exp, f"approved by Accountant {user.name}")
     return {"message": "Recorded into cashbook", "expense_id": expense_id}
 
 
@@ -4938,6 +5006,7 @@ async def accountant_reject_recorded_expense(expense_id: str, payload: RecordedE
             "updated_at": now,
         }}
     )
+    await _notify_expense_reviewed(exp, f"rejected by Accountant {user.name}: {reason}")
     return {"message": "Rejected and bounced back", "expense_id": expense_id}
 
 

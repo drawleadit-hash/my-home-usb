@@ -2,7 +2,7 @@
 //   1. "Req Petty Cash"  → SE-raised petty cash requests (existing flow).
 //   2. "Record Expense"  → SE-recorded petty-cash expenses awaiting accountant.
 // Both share the same 3 lifecycle buckets: New Expense | Awaiting Accountant | Expense Recorded.
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useMemo, useState } from 'react';
 import axios from 'axios';
 import { Card, CardContent } from './ui/card';
 import { Badge } from './ui/badge';
@@ -10,7 +10,7 @@ import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog';
 import { Textarea } from './ui/textarea';
 import { Label } from './ui/label';
-import { ThumbsUp, ThumbsDown, Loader2, Wallet, FileText, RefreshCw } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, Wallet, FileText, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { PMProjectDateFilter, useProjectDateFilter } from './PMProjectDateFilter';
 
@@ -48,20 +48,12 @@ function bucketForRecordedExpense(e) {
   return 'new';
 }
 
-export default function PMPettyCashTabs({ pettyCashRequests, onRefresh }) {
-  const [subTab, setSubTab] = useState('req_petty_cash');
-  const [recordedExpenses, setRecordedExpenses] = useState([]);
-  const [reLoading, setReLoading] = useState(false);
-
-  const fetchRecorded = useCallback(async () => {
-    setReLoading(true);
-    try {
-      const res = await axios.get(`${API}/pm/recorded-expenses`);
-      setRecordedExpenses(res.data || []);
-    } catch { setRecordedExpenses([]); }
-    finally { setReLoading(false); }
-  }, []);
-  useEffect(() => { if (subTab === 'record_expense') fetchRecorded(); }, [subTab, fetchRecorded]);
+export default function PMPettyCashTabs({ pettyCashRequests, recordedExpenses, initialView, onRefresh }) {
+  const [subTab, setSubTab] = useState(initialView === 'record_expense' ? 'record_expense' : 'req_petty_cash');
+  const pendingCounts = {
+    req_petty_cash: pettyCashRequests.filter(p => p.status === 'requested').length,
+    record_expense: recordedExpenses.filter(e => e.status === 'recorded').length,
+  };
 
   return (
     <div className="space-y-3" data-testid="pm-petty-cash-tab">
@@ -80,6 +72,9 @@ export default function PMPettyCashTabs({ pettyCashRequests, onRefresh }) {
               data-testid={`pm-pc-subtab-${t.key}`}
             >
               <Icon className="h-3.5 w-3.5" /> {t.label}
+              {pendingCounts[t.key] > 0 && (
+                <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 rounded-full" data-testid={`pm-pc-subtab-count-${t.key}`}>{pendingCounts[t.key]}</span>
+              )}
             </button>
           );
         })}
@@ -89,7 +84,7 @@ export default function PMPettyCashTabs({ pettyCashRequests, onRefresh }) {
         <PettyCashRequestsView items={pettyCashRequests} onRefresh={onRefresh} />
       )}
       {subTab === 'record_expense' && (
-        <RecordExpenseView items={recordedExpenses} loading={reLoading} onRefresh={fetchRecorded} />
+        <RecordExpenseView items={recordedExpenses} onRefresh={onRefresh} />
       )}
     </div>
   );
@@ -212,7 +207,7 @@ function PettyCashRequestsView({ items, onRefresh }) {
 }
 
 // ----- Record Expense (SE-recorded petty-cash expense lifecycle) -----
-function RecordExpenseView({ items, loading, onRefresh }) {
+function RecordExpenseView({ items, onRefresh }) {
   const [bucket, setBucket] = useState('new');
   const [actDialog, setActDialog] = useState({ open: false, item: null, action: null, reason: '' });
   const [submitting, setSubmitting] = useState(false);
@@ -261,9 +256,7 @@ function RecordExpenseView({ items, loading, onRefresh }) {
           );
         })}
       </div>
-      {loading ? (
-        <Card><CardContent className="p-8 text-center text-xs text-gray-400 flex items-center justify-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</CardContent></Card>
-      ) : visible.length === 0 ? (
+      {visible.length === 0 ? (
         <Card><CardContent className="p-8 text-center text-xs text-gray-400">No recorded expenses in this bucket</CardContent></Card>
       ) : (
         <div className="space-y-2" data-testid="pm-pc-record-list">

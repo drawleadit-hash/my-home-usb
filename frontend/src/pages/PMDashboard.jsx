@@ -27,7 +27,9 @@ const API = `${BACKEND_URL}/api`;
 export default function PMDashboard() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('all_projects');
+  // Notifications link straight to a queue: ?tab=requests&sub=petty_cash&view=record_expense
+  const [linkParams] = useState(() => new URLSearchParams(window.location.search));
+  const [activeTab, setActiveTab] = useState(linkParams.get('tab') === 'requests' ? 'requests' : 'all_projects');
 
   // Projects
   const [projects, setProjects] = useState([]);
@@ -59,6 +61,7 @@ export default function PMDashboard() {
 
   // Petty Cash
   const [pettyCashRequests, setPettyCashRequests] = useState([]);
+  const [recordedExpenses, setRecordedExpenses] = useState([]);
   const [pcRejectDialog, setPcRejectDialog] = useState(false);
   const [pcRejectTarget, setPcRejectTarget] = useState(null);
   const [pcRejectReason, setPcRejectReason] = useState('');
@@ -87,7 +90,7 @@ export default function PMDashboard() {
       }
       setUser(userRes.data);
 
-      const [projRes, matReqRes, labReqRes, rabReqRes, teamRes, stagesRes, pcRes] = await Promise.allSettled([
+      const [projRes, matReqRes, labReqRes, rabReqRes, teamRes, stagesRes, pcRes, expRes] = await Promise.allSettled([
         axios.get(`${API}/pm/projects`),
         axios.get(`${API}/pm/material-requests`),
         axios.get(`${API}/pm/labour-requests`),
@@ -98,7 +101,8 @@ export default function PMDashboard() {
         axios.get(`${API}/pm/labour-stage-requests`, { params: { status: 'all' } }),
         axios.get(`${API}/pm/team-members`),
         axios.get(`${API}/pm/project-stages`),
-        axios.get(`${API}/pm/petty-cash-requests`)
+        axios.get(`${API}/pm/petty-cash-requests`),
+        axios.get(`${API}/pm/recorded-expenses`)
       ]);
 
       if (projRes.status === 'fulfilled') setProjects(projRes.value.data || []);
@@ -147,6 +151,7 @@ export default function PMDashboard() {
       if (teamRes.status === 'fulfilled') setTeamMembers(teamRes.value.data || []);
       if (stagesRes.status === 'fulfilled') setStages(stagesRes.value.data || []);
       if (pcRes.status === 'fulfilled') setPettyCashRequests(pcRes.value.data || []);
+      if (expRes.status === 'fulfilled') setRecordedExpenses(expRes.value.data || []);
     } catch (error) {
       if (error.response?.status === 401) window.location.href = '/login';
     } finally { setLoading(false); }
@@ -316,8 +321,10 @@ export default function PMDashboard() {
 
   const filteredTeam = teamMembers.filter(m => !teamSearch || m.name.toLowerCase().includes(teamSearch.toLowerCase()));
 
-  const requestCount = materialRequests.length + labourRequests.length;
-  const pendingPcCount = pettyCashRequests.filter(r => r.status === 'requested').length;
+  // Petty cash waiting on the PM = cash requests + expenses recorded by engineers.
+  const pendingPcCount = pettyCashRequests.filter(r => r.status === 'requested').length
+    + recordedExpenses.filter(e => e.status === 'recorded').length;
+  const requestCount = materialRequests.length + labourRequests.length + pendingPcCount;
   const CountBadge = ({ count }) => count > 0 ? <span className="ml-1.5 bg-red-500 text-white text-xs font-bold px-1.5 py-0.5 rounded-full min-w-[20px] inline-flex items-center justify-center">{count}</span> : null;
   const formatCurrency = (amount) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount || 0);
   const filteredInvSummaryRows = invSummaryRows.filter(r => !invProjectSearch || r.project_name.toLowerCase().includes(invProjectSearch.toLowerCase()));
@@ -561,7 +568,7 @@ export default function PMDashboard() {
               full-page approval queues. */}
           <TabsContent value="requests">
             <div className="space-y-3" data-testid="pm-requests-tab">
-              <Tabs defaultValue="material_requests" className="w-full">
+              <Tabs defaultValue={linkParams.get('sub') === 'petty_cash' ? 'petty_cash' : 'material_requests'} className="w-full">
                 <TabsList className="flex flex-wrap">
                   <TabsTrigger value="material_requests" className="text-xs sm:text-sm" data-testid="pm-req-sub-material">
                     Material Requests<CountBadge count={materialRequests?.length || 0} />
@@ -585,7 +592,12 @@ export default function PMDashboard() {
                   />
                 </TabsContent>
                 <TabsContent value="petty_cash" className="mt-3">
-                  <PMPettyCashTabs pettyCashRequests={pettyCashRequests} onRefresh={() => fetchData(false)} />
+                  <PMPettyCashTabs
+                    pettyCashRequests={pettyCashRequests}
+                    recordedExpenses={recordedExpenses}
+                    initialView={linkParams.get('view')}
+                    onRefresh={() => fetchData(false)}
+                  />
                 </TabsContent>
               </Tabs>
             </div>

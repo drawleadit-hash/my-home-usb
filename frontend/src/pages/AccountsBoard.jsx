@@ -3780,9 +3780,10 @@ function ApprovalsTab() {
   // WO stage payment requests forwarded by Planning (new SE Work Order V2 flow).
   // Lives in db.project_work_orders.stages.payment_requests, separate from legacy labour_expenses.
   const [woStagePayments, setWoStagePayments] = useState([]);
-  // ?queue=petty_cash (petty cash notifications) opens straight on that queue.
+  // ?queue=petty_cash / record_expense (petty cash notifications) opens straight on that queue.
+  const [linkedQueue] = useState(() => new URLSearchParams(window.location.search).get('queue'));
   const [activeTab, setActiveTab] = useState(
-    () => (new URLSearchParams(window.location.search).get('queue') === 'petty_cash' ? 'vendor' : 'income')
+    () => (['petty_cash', 'record_expense'].includes(linkedQueue) ? 'vendor' : 'income')
   );
   const [rejectDialog, setRejectDialog] = useState({ open: false, type: '', id: '', reason: '' });
   const [processing, setProcessing] = useState(null);
@@ -4355,7 +4356,7 @@ function ApprovalsTab() {
 
         {/* Petty Cash Approvals — 2 sub-tabs: Req Petty Cash | Record Expense */}
         <TabsContent value="vendor">
-          <Tabs defaultValue="req_petty_cash" className="w-full">
+          <Tabs defaultValue={linkedQueue === 'record_expense' ? 'record_expense' : 'req_petty_cash'} className="w-full">
             <TabsList className="grid grid-cols-2 mb-3 max-w-md">
               <TabsTrigger value="req_petty_cash" className="text-xs gap-1">
                 <Wallet className="h-3.5 w-3.5" /> Req Petty Cash ({filteredPettyCash.length})
