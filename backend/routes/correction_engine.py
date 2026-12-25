@@ -233,7 +233,7 @@ async def apply_resubmit(
     await db[cfg.collection].update_one({cfg.id_field: entity_id}, {"$set": update})
 
     # Notify all accountants.
-    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(20)
+    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for a in accountants:
         await db.notifications.insert_one({
             "notification_id": f"notif_{datetime.now(timezone.utc).timestamp()}_{a['user_id']}",

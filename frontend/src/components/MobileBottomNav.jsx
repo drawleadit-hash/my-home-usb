@@ -74,7 +74,7 @@ const SA_MORE_ITEMS = [
 const OTHER_ROLES = {
   accountant: [
     { label: 'Dashboard', icon: Landmark, path: '/accounts-board' },
-    { label: 'Approvals', icon: CheckSquare, path: '/approvals' },
+    { label: 'Approvals', icon: CheckSquare, path: '/accounts-board?tab=approvals' },
     { label: 'HR', icon: IndianRupee, path: '/hr-portal' },
     { label: 'More', icon: Menu, action: 'more' },
   ],
@@ -154,6 +154,7 @@ const OTHER_ROLES = {
 };
 
 const ACCOUNTANT_MORE = [
+  { label: 'Labour Advance', icon: CheckSquare, path: '/approvals' },
   { label: 'Cheque Mgmt', icon: CreditCard, path: '/cheque-management' },
   { label: 'Project Finance', icon: TrendingUp, path: '/accountant-dashboard' },
   { label: 'HR Portal', icon: Users, path: '/hr-portal' },

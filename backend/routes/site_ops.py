@@ -3261,8 +3261,9 @@ async def request_petty_cash(data: PettyCashRequestCreate, user: User = Depends(
     await db.petty_cash.insert_one(petty_cash)
     petty_cash.pop("_id", None)
     
-    # Notify all PMs
-    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(10)
+    # Notify all PMs. Older accounts have no is_active field; login treats those
+    # as active, so only skip users explicitly switched off.
+    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for pm in pms:
         await create_notification(pm["user_id"], f"Petty cash request: ₹{data.amount:,.0f} by {user.name}")
     
@@ -3723,7 +3724,7 @@ async def pm_approve_petty_cash(petty_cash_id: str, request: Request, user: User
         }}
     )
     # Notify accountants
-    accountants = await db.users.find({"role": "accountant", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(10)
+    accountants = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for acc in accountants:
         await create_notification(acc["user_id"], f"Petty cash approved by PM: ₹{pc['amount_requested']:,.0f} for {pc.get('project_name', '')}")
     await create_notification(pc["requested_by"], f"Petty cash approved by PM {user.name}")
@@ -3799,7 +3800,7 @@ async def planning_approve_petty_cash(petty_cash_id: str, request: Request, user
             "planning_remarks": data.get("remarks", ""),
         }}
     )
-    accountants = await db.users.find({"role": "accountant", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(10)
+    accountants = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for acc in accountants:
         await create_notification(acc["user_id"], f"Petty cash approved by Planning: ₹{pc.get('amount_requested', 0):,.0f} for {pc.get('project_name', '')}")
     await create_notification(pc["requested_by"], f"Petty cash approved by Planning ({user.name})")

@@ -3780,7 +3780,10 @@ function ApprovalsTab() {
   // WO stage payment requests forwarded by Planning (new SE Work Order V2 flow).
   // Lives in db.project_work_orders.stages.payment_requests, separate from legacy labour_expenses.
   const [woStagePayments, setWoStagePayments] = useState([]);
-  const [activeTab, setActiveTab] = useState('income');
+  // ?queue=petty_cash (petty cash notifications) opens straight on that queue.
+  const [activeTab, setActiveTab] = useState(
+    () => (new URLSearchParams(window.location.search).get('queue') === 'petty_cash' ? 'vendor' : 'income')
+  );
   const [rejectDialog, setRejectDialog] = useState({ open: false, type: '', id: '', reason: '' });
   const [processing, setProcessing] = useState(null);
   // No default date filter: this is an action queue, and a pending request
@@ -4154,12 +4157,13 @@ function ApprovalsTab() {
       )}
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
         <SummaryCard compact label="Total Pending" icon={ClipboardCheck} tone="violet" value={totalPending} testId="approvals-total-card" />
         <SummaryCard compact label="Income" icon={IndianRupee} tone="positive" value={fSummary.income_count} sub={<MaskedValue value={fSummary.income_total} />} onClick={() => setActiveTab('income')} testId="approvals-income-card" />
         <SummaryCard compact label="Materials" icon={Building2} tone="warning" value={fSummary.material_count} sub={<MaskedValue value={fSummary.material_total} />} onClick={() => setActiveTab('materials')} testId="approvals-material-card" />
         <SummaryCard compact label="Labour" icon={Wallet} tone="info" value={fSummary.labour_count} sub={<MaskedValue value={fSummary.labour_total} />} onClick={() => setActiveTab('labour')} testId="approvals-labour-card" />
         <SummaryCard compact label="Suppliers" icon={CreditCard} tone="warning" value={fSummary.vendor_count} sub={<MaskedValue value={fSummary.vendor_total} />} onClick={() => setActiveTab('vendor')} testId="approvals-vendor-card" />
+        <SummaryCard compact label="Petty Cash" icon={Wallet} tone="warning" value={fSummary.petty_cash_count + filteredRecordedExpenses.length} sub={<MaskedValue value={fSummary.petty_cash_total + filteredRecordedExpenses.reduce((sum, x) => sum + (x.amount || 0), 0)} />} onClick={() => setActiveTab('vendor')} testId="approvals-petty-cash-card" />
       </div>
 
       {/* Top-level Approval Category Tabs */}
@@ -4169,7 +4173,7 @@ function ApprovalsTab() {
             <ArrowDownRight className="h-3.5 w-3.5" /> Income Approvals ({fSummary.income_count})
           </TabsTrigger>
           <TabsTrigger value="expense" className="text-xs sm:text-sm gap-1" data-testid="approval-expense-tab">
-            <ArrowUpRight className="h-3.5 w-3.5" /> Expense Approvals ({fSummary.material_count + fSummary.labour_count + fSummary.vendor_count})
+            <ArrowUpRight className="h-3.5 w-3.5" /> Expense Approvals ({fSummary.material_count + fSummary.labour_count + fSummary.vendor_count + fSummary.petty_cash_count + filteredRecordedExpenses.length})
           </TabsTrigger>
         </TabsList>
       </Tabs>
