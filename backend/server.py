@@ -359,7 +359,7 @@ async def startup_init():
                 {"user_id": "user_engineer001", "email": "engineer@constructionos.com", "name": "Vikram Singh", "role": "site_engineer", "phone": "+91 9876543215"},
                 {"user_id": "user_srengineer001", "email": "srengineer1@constructionos.com", "name": "Karthik Raman", "role": "sr_site_engineer", "phone": "+91 9876543218"},
                 {"user_id": "user_srengineer002", "email": "srengineer2@constructionos.com", "name": "Divya Prakash", "role": "sr_site_engineer", "phone": "+91 9876543219"},
-                {"user_id": "user_jrengineer001", "email": "jrengineer@constructionos.com", "name": "Naveen Kumar", "role": "site_engineer", "phone": "+91 9876543234"},
+                {"user_id": "user_jrengineer001", "email": "jrengineer@constructionos.com", "name": "Jr. Site Engineer", "role": "site_engineer", "phone": "+91 9876543234"},
                 {"user_id": "user_presales001", "email": "presales@constructionos.com", "name": "Kavitha Nair", "role": "pre_sales", "phone": "+91 9876543230"},
                 {"user_id": "user_sales001", "email": "sales@constructionos.com", "name": "Ravi Sales", "role": "sales", "phone": "+91 9876543231"},
                 {"user_id": "user_architect001", "email": "architect@constructionos.com", "name": "Arjun Architect", "role": "architect", "phone": "+91 9876543232"},
@@ -397,6 +397,19 @@ async def startup_init():
                 logger.info(f"Auto-seeded {len(missing)} missing demo users: {[u['email'] for u in missing]}")
             else:
                 logger.info(f"All demo users present ({existing} users in DB)")
+            # The Jr. Site Engineer demo account was first seeded as "Naveen Kumar".
+            # Rename it once; matching the old name leaves any later rename alone.
+            renamed = await startup_db.users.find_one_and_update(
+                {"email": "jrengineer@constructionos.com", "name": "Naveen Kumar"},
+                {"$set": {"name": "Jr. Site Engineer"}},
+                projection={"_id": 0, "user_id": 1},
+            )
+            if renamed:
+                await startup_db.site_engineer_assignments.update_many(
+                    {"user_id": renamed["user_id"], "user_name": "Naveen Kumar"},
+                    {"$set": {"user_name": "Jr. Site Engineer"}},
+                )
+                logger.info("Renamed the Jr. Site Engineer demo account")
         elif existing == 0:
             logger.info("No users found and DEMO_MODE is off. Awaiting first-time setup via /api/auth/initial-setup")
         else:
