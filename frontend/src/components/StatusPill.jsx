@@ -2,10 +2,10 @@ import React from "react";
 import { Badge } from "./ui/badge";
 
 /**
- * Unified 4-state status pill used by the Correction Engine flows
+ * Unified status pill used by the Correction Engine flows
  * (petty cash, material requests, lead advance, etc.).
  *
- * Maps a wide variety of legacy backend statuses onto exactly 4 visual states:
+ * Maps a wide variety of legacy backend statuses onto a few visual states, mainly:
  *   - awaiting   (amber)  — pending accountant review
  *   - rejected   (red)    — accountant rejected; original requester must edit + resubmit
  *   - approved   (brick)  — approved and counting in cashbook / cashflow / totals
@@ -38,6 +38,10 @@ const STATE_MAP = {
   partially_settled: "approved",
   completed: "approved",
   payment_done: "approved",
+  // petty cash already paid out. Kept apart from "approved" because the
+  // accountant can't send these for correction.
+  partially_spent: "partially_spent",
+  acknowledged: "acknowledged",
   // under_correction (was approved, accountant pulled back)
   under_correction: "correction",
   // Aug 10 2026 — bounced incoming cheque, re-queued into Approvals for the
@@ -64,6 +68,16 @@ const STYLES = {
   // Brand brick = "handled".
   approved: {
     label: "Approved",
+    cls: "bg-emerald-100 text-emerald-800 border border-emerald-300",
+    dot: "bg-emerald-500",
+  },
+  partially_spent: {
+    label: "Partially Spent",
+    cls: "bg-emerald-100 text-emerald-800 border border-emerald-300",
+    dot: "bg-emerald-500",
+  },
+  acknowledged: {
+    label: "Acknowledged",
     cls: "bg-emerald-100 text-emerald-800 border border-emerald-300",
     dot: "bg-emerald-500",
   },

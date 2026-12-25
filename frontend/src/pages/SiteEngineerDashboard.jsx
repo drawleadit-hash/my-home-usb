@@ -2303,12 +2303,12 @@ export default function SiteEngineerDashboard() {
                               <span className="text-gray-300">→</span>
                               <span className={`px-1.5 py-0.5 rounded ${['payment_done','acknowledged','issued','partially_spent','settled'].includes(pc.status) ? 'bg-green-100 text-green-700' : ['pm_approved'].includes(pc.status) ? 'bg-amber-100 text-amber-600' : 'bg-gray-100 text-gray-400'}`}>Accountant</span>
                               <span className="text-gray-300">→</span>
-                              <span className={`px-1.5 py-0.5 rounded ${['acknowledged','settled'].includes(pc.status) ? 'bg-green-100 text-green-700' : pc.status === 'payment_done' ? 'bg-amber-100 text-amber-600' : 'bg-gray-100 text-gray-400'}`}>Acknowledged</span>
+                              <span className={`px-1.5 py-0.5 rounded ${['acknowledged','settled'].includes(pc.status) || (pc.acknowledged_at && ['payment_done','issued','partially_spent'].includes(pc.status)) ? 'bg-green-100 text-green-700' : ['payment_done','issued','partially_spent'].includes(pc.status) ? 'bg-amber-100 text-amber-600' : 'bg-gray-100 text-gray-400'}`}>Acknowledged</span>
                             </div>
                             {/* Action: Acknowledge */}
-                            {pc.status === 'payment_done' && (
+                            {['payment_done','issued','partially_spent'].includes(pc.status) && !pc.acknowledged_at && (
                               <div className="mt-2 p-2 bg-blue-50 rounded-md border border-blue-200">
-                                <p className="text-xs text-blue-700 mb-1">Payment processed via {pc.payment_details?.payment_mode || 'N/A'} {pc.payment_details?.bank_name ? `(${pc.payment_details.bank_name})` : ''}</p>
+                                <p className="text-xs text-blue-700 mb-1">Payment processed via {pc.payment_details?.payment_mode || pc.payment_mode || 'N/A'} {(pc.payment_details?.bank_name || pc.bank_name) ? `(${pc.payment_details?.bank_name || pc.bank_name})` : ''}</p>
                                 <Button size="sm" className="bg-primary hover:bg-primary-hover h-7 text-xs" onClick={() => handleAcknowledgePettyCash(pc.petty_cash_id)} data-testid={`pc-acknowledge-${pc.petty_cash_id}`}>
                                   <CheckCircle className="h-3 w-3 mr-1" /> Acknowledge Receipt
                                 </Button>

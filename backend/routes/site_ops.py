@@ -3508,6 +3508,9 @@ async def issue_petty_cash(petty_cash_id: str, data: PettyCashIssueInput, user: 
         {"$set": {
             "amount_issued": data.amount,
             "status": "issued",
+            # A re-issue after correction needs a fresh acknowledgement.
+            "acknowledged_at": None,
+            "acknowledged_by": None,
             "issued_by": user.user_id,
             "issued_by_name": user.name,
             "issued_at": now,
@@ -3923,6 +3926,9 @@ async def accountant_process_payment(petty_cash_id: str, request: Request, user:
         {"petty_cash_id": petty_cash_id, "status": {"$in": PC_AWAITING_PAYMENT}},
         {"$set": {
             "status": "payment_done",
+            # A re-payment after correction needs a fresh acknowledgement.
+            "acknowledged_at": None,
+            "acknowledged_by": None,
             "amount_issued": payment_details["amount_paid"],
             # Top-level copy: expenses charged to this bucket inherit it.
             "payment_mode": payment_details["payment_mode"],
@@ -3979,14 +3985,21 @@ async def se_acknowledge_petty_cash(petty_cash_id: str, user: User = Depends(get
     pc = await db.petty_cash.find_one({"petty_cash_id": petty_cash_id})
     if not pc:
         raise HTTPException(status_code=404, detail="Not found")
-    if pc["status"] != "payment_done":
+    if pc["status"] not in ["payment_done", "issued", "partially_spent"]:
         raise HTTPException(status_code=400, detail=f"Cannot acknowledge - status is {pc['status']}")
+    if pc.get("acknowledged_at"):
+        raise HTTPException(status_code=400, detail="Receipt already acknowledged")
+    # Issued / partially spent buckets keep their status: recording expenses and
+    # settlement depend on it. For those, `acknowledged_at` alone marks receipt.
+    new_status = "acknowledged" if pc["status"] == "payment_done" else pc["status"]
     now = datetime.now(timezone.utc).isoformat()
-    await db.petty_cash.update_one(
-        {"petty_cash_id": petty_cash_id},
-        {"$set": {"status": "acknowledged", "acknowledged_at": now, "acknowledged_by": user.user_id}}
+    claimed = await db.petty_cash.update_one(
+        {"petty_cash_id": petty_cash_id, "status": pc["status"]},
+        {"$set": {"status": new_status, "acknowledged_at": now, "acknowledged_by": user.user_id}}
     )
-    return {"message": "Acknowledged", "status": "acknowledged"}
+    if claimed.matched_count == 0:
+        raise HTTPException(status_code=400, detail="This request was just updated. Please refresh and try again.")
+    return {"message": "Acknowledged", "status": new_status}
 
 
 # ============ PETTY CASH - SUMMARY & HISTORY ============
