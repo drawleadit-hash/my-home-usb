@@ -3235,6 +3235,8 @@ async def request_petty_cash(data: PettyCashRequestCreate, user: User = Depends(
     """Site Engineer requests petty cash - global (no project required)"""
     if user.role not in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
         raise HTTPException(status_code=403, detail="Only Site Engineers can request petty cash")
+    if not data.amount or data.amount <= 0:
+        raise HTTPException(status_code=400, detail="Amount must be greater than 0")
     
     project_name = "General"
     if data.project_id:
@@ -3270,6 +3272,25 @@ async def request_petty_cash(data: PettyCashRequestCreate, user: User = Depends(
     return petty_cash
 
 
+# Approved by PM (or Planning) or resubmitted: waiting for the Accountant to pay.
+PC_AWAITING_PAYMENT = ["pm_approved", "planning_approved", "awaiting_accountant", "accountant_processing"]
+
+
+async def _pending_expense_totals(pc_ids):
+    """Unfinalised expense totals per petty cash bucket, as two dicts:
+    (awaiting Accountant, awaiting PM). Both are reserved against the bucket,
+    matching the balance check in `record_direct_expense`."""
+    rows = await db.recorded_expenses.aggregate([
+        {"$match": {"linked_petty_cash_id": {"$in": pc_ids}, "status": {"$in": ["recorded", "pm_approved"]}}},
+        {"$group": {"_id": {"pc": "$linked_petty_cash_id", "status": "$status"}, "total": {"$sum": "$amount"}}},
+    ]).to_list(None)
+    waiting_ac, pending_pm = {}, {}
+    for row in rows:
+        target = waiting_ac if row["_id"]["status"] == "pm_approved" else pending_pm
+        target[row["_id"]["pc"]] = float(row["total"] or 0)
+    return waiting_ac, pending_pm
+
+
 @router.get("/site-engineer/petty-cash")
 async def get_my_petty_cash(project_id: Optional[str] = None, user: User = Depends(get_current_user)):
     """Get petty cash requests for Site Engineer"""
@@ -3288,17 +3309,14 @@ async def get_my_petty_cash(project_id: Optional[str] = None, user: User = Depen
     # expenses currently sitting at PM-approved status (Accountant hasn't
     # finalised) that were funded from this bucket. This lets the Record
     # Expense picker show the *true* remaining balance = issued − spent −
-    # exp_waiting, so the SE can't over-allocate a bucket that already has
+    # exp_waiting − exp_pending_pm (still awaiting PM), so the SE can't over-allocate a bucket that already has
     # pending expenses queued at the Accountant desk.
     if petty_cash_list:
         pc_ids = [pc["petty_cash_id"] for pc in petty_cash_list]
-        agg = await db.recorded_expenses.aggregate([
-            {"$match": {"linked_petty_cash_id": {"$in": pc_ids}, "status": "pm_approved"}},
-            {"$group": {"_id": "$linked_petty_cash_id", "total": {"$sum": "$amount"}}},
-        ]).to_list(2000)
-        by_pc = {row["_id"]: float(row["total"] or 0) for row in agg}
+        waiting_ac, pending_pm = await _pending_expense_totals(pc_ids)
         for pc in petty_cash_list:
-            pc["exp_waiting_amount"] = by_pc.get(pc["petty_cash_id"], 0.0)
+            pc["exp_waiting_amount"] = waiting_ac.get(pc["petty_cash_id"], 0.0)
+            pc["exp_pending_pm_amount"] = pending_pm.get(pc["petty_cash_id"], 0.0)
     return petty_cash_list
 
 
@@ -3340,8 +3358,8 @@ async def resubmit_my_petty_cash(petty_cash_id: str, data: dict, user: User = De
     if user.role not in [UserRole.SUPER_ADMIN] and pc.get("requested_by") != user.user_id:
         raise HTTPException(status_code=403, detail="You can only edit your own requests")
 
-    if (pc.get("status") or "").lower() not in ("pm_rejected", "rejected"):
-        raise HTTPException(status_code=400, detail="Only PM-rejected requests can be edited & resubmitted")
+    if (pc.get("status") or "").lower() not in ("pm_rejected", "planning_rejected", "rejected"):
+        raise HTTPException(status_code=400, detail="Only rejected requests can be edited & resubmitted")
 
     set_fields = {
         "amount_requested": float(data.get("amount") or pc.get("amount_requested") or 0),
@@ -3353,6 +3371,8 @@ async def resubmit_my_petty_cash(petty_cash_id: str, data: dict, user: User = De
     }
     unset_fields = {
         "pm_rejected_reason": "", "pm_rejected_by": "", "pm_rejected_at": "",
+        "planning_rejected_reason": "", "planning_rejected_by": "",
+        "planning_rejected_by_name": "", "planning_rejected_at": "",
         "rejection_reason": "", "rejected_by": "", "rejected_at": "",
     }
     await db.petty_cash.update_one(
@@ -3444,7 +3464,7 @@ async def get_petty_cash_for_accountant(status: Optional[str] = None, user: User
     if status:
         query["status"] = status
     else:
-        query["status"] = {"$in": ["pm_approved", "awaiting_accountant", "accountant_processing", "payment_done", "acknowledged", "issued", "partially_spent", "pending_settlement", "settled", "requested"]}
+        query["status"] = {"$in": ["pm_approved", "planning_approved", "awaiting_accountant", "accountant_processing", "payment_done", "acknowledged", "issued", "partially_spent", "pending_settlement", "settled", "requested"]}
     
     petty_cash_list = await db.petty_cash.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
     return petty_cash_list
@@ -3471,10 +3491,15 @@ async def issue_petty_cash(petty_cash_id: str, data: PettyCashIssueInput, user: 
     if not pc:
         raise HTTPException(status_code=404, detail="Petty cash request not found")
 
+    if data.amount <= 0:
+        raise HTTPException(status_code=400, detail="Amount must be greater than 0")
+
     now = datetime.now(timezone.utc).isoformat()
     payment_mode = (data.payment_mode or "cash").lower()
-    await db.petty_cash.update_one(
-        {"petty_cash_id": petty_cash_id},
+    # Status is part of the filter so a double click (or a second accountant)
+    # can't issue the same request twice and duplicate the cashbook entry.
+    claimed = await db.petty_cash.update_one(
+        {"petty_cash_id": petty_cash_id, "status": {"$in": ["requested", *PC_AWAITING_PAYMENT]}},
         {"$set": {
             "amount_issued": data.amount,
             "status": "issued",
@@ -3489,6 +3514,8 @@ async def issue_petty_cash(petty_cash_id: str, data: PettyCashIssueInput, user: 
             "payment_date": data.payment_date or now,
         }}
     )
+    if claimed.modified_count == 0:
+        raise HTTPException(status_code=400, detail="This request has already been processed or is not ready to be issued. Please refresh.")
 
     # Record as expense in recorded_expenses for the accountant's cashbook
     await db.recorded_expenses.insert_one({
@@ -3598,6 +3625,9 @@ async def reject_petty_cash(petty_cash_id: str, payload: Dict[str, Any] = None, 
     """
     body_reason = (payload or {}).get("reason") if isinstance(payload, dict) else None
     final_reason = body_reason or reason or ""
+    pc = await db.petty_cash.find_one({"petty_cash_id": petty_cash_id}, {"_id": 0, "status": 1})
+    if pc and pc.get("status") not in ["requested", *PC_AWAITING_PAYMENT]:
+        raise HTTPException(status_code=400, detail="This request has already been processed and cannot be rejected. Use Send for Correction if cash was issued.")
     return await apply_rejection("petty_cash", petty_cash_id, final_reason, user)
 
 
@@ -3739,6 +3769,8 @@ async def pm_reject_petty_cash(petty_cash_id: str, request: Request, user: User 
     pc = await db.petty_cash.find_one({"petty_cash_id": petty_cash_id})
     if not pc:
         raise HTTPException(status_code=404, detail="Not found")
+    if pc.get("status") != "requested":
+        raise HTTPException(status_code=400, detail=f"Cannot reject - current status is {pc.get('status')}")
     data = {}
     try:
         data = await request.json()
@@ -3815,6 +3847,8 @@ async def planning_reject_petty_cash(petty_cash_id: str, request: Request, user:
     pc = await db.petty_cash.find_one({"petty_cash_id": petty_cash_id})
     if not pc:
         raise HTTPException(status_code=404, detail="Not found")
+    if pc.get("status") not in ("requested", "pm_approved", "planning_approved"):
+        raise HTTPException(status_code=400, detail=f"Cannot reject - current status is {pc.get('status')}")
     data = {}
     try:
         data = await request.json()
@@ -3847,7 +3881,7 @@ async def accountant_process_payment(petty_cash_id: str, request: Request, user:
     pc = await db.petty_cash.find_one({"petty_cash_id": petty_cash_id})
     if not pc:
         raise HTTPException(status_code=404, detail="Not found")
-    if pc["status"] != "pm_approved":
+    if pc["status"] not in PC_AWAITING_PAYMENT:
         raise HTTPException(status_code=400, detail=f"Cannot process - current status is {pc['status']}")
     data = await request.json()
     now = datetime.now(timezone.utc).isoformat()
@@ -3860,22 +3894,32 @@ async def accountant_process_payment(petty_cash_id: str, request: Request, user:
         "amount_paid": data.get("amount_paid", pc["amount_requested"]),
         "remarks": data.get("remarks", ""),
     }
-    await db.petty_cash.update_one(
-        {"petty_cash_id": petty_cash_id},
+    if float(payment_details["amount_paid"] or 0) <= 0:
+        raise HTTPException(status_code=400, detail="Amount must be greater than 0")
+    claimed = await db.petty_cash.update_one(
+        {"petty_cash_id": petty_cash_id, "status": {"$in": PC_AWAITING_PAYMENT}},
         {"$set": {
             "status": "payment_done",
             "amount_issued": payment_details["amount_paid"],
+            # Top-level copy: expenses charged to this bucket inherit it.
+            "payment_mode": payment_details["payment_mode"],
             "payment_details": payment_details,
             "payment_processed_by": user.user_id,
             "payment_processed_by_name": user.name,
             "payment_processed_at": now,
         }}
     )
+    if claimed.modified_count == 0:
+        raise HTTPException(status_code=400, detail="This request was just processed by someone else. Please refresh.")
     
     # Record as an expense in recorded_expenses so it shows up in the
     # Accountant Cashbook (Direct Expense list + Expense Breakdown - Petty Cash tile).
     # Idempotent: skip if we already inserted one for this petty_cash_id.
-    existing_exp = await db.recorded_expenses.find_one({"petty_cash_id": petty_cash_id, "category": "petty_cash"}, {"_id": 0, "expense_id": 1})
+    # A row under correction is hidden from the cashbook, so it doesn't count.
+    existing_exp = await db.recorded_expenses.find_one(
+        {"petty_cash_id": petty_cash_id, "category": "petty_cash", "status": {"$ne": "under_correction"}},
+        {"_id": 0, "expense_id": 1},
+    )
     if not existing_exp:
         await db.recorded_expenses.insert_one({
             "expense_id": f"exp_{secrets.token_hex(6)}",
@@ -3943,7 +3987,7 @@ async def get_petty_cash_summary(user: User = Depends(get_current_user)):
     total_cash_in_hand = sum(pc.get("amount_issued", 0) or 0 for pc in active_pc)
     total_expenses = sum(pc.get("amount_spent", 0) or 0 for pc in active_pc)
     pending_requests = len([pc for pc in all_pc if pc.get("status") in ["requested"]])
-    waiting_approval = len([pc for pc in all_pc if pc.get("status") in ["pm_approved", "accountant_processing"]])
+    waiting_approval = len([pc for pc in all_pc if pc.get("status") in PC_AWAITING_PAYMENT])
 
     # Mar 04 2026 — Count + sum of recorded expenses (SE's individual expense
     # entries) currently sitting with the Accountant. `pm_approved` = SE
@@ -3967,9 +4011,15 @@ async def get_petty_cash_summary(user: User = Depends(get_current_user)):
         exp_pm_query["recorded_by"] = user.user_id
     exp_pm_agg = await db.recorded_expenses.aggregate([
         {"$match": exp_pm_query},
-        {"$group": {"_id": None, "count": {"$sum": 1}}},
+        {"$group": {
+            "_id": None,
+            "count": {"$sum": 1},
+            # Only bucket-linked expenses reduce petty cash in hand.
+            "total": {"$sum": {"$cond": [{"$ifNull": ["$linked_petty_cash_id", False]}, "$amount", 0]}},
+        }},
     ]).to_list(1)
     expense_waiting_pm = exp_pm_agg[0]["count"] if exp_pm_agg else 0
+    expense_waiting_pm_amount = float(exp_pm_agg[0]["total"] or 0) if exp_pm_agg else 0.0
 
     return {
         "total_cash_in_hand": total_cash_in_hand,
@@ -3977,6 +4027,7 @@ async def get_petty_cash_summary(user: User = Depends(get_current_user)):
         "pending_requests": pending_requests,
         "waiting_approval": waiting_approval,
         "expense_waiting_pm": expense_waiting_pm,
+        "expense_waiting_pm_amount": expense_waiting_pm_amount,
         "expense_waiting_accountant": expense_waiting_accountant,
         "expense_waiting_accountant_amount": expense_waiting_accountant_amount,
     }
@@ -4032,6 +4083,8 @@ async def record_direct_expense(request: Request, user: User = Depends(get_curre
     if not items:
         raise HTTPException(status_code=400, detail="At least one expense item is required")
 
+    if any(float(item.get("amount") or 0) <= 0 for item in items):
+        raise HTTPException(status_code=400, detail="Every expense item needs an amount greater than 0")
     total = sum(float(item.get("amount", 0)) for item in items)
 
     # Resolve & validate splits against the SE's petty_cash entries.
@@ -4268,9 +4321,9 @@ async def get_direct_expenses(project_id: Optional[str] = None, date_from: Optio
     records = await db.direct_expenses.find(query, {"_id": 0}).sort("created_at", -1).to_list(200)
 
     # Enrich with approval status from the linked `recorded_expenses` rows.
-    # Each `direct_expense` mirrors one row per item; we attach the per-item
-    # status and a single "stage" badge per card (derived from the worst
-    # status across items).
+    # Mirrors are one row per petty cash bucket (legacy rows: one per item).
+    # Only legacy rows carry an item_id; otherwise every item shares the
+    # expense's overall status, i.e. the worst status across its mirrors.
     if records:
         dexp_ids = [r["expense_id"] for r in records if r.get("expense_id")]
         rec_rows = await db.recorded_expenses.find(
@@ -4307,7 +4360,9 @@ async def get_direct_expenses(project_id: Optional[str] = None, date_from: Optio
         }
         for r in records:
             kids = by_parent.get(r["expense_id"], [])
-            # Attach per-item status by matching item_id (zip by index as fallback)
+            worst_kid = min(
+                kids, key=lambda k: STAGE_PRIORITY.get((k.get("status") or "").lower(), 99)
+            ) if kids else None
             item_status_by_id: Dict[str, Dict[str, Any]] = {}
             for k in kids:
                 key = k.get("direct_expense_item_id")
@@ -4315,8 +4370,8 @@ async def get_direct_expenses(project_id: Optional[str] = None, date_from: Optio
                     item_status_by_id[key] = k
             items = r.get("items") or []
             statuses: List[str] = []
-            for idx, it in enumerate(items):
-                k = item_status_by_id.get(it.get("item_id")) or (kids[idx] if idx < len(kids) else None)
+            for it in items:
+                k = item_status_by_id.get(it.get("item_id")) or worst_kid
                 s = ((k or {}).get("status") or "").lower()
                 it["status"] = s
                 it["stage_label"] = STAGE_LABEL.get(s, "Awaiting PM")
@@ -4326,6 +4381,11 @@ async def get_direct_expenses(project_id: Optional[str] = None, date_from: Optio
             worst = min(statuses, key=lambda x: STAGE_PRIORITY.get(x, 99)) if statuses else ""
             r["overall_status"] = worst
             r["stage_label"] = STAGE_LABEL.get(worst, "Awaiting PM")
+            # Part of the expense is already in the cashbook: it can't be
+            # edited or deleted as a whole any more.
+            r["has_approved_split"] = any(
+                (k.get("status") or "").lower() in ("approved", "verified", "recorded_into_cashbook") for k in kids
+            )
 
     return records
 
@@ -4345,13 +4405,10 @@ async def get_income_history(user: User = Depends(get_current_user)):
 
     if records:
         pc_ids = [r["petty_cash_id"] for r in records]
-        agg = await db.recorded_expenses.aggregate([
-            {"$match": {"linked_petty_cash_id": {"$in": pc_ids}, "status": "pm_approved"}},
-            {"$group": {"_id": "$linked_petty_cash_id", "total": {"$sum": "$amount"}}},
-        ]).to_list(2000)
-        by_pc = {row["_id"]: float(row["total"] or 0) for row in agg}
+        waiting_ac, pending_pm = await _pending_expense_totals(pc_ids)
         for r in records:
-            r["exp_waiting_amount"] = by_pc.get(r["petty_cash_id"], 0.0)
+            r["exp_waiting_amount"] = waiting_ac.get(r["petty_cash_id"], 0.0)
+            r["exp_pending_pm_amount"] = pending_pm.get(r["petty_cash_id"], 0.0)
     return records
 
 
@@ -4716,7 +4773,7 @@ async def pm_approve_recorded_expense(expense_id: str, payload: RecordedExpenseR
     exp = await db.recorded_expenses.find_one({"expense_id": expense_id}, {"_id": 0})
     if not exp:
         raise HTTPException(status_code=404, detail="Recorded expense not found")
-    if (exp.get("status") or "").lower() not in ("recorded", "pm_rejected"):
+    if (exp.get("status") or "").lower() not in ("recorded", "pm_rejected", ""):
         raise HTTPException(status_code=400, detail=f"Cannot approve from status '{exp.get('status')}'")
 
     # Mar 04 2026 — PM must not approve if the cumulative pm_approved amount
@@ -4769,6 +4826,10 @@ async def pm_reject_recorded_expense(expense_id: str, payload: RecordedExpenseRe
     exp = await db.recorded_expenses.find_one({"expense_id": expense_id}, {"_id": 0})
     if not exp:
         raise HTTPException(status_code=404, detail="Recorded expense not found")
+    # Once the Accountant has approved, the amount is spent from the bucket;
+    # rejecting here would leave it deducted for an expense that no longer counts.
+    if (exp.get("status") or "").lower() not in ("recorded", "pm_rejected", ""):
+        raise HTTPException(status_code=400, detail=f"Cannot reject from status '{exp.get('status')}'")
     reason = (payload.reason if payload else None) or "Rejected by PM"
     now = datetime.now(timezone.utc).isoformat()
     await db.recorded_expenses.update_one(
@@ -4816,7 +4877,12 @@ async def accountant_approve_recorded_expense(expense_id: str, payload: Recorded
             updates["cheque_date"] = payload.cheque_date
         if payload.payment_date:
             updates["payment_date"] = payload.payment_date
-    await db.recorded_expenses.update_one({"expense_id": expense_id}, {"$set": updates})
+    # Filter on the status we read so a double click can't deduct twice.
+    claimed = await db.recorded_expenses.update_one(
+        {"expense_id": expense_id, "status": exp.get("status")}, {"$set": updates}
+    )
+    if claimed.modified_count == 0:
+        raise HTTPException(status_code=400, detail="This expense was just updated by someone else. Please refresh.")
     # Jul 03 2026 — Increment `amount_spent` on the linked petty_cash bucket
     # ONLY at Accountant approval time. Before this moment the SE-recorded
     # expense sat in a "reserved" state and did not consume bucket balance;
@@ -4857,6 +4923,8 @@ async def accountant_reject_recorded_expense(expense_id: str, payload: RecordedE
     exp = await db.recorded_expenses.find_one({"expense_id": expense_id}, {"_id": 0})
     if not exp:
         raise HTTPException(status_code=404, detail="Recorded expense not found")
+    if (exp.get("status") or "").lower() not in ("pm_approved", "recorded"):
+        raise HTTPException(status_code=400, detail=f"Cannot reject from status '{exp.get('status')}'. Send it back to Approvals first.")
     reason = (payload.reason if payload else None) or "Rejected by Accountant"
     now = datetime.now(timezone.utc).isoformat()
     await db.recorded_expenses.update_one(

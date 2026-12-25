@@ -1497,6 +1497,33 @@ async def delete_income_entry(income_id: str, user: User = Depends(get_current_u
     return {"message": "Income entry deleted and project totals rolled back", "summary": summary}
 
 
+async def _refund_petty_cash_bucket(expense: Dict[str, Any]) -> None:
+    """Give an approved expense's amount back to its petty cash bucket.
+
+    `amount_spent` is raised when the Accountant approves the expense, so it
+    must come down again when that approval is undone. Expenses that were never
+    approved (or have no bucket) were never deducted and are left alone.
+    """
+    pc_id = expense.get("linked_petty_cash_id")
+    amount = float(expense.get("amount") or 0)
+    if not pc_id or amount <= 0 or (expense.get("status") or "").lower() != "approved":
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    await db.petty_cash.update_one(
+        {"petty_cash_id": pc_id},
+        {"$inc": {"amount_spent": -amount}, "$set": {"updated_at": now}},
+    )
+    await db.petty_cash.update_one(
+        {"petty_cash_id": pc_id, "amount_spent": {"$lt": 0}}, {"$set": {"amount_spent": 0}}
+    )
+    # Reopen a bucket that was closed only because it was fully spent. A bucket
+    # the Accountant settled by hand has `settled_at` and stays closed.
+    await db.petty_cash.update_one(
+        {"petty_cash_id": pc_id, "status": "settled", "settled_at": {"$exists": False}},
+        {"$set": {"status": "partially_spent"}},
+    )
+
+
 @router.delete("/cashbook/expense/{expense_type}/{record_id}")
 async def delete_cashbook_expense(expense_type: str, record_id: str, user: User = Depends(get_current_user)):
     """Delete an expense from the cashbook view.
@@ -1532,7 +1559,9 @@ async def delete_cashbook_expense(expense_type: str, record_id: str, user: User 
     for coll, id_field in candidates:
         existing = await coll.find_one({id_field: record_id}, {"_id": 0})
         if existing:
-            await coll.delete_one({id_field: record_id})
+            deleted = await coll.delete_one({id_field: record_id})
+            if deleted.deleted_count and coll.name == "recorded_expenses":
+                await _refund_petty_cash_bucket(existing)
             # Feb 22 2026 — Reverse the cashflow_ledger allocation so the
             # Direct/Indirect pool balances + Per-Project Cashflow rows
             # don't carry phantom expenses forever after a cashbook delete.
@@ -1709,7 +1738,11 @@ async def send_petty_cash_back_to_approvals(record_id: str, user: User = Depends
 
     if coll_name == "recorded_expenses":
         update_set["category"] = found.get("category") or "petty_cash"
-        await db.recorded_expenses.update_one({found_field: record_id}, {"$set": update_set})
+        sent_back = await db.recorded_expenses.update_one(
+            {found_field: record_id, "status": found.get("status")}, {"$set": update_set}
+        )
+        if sent_back.modified_count:
+            await _refund_petty_cash_bucket(found)
     elif coll_name == "direct_expenses":
         # direct_expenses rows are accountant-issued petty cash. Their
         # primary surface is db.petty_cash via petty_cash_id link.

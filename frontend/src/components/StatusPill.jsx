@@ -27,6 +27,7 @@ const STATE_MAP = {
   rejected: "rejected",
   accounts_rejected: "rejected",
   pm_rejected: "rejected",
+  planning_rejected: "rejected",
   // approved (counts everywhere)
   approved: "approved",
   accounts_approved: "approved",

@@ -995,10 +995,10 @@ function PettyCashManagement({ onBack }) {
       </div>
 
       {/* PM-Approved / Resubmitted Requests Needing Payment Processing */}
-      {pendingRequests.filter(r => r.status === 'pm_approved' || r.status === 'awaiting_accountant').length > 0 && (
+      {pendingRequests.filter(r => ['pm_approved', 'planning_approved', 'awaiting_accountant'].includes(r.status)).length > 0 && (
         <Card className="border-l-4 border-l-teal-500">
           <CardHeader className="p-3 pb-1">
-            <CardTitle className="text-sm flex items-center gap-2 text-teal-700">PM-Approved &amp; Resubmitted — Awaiting Payment ({pendingRequests.filter(r => r.status === 'pm_approved' || r.status === 'awaiting_accountant').length})</CardTitle>
+            <CardTitle className="text-sm flex items-center gap-2 text-teal-700">PM-Approved &amp; Resubmitted — Awaiting Payment ({pendingRequests.filter(r => ['pm_approved', 'planning_approved', 'awaiting_accountant'].includes(r.status)).length})</CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
@@ -1013,7 +1013,7 @@ function PettyCashManagement({ onBack }) {
                   <th className="px-3 py-2 text-center font-medium text-teal-700">Action</th>
                 </tr></thead>
                 <tbody className="divide-y">
-                  {pendingRequests.filter(r => r.status === 'pm_approved' || r.status === 'awaiting_accountant').map(pc => (
+                  {pendingRequests.filter(r => ['pm_approved', 'planning_approved', 'awaiting_accountant'].includes(r.status)).map(pc => (
                     <tr key={pc.petty_cash_id} className="hover:bg-teal-50/50">
                       <td className="px-3 py-2 whitespace-nowrap">{new Date(pc.created_at).toLocaleDateString('en-IN', { day:'2-digit', month:'short' })}</td>
                       <td className="px-3 py-2 font-medium">{pc.requested_by_name}</td>
@@ -1037,8 +1037,8 @@ function PettyCashManagement({ onBack }) {
                                 toast.success('Rejected. SE will see the correction banner.');
                                 // Refresh the pending requests list
                                 try {
-                                  const r = await axios.get(`${API}/accountant/petty-cash-management`);
-                                  setPendingRequests(r.data?.pending_requests || []);
+                                  const r = await axios.get(`${API}/accountant/petty-cash`);
+                                  setPendingRequests(r.data || []);
                                 } catch (_) {}
                               } catch (e) {
                                 toast.error(e?.response?.data?.detail || 'Reject failed');

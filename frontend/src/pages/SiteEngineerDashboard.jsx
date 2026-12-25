@@ -588,7 +588,13 @@ export default function SiteEngineerDashboard() {
       toast.error('Pick at least one approved petty cash to record this expense against');
       return;
     }
-    const validItems = directExpItems.filter(i => i.expense_name && i.amount);
+    // A half-filled item counts in the on-screen total, so don't drop it silently.
+    const filledItems = directExpItems.filter(i => i.expense_name?.trim() || i.amount);
+    if (filledItems.some(i => !i.expense_name?.trim() || !(parseFloat(i.amount) > 0))) {
+      toast.error('Every expense item needs a name and an amount greater than 0');
+      return;
+    }
+    const validItems = filledItems;
     if (validItems.length === 0) { toast.error('Add at least one expense item'); return; }
     const totalAmount = validItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
     // Feb 28 2026 — Auto-distribute the expense total across the picked
@@ -647,15 +653,33 @@ export default function SiteEngineerDashboard() {
       await axios.delete(`${API}/site-engineer/direct-expense/${de.expense_id}`);
       toast.success('Expense deleted');
       fetchDirectExpenses(expenseFilterProject, expenseFilterFrom, expenseFilterTo);
+      fetchPettyCashSummary();
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Failed to delete');
     }
   };
 
+  const refreshPettyCashList = async () => {
+    try {
+      const r = await axios.get(`${API}/site-engineer/petty-cash`);
+      setPettyCashList(r.data || []);
+    } catch { /* keep the list already on screen */ }
+  };
+
+  // Every way of closing the dialog must forget the expense being edited:
+  // otherwise the next new expense would replace (delete) that old one.
+  const closeDirectExpenseDialog = () => {
+    setDirectExpenseDialog(false);
+    setEditingExpenseId(null);
+    setLinkedPettyCashId('');
+    setLinkedPettyCashSplits([]);
+  };
+
   // Feb 28 2026 — Edit a rejected expense: pre-fill the Record Expense
   // dialog with the rejected items so the SE can correct and re-submit.
-  const handleEditDirectExpense = (de) => {
+  const handleEditDirectExpense = async (de) => {
     setEditingExpenseId(de.expense_id);
+    setLinkedPettyCashSplits([]);
     setDirectExpProject(de.project_id || '');
     setDirectExpItems((de.items || []).map(it => ({
       category: it.category || '',
@@ -665,6 +689,7 @@ export default function SiteEngineerDashboard() {
       bill_filename: it.bill_filename || '',
     })));
     setDirectExpenseDialog(true);
+    await refreshPettyCashList();
   };
 
   const handleBillUpload = async (idx, file) => {
@@ -2064,7 +2089,7 @@ export default function SiteEngineerDashboard() {
                 <Button onClick={() => setPettyCashDialog(true)} className="gap-1.5 bg-primary hover:bg-primary-hover h-8 text-xs" data-testid="req-petty-cash-btn">
                   <Plus className="h-3.5 w-3.5" /> Req Petty Cash
                 </Button>
-                <Button onClick={async () => { setDirectExpenseDialog(true); setDirectExpItems([{category:'',expense_name:'',amount:'',bill_file_id:null,bill_filename:''}]); setDirectExpProject(''); try { const r = await axios.get(`${API}/site-engineer/petty-cash`); setPettyCashList(r.data || []); } catch (e) { /* noop */ } }} variant="outline" className="gap-1.5 h-8 text-xs border-orange-300 text-orange-700 hover:bg-orange-50" data-testid="record-expense-btn">
+                <Button onClick={async () => { setDirectExpenseDialog(true); setDirectExpItems([{category:'',expense_name:'',amount:'',bill_file_id:null,bill_filename:''}]); setDirectExpProject(''); await refreshPettyCashList(); }} variant="outline" className="gap-1.5 h-8 text-xs border-orange-300 text-orange-700 hover:bg-orange-50" data-testid="record-expense-btn">
                   <Receipt className="h-3.5 w-3.5" /> Record Expense
                 </Button>
               </div>
@@ -2072,12 +2097,12 @@ export default function SiteEngineerDashboard() {
             
             {/* Segmented pill tabs — Cash in Hand | Expenses | Exp Waiting A/C | Pending Req | Waiting Approval */}
             {(() => {
-              const balance = Math.max(0, (pettyCashSummary.total_cash_in_hand || 0) - (pettyCashSummary.total_expenses || 0) - (pettyCashSummary.expense_waiting_accountant_amount || 0));
+              const balance = Math.max(0, (pettyCashSummary.total_cash_in_hand || 0) - (pettyCashSummary.total_expenses || 0) - (pettyCashSummary.expense_waiting_accountant_amount || 0) - (pettyCashSummary.expense_waiting_pm_amount || 0));
               const pills = [
                 { key: 'cash', label: 'Cash in Hand', value: `₹${balance.toLocaleString('en-IN')}`, tone: 'green', testId: 'pc-cash-in-hand', onClick: () => { setPcSubTab('income_history'); setPcStatusFilter('all'); fetchIncomeHistory(); } },
                 { key: 'expenses', label: 'Expenses', value: `₹${(pettyCashSummary.total_expenses || 0).toLocaleString('en-IN')}`, tone: 'red', testId: 'pc-expenses', onClick: () => { setPcSubTab('expense_record'); setPcStatusFilter('all'); } },
                 { key: 'exp_waiting', label: 'Exp Waiting A/C', value: `₹${(pettyCashSummary.expense_waiting_accountant_amount || 0).toLocaleString('en-IN')}`, sub: `${pettyCashSummary.expense_waiting_accountant || 0} entries`, tone: 'cyan', testId: 'pc-exp-waiting-tile', onClick: () => { setPcSubTab('exp_waiting'); setPcStatusFilter('all'); fetchDirectExpenses(); } },
-                { key: 'pending', label: 'Pending Req', value: (pettyCashSummary.pending_requests || 0) + (pettyCashSummary.expense_waiting_pm || 0), tone: 'amber', testId: 'pc-pending-tile', activeFilter: 'pending', onClick: () => { setPcSubTab('request_status'); setPcStatusFilter(f => f === 'pending' ? 'all' : 'pending'); fetchDirectExpenses(); } },
+                { key: 'pending', label: 'Pending Req', value: (pettyCashSummary.pending_requests || 0) + (pettyCashSummary.expense_waiting_pm || 0), sub: pettyCashSummary.expense_waiting_pm_amount > 0 ? `₹${pettyCashSummary.expense_waiting_pm_amount.toLocaleString('en-IN')} expenses` : null, tone: 'amber', testId: 'pc-pending-tile', activeFilter: 'pending', onClick: () => { setPcSubTab('request_status'); setPcStatusFilter(f => f === 'pending' ? 'all' : 'pending'); fetchDirectExpenses(); } },
                 { key: 'waiting', label: 'Waiting Approval', value: (pettyCashSummary.waiting_approval || 0) + (pettyCashSummary.expense_waiting_accountant || 0), tone: 'blue', testId: 'pc-waiting-tile', activeFilter: 'waiting', onClick: () => { setPcSubTab('request_status'); setPcStatusFilter(f => f === 'waiting' ? 'all' : 'waiting'); fetchDirectExpenses(); } },
               ];
               const toneMap = {
@@ -2135,7 +2160,7 @@ export default function SiteEngineerDashboard() {
                   // Petty cash rows filtered by pending / waiting / all
                   const filteredPC = pettyCashList.filter(pc => {
                     if (pcStatusFilter === 'pending') return pc.status === 'requested';
-                    if (pcStatusFilter === 'waiting') return ['pm_approved', 'accountant_processing'].includes(pc.status);
+                    if (pcStatusFilter === 'waiting') return ['pm_approved', 'planning_approved', 'awaiting_accountant', 'accountant_processing'].includes(pc.status);
                     return true;
                   });
                   // Direct-expense items flattened + filtered by the same PM/Accountant stage
@@ -2226,7 +2251,7 @@ export default function SiteEngineerDashboard() {
                               <div className="text-right">
                                 <p className="text-base font-bold text-green-600">₹{(pc.amount_issued || pc.amount_requested).toLocaleString('en-IN')}</p>
                                 <div className="flex items-center justify-end gap-1 mt-1">
-                                  {pc.status === 'pm_rejected' && (
+                                  {['pm_rejected', 'planning_rejected'].includes(pc.status) && (
                                     <Button
                                       size="sm"
                                       variant="ghost"
@@ -2291,6 +2316,9 @@ export default function SiteEngineerDashboard() {
                             )}
                             {pc.status === 'pm_rejected' && pc.pm_rejected_reason && (
                               <p className="mt-1 text-xs text-red-500">Reason: {pc.pm_rejected_reason}</p>
+                            )}
+                            {pc.status === 'planning_rejected' && pc.planning_rejected_reason && (
+                              <p className="mt-1 text-xs text-red-500">Reason: {pc.planning_rejected_reason}</p>
                             )}
                           </CardContent>
                         </Card>
@@ -2383,7 +2411,7 @@ export default function SiteEngineerDashboard() {
                         {incomeHistory.map((r, idx) => {
                           const req = Number(r.amount_issued || 0);
                           const spent = Number(r.amount_spent || 0);
-                          const expWaiting = Number(r.exp_waiting_amount || 0);
+                          const expWaiting = Number(r.exp_waiting_amount || 0) + Number(r.exp_pending_pm_amount || 0);
                           const balance = Math.max(0, req - spent - expWaiting);
                           return (
                             <tr key={r.petty_cash_id} className="border-b hover:bg-gray-50" data-testid={`income-row-${idx}`}>
@@ -2448,7 +2476,7 @@ export default function SiteEngineerDashboard() {
                                 const isLocked = s === 'approved' || s === 'verified' || s === 'recorded_into_cashbook' || s === 'accountant_approved';
                                 return (
                                   <>
-                                    {isRejected && (
+                                    {isRejected && !de.has_approved_split && (
                                       <Button
                                         size="sm"
                                         variant="ghost"
@@ -2460,7 +2488,7 @@ export default function SiteEngineerDashboard() {
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
                                     )}
-                                    {!isLocked && (
+                                    {!isLocked && !de.has_approved_split && (
                                       <Button
                                         size="sm"
                                         variant="ghost"
@@ -2508,6 +2536,7 @@ export default function SiteEngineerDashboard() {
                             {(de.overall_status === 'pm_rejected' || de.overall_status === 'accountant_rejected' || de.overall_status === 'rejected') && (de.items || []).some(x => x.rejection_reason) && (
                               <div className="mt-1 text-[10px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">
                                 Reason: {(de.items || []).filter(x => x.rejection_reason)[0]?.rejection_reason}
+                                {de.has_approved_split && <span className="block">Part of this expense is already approved. Record only the rejected amount as a new expense.</span>}
                               </div>
                             )}
                           </div>
@@ -3171,7 +3200,7 @@ export default function SiteEngineerDashboard() {
       </Dialog>
 
       {/* Record Expense Dialog */}
-      <Dialog open={directExpenseDialog} onOpenChange={setDirectExpenseDialog}>
+      <Dialog open={directExpenseDialog} onOpenChange={(o) => { if (!o) closeDirectExpenseDialog(); }}>
         <DialogContent className="max-w-[95vw] sm:max-w-lg rounded-xl" data-testid="record-expense-dialog">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base"><Receipt className="h-4 w-4 text-orange-600" /> Record Expense</DialogTitle>
@@ -3189,9 +3218,9 @@ export default function SiteEngineerDashboard() {
                   current_account: 'HDFC CURRENT', savings_account: 'HDFC SAVINGS',
                 };
                 const fmtMode = (m) => accountLabel(m, MODE_LABEL[m]) || (m ? m.replace(/_/g, ' ').toUpperCase() : '—');
-                // Remaining balance = issued − spent − exp_waiting_amount so
+                // Remaining balance = issued − spent − expenses awaiting PM or A/C, so
                 // the SE can only pick from what's actually free to allocate.
-                const balanceOf = (pc) => Math.max(0, (pc.amount_issued || 0) - (pc.amount_spent || 0) - (pc.exp_waiting_amount || 0));
+                const balanceOf = (pc) => Math.max(0, (pc.amount_issued || 0) - (pc.amount_spent || 0) - (pc.exp_waiting_amount || 0) - (pc.exp_pending_pm_amount || 0));
                 // Statuses where the bucket is NOT yet cash-in-SE-hand or is
                 // dead. Everything else with bal > 0 is fair game.
                 const EXCLUDED = new Set([
@@ -3227,7 +3256,7 @@ export default function SiteEngineerDashboard() {
                       const checked = !!split;
                       const issued = pc.amount_issued || 0;
                       const spent = pc.amount_spent || 0;
-                      const waiting = pc.exp_waiting_amount || 0;
+                      const waiting = (pc.exp_waiting_amount || 0) + (pc.exp_pending_pm_amount || 0);
                       return (
                         <label key={pc.petty_cash_id} className={`flex items-center gap-2 px-2 py-1.5 cursor-pointer text-xs ${checked ? 'bg-orange-50' : 'hover:bg-gray-50'}`} data-testid={`dexp-pc-row-${pc.petty_cash_id}`}>
                           <input
@@ -3244,7 +3273,7 @@ export default function SiteEngineerDashboard() {
                             <span className="block text-[10px] text-gray-500">
                               Issued ₹{issued.toLocaleString('en-IN')}
                               {spent > 0 && <> · Spent ₹{spent.toLocaleString('en-IN')}</>}
-                              {waiting > 0 && <> · Waiting A/C ₹{waiting.toLocaleString('en-IN')}</>}
+                              {waiting > 0 && <> · Awaiting approval ₹{waiting.toLocaleString('en-IN')}</>}
                             </span>
                           </span>
                           <span className="shrink-0 text-right">
@@ -3319,14 +3348,36 @@ export default function SiteEngineerDashboard() {
                 <Plus className="h-3 w-3 mr-1" /> Add Item
               </Button>
             </div>
-            {/* Total */}
-            <div className="flex justify-between items-center p-2 bg-orange-50 rounded-lg border border-orange-200">
-              <span className="text-xs font-medium text-orange-700">Total</span>
-              <span className="text-base font-bold text-orange-700" data-testid="dexp-total">₹{directExpItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0).toLocaleString('en-IN')}</span>
-            </div>
+            {/* Total = sum of expense items; picked petty cash is only the available limit. */}
+            {(() => {
+              const total = directExpItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
+              const available = linkedPettyCashSplits.reduce((s, x) => s + (x.max || 0), 0);
+              const left = available - total;
+              const over = left < -0.5; // same tolerance as handleDirectExpenseSubmit
+              return (
+                <div className="p-2 bg-orange-50 rounded-lg border border-orange-200 space-y-1">
+                  {linkedPettyCashSplits.length > 0 && (
+                    <div className="flex justify-between items-center text-xs text-gray-600">
+                      <span>Petty cash available</span>
+                      <span data-testid="dexp-available">₹{available.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-medium text-orange-700">Total expense</span>
+                    <span className="text-base font-bold text-orange-700" data-testid="dexp-total">₹{total.toLocaleString('en-IN')}</span>
+                  </div>
+                  {linkedPettyCashSplits.length > 0 && (
+                    <div className={`flex justify-between items-center text-xs font-medium ${over ? 'text-red-600' : 'text-gray-600'}`}>
+                      <span>{over ? 'Exceeds available by' : 'Balance after this expense'}</span>
+                      <span data-testid="dexp-balance-after">₹{Math.abs(left).toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setDirectExpenseDialog(false); setEditingExpenseId(null); setLinkedPettyCashId(''); setLinkedPettyCashSplits([]); }}>Cancel</Button>
+            <Button variant="outline" onClick={closeDirectExpenseDialog}>Cancel</Button>
             <Button onClick={handleDirectExpenseSubmit} className="bg-orange-600 hover:bg-orange-700" disabled={directExpLoading} data-testid="dexp-submit-btn">
               {directExpLoading ? 'Saving...' : (editingExpenseId ? 'Resubmit Expense' : 'Record Expense')}
             </Button>

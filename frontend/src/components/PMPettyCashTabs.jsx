@@ -30,7 +30,7 @@ function bucketForPettyCash(p) {
   const s = (p.status || '').toLowerCase();
   if (s === 'requested') return 'new';
   if (s === 'rejected' || s === 'pm_rejected' || s === 'accountant_rejected') return 'new'; // SE will re-submit
-  if (s === 'pm_approved') return 'awaiting_accountant';
+  if (['pm_approved', 'planning_approved', 'awaiting_accountant', 'accountant_processing'].includes(s)) return 'awaiting_accountant';
   if (['issued', 'partially_settled', 'settled', 'completed', 'approved', 'payment_done', 'acknowledged'].includes(s)) return 'expense_recorded';
   return 'new';
 }
