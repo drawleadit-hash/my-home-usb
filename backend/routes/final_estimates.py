@@ -134,7 +134,7 @@ async def _save_fe_for_planning_head(project_id: str, user: User) -> dict:
 
     # Notify Planning Heads
     recipients = await db.users.find(
-        {"role": {"$in": ["planning", "super_admin"]}, "is_active": True},
+        {"role": {"$in": ["planning", "super_admin"]}, "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for r in recipients:
@@ -174,7 +174,7 @@ async def _planning_head_approve_fe(project_id: str, user: User) -> dict:
 
     # Notify GMs
     recipients = await db.users.find(
-        {"role": {"$in": ["general_manager", "super_admin"]}, "is_active": True},
+        {"role": {"$in": ["general_manager", "super_admin"]}, "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for r in recipients:
@@ -221,7 +221,7 @@ async def _planning_head_reject_fe(project_id: str, body: dict, user: User) -> d
 
     # Notify Planning Person(s)
     recipients = await db.users.find(
-        {"role": {"$in": ["planning_person", "super_admin"]}, "is_active": True},
+        {"role": {"$in": ["planning_person", "super_admin"]}, "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for r in recipients:
@@ -422,7 +422,7 @@ async def _submit_fe_to_gm(project_id: str, user: User) -> dict:
 
     # Notify all GMs (and super admins)
     recipients = await db.users.find(
-        {"role": {"$in": ["general_manager", "super_admin"]}, "is_active": True},
+        {"role": {"$in": ["general_manager", "super_admin"]}, "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for r in recipients:
@@ -510,7 +510,7 @@ async def gm_approve_fe(project_id: str, body: Optional[GmApproveBody] = None, u
     await db.projects.update_one({"project_id": project_id}, {"$set": {"fe": fe}})
 
     # Notify CRE (informational — they no longer gate the flow)
-    cres = await db.users.find({"role": "cre", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+    cres = await db.users.find({"role": "cre", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
     for c in cres:
         await _notify(
             c["user_id"],
@@ -569,7 +569,7 @@ async def gm_reject_fe(project_id: str, body: GmRejectBody, user: User = Depends
     await db.projects.update_one({"project_id": project_id}, {"$set": {"fe": fe}})
 
     # Notify Planning
-    planners = await db.users.find({"role": "planning", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+    planners = await db.users.find({"role": "planning", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
     for p in planners:
         await _notify(
             p["user_id"],
@@ -730,7 +730,7 @@ async def cre_approve_fe(project_id: str, user: User = Depends(get_current_user)
     lock_result = await _lock_project_value_to_fe(project_id, user.user_id)
 
     # Notify Planning
-    planners = await db.users.find({"role": "planning", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+    planners = await db.users.find({"role": "planning", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
     for p in planners:
         await _notify(
             p["user_id"],
@@ -788,7 +788,7 @@ async def cre_submit_review(project_id: str, body: ReviewBody, user: User = Depe
     await db.projects.update_one({"project_id": project_id}, {"$set": {"fe": fe}})
 
     # Notify Planning
-    planners = await db.users.find({"role": "planning", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+    planners = await db.users.find({"role": "planning", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
     for p in planners:
         await _notify(
             p["user_id"],
@@ -854,7 +854,7 @@ async def cre_request_revision(project_id: str, body: RevisionRequestBody, user:
     await db.projects.update_one({"project_id": project_id}, {"$set": {"fe": fe}})
 
     # Notify Planning
-    planners = await db.users.find({"role": "planning", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+    planners = await db.users.find({"role": "planning", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
     for p in planners:
         await _notify(
             p["user_id"],
@@ -943,7 +943,7 @@ async def restart_fe_approval(project_id: str, body: Optional[RestartFEBody] = N
 
     # Notify Planning Persons so they know to re-submit
     recipients = await db.users.find(
-        {"role": {"$in": ["planning_person", "super_admin"]}, "is_active": True},
+        {"role": {"$in": ["planning_person", "super_admin"]}, "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for r in recipients:

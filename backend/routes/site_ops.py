@@ -6010,7 +6010,7 @@ async def request_petrol_allowance(request: Request, user: User = Depends(get_cu
     record.pop("_id", None)
 
     # Notify accountants
-    accountants = await db.users.find({"role": "accountant", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(10)
+    accountants = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for acc in accountants:
         await create_notification(acc["user_id"], f"Petrol allowance request: ₹{float(amount):,.0f} ({float(km)} km) by {user.name}")
 
@@ -6131,7 +6131,7 @@ async def create_labour_advance(data: LabourAdvanceCreate, user: User = Depends(
     }
     await db.labour_advance_requests.insert_one(req)
     # Notify PMs
-    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(20)
+    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for pm in pms:
         await create_notification(pm["user_id"], f"New labour advance ₹{req['amount']:,.0f} pending your approval — {req['project_name']}")
     req.pop("_id", None)
@@ -6182,13 +6182,13 @@ async def approve_labour_advance(request_id: str, data: LabourAdvanceApprovalBod
     status = req["status"]
     if status == "pending_pm" and role in (UserRole.PROJECT_MANAGER, UserRole.ASSOCIATE_PM, UserRole.SUPER_ADMIN):
         await _advance_to_next_status(request_id, status, "pending_gm", user, data.remarks, "pm")
-        gms = await db.users.find({"role": "general_manager", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(10)
+        gms = await db.users.find({"role": "general_manager", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
         for gm in gms:
             await create_notification(gm["user_id"], f"Labour advance ₹{req['amount']:,.0f} awaiting your approval — {req['project_name']}")
         return {"message": "Approved by PM, awaiting GM", "status": "pending_gm"}
     if status == "pending_gm" and role in (UserRole.GENERAL_MANAGER, UserRole.SUPER_ADMIN):
         await _advance_to_next_status(request_id, status, "pending_accountant", user, data.remarks, "gm")
-        accs = await db.users.find({"role": "accountant", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(10)
+        accs = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
         for acc in accs:
             await create_notification(acc["user_id"], f"Labour advance ₹{req['amount']:,.0f} awaiting accountant approval — {req['project_name']}")
         return {"message": "Approved by GM, awaiting Accountant", "status": "pending_accountant"}

@@ -640,7 +640,7 @@ async def assign_planning_person(
         await create_audit_log(user.user_id, "unassign_planning_person", "project", project_id, {"project_name": project.get("name")})
         return {"message": "Planning Person unassigned", "assigned_planning_person_id": None}
 
-    pp_user = await db.users.find_one({"user_id": pp_id, "role": UserRole.PLANNING_PERSON.value, "is_active": True}, {"_id": 0, "user_id": 1, "name": 1})
+    pp_user = await db.users.find_one({"user_id": pp_id, "role": UserRole.PLANNING_PERSON.value, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "name": 1})
     if not pp_user:
         raise HTTPException(status_code=404, detail="Planning Person not found or inactive")
 
@@ -1498,7 +1498,7 @@ async def client_approve_fe(project_id: str, user: User = Depends(get_current_us
 
     # Notify CRE team
     try:
-        cres = await db.users.find({"role": "cre", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+        cres = await db.users.find({"role": "cre", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
         for c in cres:
             notif = Notification(
                 user_id=c.get("user_id"),
@@ -1565,7 +1565,7 @@ async def client_reject_fe(project_id: str, body: dict, user: User = Depends(get
                 recipient_ids.add(full_proj["assigned_planning_person_id"])
         # Add all Planning Heads + CREs as broad fallback
         broader = await db.users.find(
-            {"role": {"$in": ["planning", "planning_person", "cre", "super_admin"]}, "is_active": True},
+            {"role": {"$in": ["planning", "planning_person", "cre", "super_admin"]}, "is_active": {"$ne": False}},
             {"_id": 0, "user_id": 1},
         ).to_list(100)
         for u in broader:
@@ -4709,7 +4709,7 @@ async def cre_reject_payment_request(stage_id: str, data: CRERejectStageInput, u
             pass
     # Also notify all Planning users so the team sees the rejection on the
     # collective board (the original requester might be on leave).
-    planning_users = await db.users.find({"role": {"$in": [UserRole.PLANNING, UserRole.PLANNING_PERSON]}, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(20)
+    planning_users = await db.users.find({"role": {"$in": [UserRole.PLANNING, UserRole.PLANNING_PERSON]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for pu in planning_users:
         if pu["user_id"] == stage.get("requested_by"):
             continue
@@ -4778,7 +4778,7 @@ async def planning_resubmit_payment_request(stage_id: str, data: PlanningResubmi
     )
 
     # Notify CRE users that the corrected request is back in their queue.
-    cre_users = await db.users.find({"role": UserRole.CRE, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(20)
+    cre_users = await db.users.find({"role": UserRole.CRE, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     project = await db.projects.find_one({"project_id": stage.get("project_id")}, {"_id": 0, "name": 1})
     project_name = project.get("name") if project else "Project"
     stage_name = stage.get("stage_name") or stage.get("stage_label") or "stage"
@@ -7071,7 +7071,7 @@ async def _assert_fe_editable_for_planning_person(project_id: str, user: User, r
             }]
             await db.projects.update_one({"project_id": project_id}, {"$set": {"fe": fe}})
             try:
-                gms = await db.users.find({"role": {"$in": ["general_manager", "super_admin"]}, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+                gms = await db.users.find({"role": {"$in": ["general_manager", "super_admin"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
                 for g in gms:
                     notif = Notification(
                         user_id=g.get("user_id"),
@@ -8456,7 +8456,7 @@ async def update_project_team(project_id: str, request: Request, user: User = De
         old_pp_id = existing_team.get("planning_person") or project.get("assigned_planning_person_id")
         if new_pp_id:
             pp_user = await db.users.find_one(
-                {"user_id": new_pp_id, "role": UserRole.PLANNING_PERSON.value, "is_active": True},
+                {"user_id": new_pp_id, "role": UserRole.PLANNING_PERSON.value, "is_active": {"$ne": False}},
                 {"_id": 0, "user_id": 1, "name": 1},
             )
             if pp_user:

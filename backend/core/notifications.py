@@ -54,7 +54,7 @@ async def _get_user_email(user_id: str) -> str:
 
 async def _get_users_by_role(role: str) -> list:
     """Get all active users with a specific role"""
-    users = await db.users.find({"role": role, "is_active": True}, {"_id": 0, "email": 1, "name": 1}).to_list(50)
+    users = await db.users.find({"role": role, "is_active": {"$ne": False}}, {"_id": 0, "email": 1, "name": 1}).to_list(50)
     return users
 
 

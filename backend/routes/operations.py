@@ -726,7 +726,7 @@ async def accountant_verify_advance(project_id: str, data: AccountantVerifyInput
     # Notify Planning Head + Planning Persons about the newly arrived project
     try:
         planning_recipients = await db.users.find(
-            {"role": {"$in": ["planning", "planning_person", "super_admin"]}, "is_active": True},
+            {"role": {"$in": ["planning", "planning_person", "super_admin"]}, "is_active": {"$ne": False}},
             {"_id": 0, "user_id": 1},
         ).to_list(100)
         for pu in planning_recipients:

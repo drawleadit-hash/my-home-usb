@@ -1786,7 +1786,7 @@ async def resubmit_lead_advance(lead_id: str, data: ResubmitAdvanceRequest, user
     )
 
     # 3. Notify accountants.
-    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(20)
+    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for a in accountants:
         try:
             await db.notifications.insert_one({

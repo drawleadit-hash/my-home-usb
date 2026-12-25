@@ -2534,7 +2534,7 @@ async def resubmit_income(income_id: str, payload: Dict[str, Any], user: User = 
     )
 
     # Notify all accountants
-    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": True}, {"_id": 0, "user_id": 1}).to_list(20)
+    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for a in accountants:
         try:
             await create_notification(a["user_id"], f"Income ₹{(edits.get('amount') or inc.get('amount', 0)):,.0f} for {inc.get('project_name', 'project')} was edited and resubmitted by {user.name}.")
@@ -2691,7 +2691,7 @@ async def reject_income(income_id: str, reason: str = "", user: User = Depends(g
                     _log.error(f"notify requester failed: {e}", exc_info=True)
 
             # Notify all CRE users so the row reappears in their collect queue.
-            cre_users = await db.users.find({"role": "cre", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+            cre_users = await db.users.find({"role": "cre", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
             for u in cre_users:
                 try:
                     await create_notification(
@@ -2703,7 +2703,7 @@ async def reject_income(income_id: str, reason: str = "", user: User = Depends(g
                     _log.error(f"notify cre {u['user_id']} failed: {e}", exc_info=True)
 
             # Notify all Planning users (besides the original requester).
-            planning_users = await db.users.find({"role": "planning", "is_active": True}, {"_id": 0, "user_id": 1}).to_list(50)
+            planning_users = await db.users.find({"role": "planning", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
             for pu in planning_users:
                 if pu["user_id"] == requester:
                     continue
