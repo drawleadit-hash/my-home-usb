@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import axios from 'axios';
+import { clientSignInUrl } from '@/lib/clientSignIn';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -234,7 +235,7 @@ export default function MobileBottomNav({ user }) {
 
   const handleLogout = async () => {
     try { await axios.post(`${API}/auth/logout`, {}, { withCredentials: true }); } catch {}
-    navigate(isClient ? '/clientlogin' : '/login', { replace: true });
+    navigate(isClient ? clientSignInUrl() : '/login', { replace: true });
   };
 
   return (

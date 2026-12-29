@@ -1,5 +1,5 @@
 """ERP CRE Board → Client Logins (routes/projects.py): a CRE creates, resets and switches off the
-portal login of any project's client, and the client signs in at /client with it."""
+portal login of any project's client, and the client signs in at /login with it."""
 import uuid
 
 import pytest
@@ -15,23 +15,20 @@ def _user(world, role, name):
     return user
 
 
-def _login(world, email, password=PASSWORD, portal=None):
+def _login(world, email, password=PASSWORD):
     reset_limits()
     world.client.cookies.clear()
-    body = {"email": email, "password": password, **({"portal": portal} if portal else {})}
-    return world.client.post("/api/auth/login", json=body)
+    return world.client.post("/api/auth/login", json={"email": email, "password": password})
 
 
 def _session(world, email, password=PASSWORD):
-    """A staff member signed in at /login."""
+    """Anyone, staff or client, signed in at /login."""
     r = _login(world, email, password)
     return r.cookies.get("session_token") if r.status_code == 200 else None
 
 
-def _client_session(world, email, password=PASSWORD):
-    """A client signed in at /clientlogin."""
-    r = _login(world, email, password, portal="client")
-    return r.cookies.get("session_token") if r.status_code == 200 else None
+# Clients sign in the same way as staff.
+_client_session = _session
 
 
 def _call(world, token, method, path, json=None):
@@ -124,21 +121,18 @@ def test_client_logins_is_a_cre_menu(world, people):
     assert "client_logins" in keys
 
 
-def test_clients_sign_in_only_at_clientlogin_and_staff_only_at_login(world, people):
+def test_clients_and_staff_both_sign_in_at_login(world, people):
     cre, token = people["cre"]
     project = _project(world, cre)
     email = f"only.{uuid.uuid4().hex[:6]}@example.com"
     assert _call(world, token, "POST", f"/projects/{project['project_id']}/create-client-portal",
                  {"email": email, "password": "client1"}).status_code == 200
-    # /login (no portal, or "staff") refuses a client, and says where to go; no session is made.
-    for portal in (None, "staff"):
-        r = _login(world, email, "client1", portal=portal)
-        assert r.status_code == 403 and "clientlogin" in r.json()["detail"] and not r.cookies.get("session_token")
-    assert _login(world, email, "client1", portal="client").status_code == 200
-    # /clientlogin refuses staff.
-    r = _login(world, cre["email"], portal="client")
-    assert r.status_code == 403 and "clients only" in r.json()["detail"] and not r.cookies.get("session_token")
-    assert _login(world, cre["email"], portal="staff").status_code == 200
-    # A wrong password says nothing about which page the account belongs to.
+    r = _login(world, email, "client1")
+    assert r.status_code == 200 and r.json()["role"] == "client"
+    client = r.cookies.get("session_token")
+    r = _login(world, cre["email"])
+    assert r.status_code == 200 and r.json()["role"] == "cre"
+    # A client gets their own projects, and none of the staff pages.
+    assert _call(world, client, "GET", "/client-portal/my-projects").status_code == 200
+    assert _call(world, client, "GET", "/cre/client-logins").status_code == 403
     assert _login(world, email, "wrong-pass").status_code == 401
-    assert _login(world, cre["email"], "wrong-pass", portal="client").status_code == 401

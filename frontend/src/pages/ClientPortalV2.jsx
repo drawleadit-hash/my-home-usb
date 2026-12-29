@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
+import { clientSignInUrl } from '@/lib/clientSignIn';
 import {
   LogOut,
   Home,
@@ -95,8 +96,8 @@ export default function ClientPortalV2() {
   }
 
   if (!user) {
-    // Clients sign in at /clientlogin, then come back to this page.
-    return <Navigate to={`/clientlogin?next=${encodeURIComponent(window.location.pathname)}`} replace />;
+    // Clients sign in at /login, then come back to this page.
+    return <Navigate to={clientSignInUrl(window.location.pathname)} replace />;
   }
 
   if (!selected) {

@@ -9,6 +9,7 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { AuthLayout } from '@/components/AuthLayout';
 import { useBranding } from '@/hooks/useBranding';
+import { CLIENT_HOME, isClientPage } from '@/lib/clientSignIn';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -26,6 +27,7 @@ function getRoleRedirect(role) {
     cre: '/cre-board',
     project_manager: '/pm-dashboard',
     associate_pm: '/pm-dashboard',
+    client: CLIENT_HOME,
     vendor: '/vendor-portal',
     marketing_head: '/marketing-board',
     drawlead_marketing: '/marketing-projects',
@@ -36,6 +38,13 @@ function getRoleRedirect(role) {
     super_admin: '/finance-board'
   };
   return roleRoutes[role] || '/dashboard';
+}
+
+// The page asked for before signing in, if it is one this person can use: clients
+// only have the client portal, and staff have every page but that.
+function pageAfterLogin(role, next) {
+  const allowed = next?.startsWith('/') && isClientPage(next) === (role === 'client');
+  return allowed ? next : getRoleRedirect(role);
 }
 
 // nginx answers 502/503/504 with an HTML page when the backend is down, so
@@ -91,6 +100,9 @@ export default function Login() {
   const [gate, setGate] = useState(null); // { authenticated, role, username }
   const [gateUsername, setGateUsername] = useState('');
   const [gatePassword, setGatePassword] = useState('');
+  // Real accounts on a demo deployment (its clients) sign in by email instead. Links
+  // to the client portal open that form straight away.
+  const [emailLogin, setEmailLogin] = useState(() => isClientPage(nextUrl));
 
   const loadGate = () =>
     axios.get(`${API}/demo-gate/status`, { withCredentials: true })
@@ -161,7 +173,7 @@ export default function Login() {
     }
     setIsLoading(true);
     try {
-      const payload = { email, password, portal: 'staff' };  // clients are refused here: they use /clientlogin
+      const payload = { email, password };
       if (needs2FA) payload.totp_code = totpCode;
       const response = await axios.post(`${API}/auth/login`, payload, { withCredentials: true });
       const data = response.data;
@@ -179,12 +191,7 @@ export default function Login() {
       // route hydrates instantly without an extra /auth/me round-trip.
       try { sessionStorage.setItem('mhu_user_cache', JSON.stringify(data)); } catch {}
       // If user came from a protected URL (e.g. /fe/:token), send them back there.
-      if (nextUrl && nextUrl.startsWith('/')) {
-        navigate(nextUrl, { replace: true });
-        return;
-      }
-      const target = getRoleRedirect(data.role);
-      navigate(target, { replace: true });
+      navigate(pageAfterLogin(data.role, nextUrl), { replace: true });
     } catch (error) {
       toast.error(loginErrorMessage(error));
     } finally {
@@ -199,12 +206,7 @@ export default function Login() {
       const response = await axios.post(`${API}/auth/demo-login`, { email: emailToUse }, { withCredentials: true });
       const user = response.data;
       if (window.__clearAuthCache) window.__clearAuthCache();
-      if (nextUrl && nextUrl.startsWith('/')) {
-        navigate(nextUrl, { replace: true });
-        return;
-      }
-      const target = getRoleRedirect(user.role);
-      navigate(target, { replace: true });
+      navigate(pageAfterLogin(user.role, nextUrl), { replace: true });
     } catch (error) {
       // Gate session expired or was revoked: back to the Demo Access sign-in.
       if (error.response?.status === 401) setGate({ authenticated: false });
@@ -214,7 +216,7 @@ export default function Login() {
     }
   };
 
-  const gateOn = demoMode;
+  const gateOn = demoMode && !emailLogin;
   const subtitle = !gateOn
     ? 'Welcome back. Sign in to continue to your workspace.'
     : gate?.authenticated
@@ -314,6 +316,10 @@ export default function Login() {
             <p className="text-center text-xs text-muted-foreground">
               Ask Drawlead for your Demo Access username and password.
             </p>
+            <p className="text-center text-xs text-muted-foreground">
+              Have your own account?{' '}
+              <button type="button" onClick={() => setEmailLogin(true)} className="font-medium text-primary-strong hover:underline" data-testid="email-login-link">Sign in with email</button>
+            </p>
           </form>
         )}
 
@@ -387,7 +393,7 @@ export default function Login() {
           </div>
         )}
 
-        {/* Regular password login — only where Demo Access is off */}
+        {/* Regular password login */}
         {statusLoaded && !gateOn && (
           <div className="space-y-5">
             <form onSubmit={handlePasswordLogin} className="space-y-5">
@@ -472,6 +478,11 @@ export default function Login() {
             <p className="text-center text-xs text-muted-foreground">
               Only invited users can login. Contact your admin for access.
             </p>
+            {demoMode && (
+              <p className="text-center text-xs text-muted-foreground">
+                <button type="button" onClick={() => setEmailLogin(false)} className="font-medium text-primary-strong hover:underline" data-testid="demo-access-link">Go to Demo Access</button>
+              </p>
+            )}
           </div>
         )}
       </div>

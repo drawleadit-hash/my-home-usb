@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { clientSignInUrl } from '@/lib/clientSignIn';
 import { AppMark } from '@/components/BrandMark';
 import { useBranding } from '@/hooks/useBranding';
 import {
@@ -198,7 +199,7 @@ export default function ClientPortal() {
   const handleLogout = async () => {
     try {
       await axios.post(`${API}/auth/logout`);
-      window.location.href = '/clientlogin';
+      window.location.href = clientSignInUrl();
     } catch (error) {
       console.error('Logout failed');
     }
@@ -380,7 +381,7 @@ export default function ClientPortal() {
       <div className="flex items-center justify-center min-h-screen bg-gray-50">
         <Card className="p-8 text-center">
           <p className="text-gray-600 mb-4">Please login to access your project portal</p>
-          <Button onClick={() => navigate('/clientlogin')}>Go to Login</Button>
+          <Button onClick={() => navigate(clientSignInUrl())}>Go to Login</Button>
         </Card>
       </div>
     );

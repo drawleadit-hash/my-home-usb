@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import axios from 'axios';
+import { clientSignInUrl } from '@/lib/clientSignIn';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +9,7 @@ import { Copy, Check, MessageCircle, KeyRound, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const PORTAL_BASE = window.location.origin + '/clientlogin';  // the clients' own sign-in page
+const PORTAL_BASE = window.location.origin + clientSignInUrl();
 
 function gen_password(len = 8) {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';

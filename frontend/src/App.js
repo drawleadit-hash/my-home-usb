@@ -8,7 +8,7 @@ import '@/hooks/useTheme';
 import { loadBranding, useBranding } from '@/hooks/useBranding';
 
 import Login from '@/pages/Login';
-import ClientLogin from '@/pages/ClientLogin';
+import { clientSignInUrl, isClientPage } from '@/lib/clientSignIn';
 import DemoAdmin from '@/pages/DemoAdmin';
 import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
@@ -133,8 +133,8 @@ function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      {/* Clients sign in only here; /login refuses them (routes/auth.py). */}
-      <Route path="/clientlogin" element={<ClientLogin />} />
+      {/* Clients sign in at /login too; this keeps the links they were sent working. */}
+      <Route path="/clientlogin" element={<Navigate to={clientSignInUrl()} replace />} />
       <Route path="/demo-admin" element={<DemoAdmin />} />
       <Route path="/setup" element={<SetupWizard />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -297,9 +297,9 @@ function clearAuthCache() {
 // Expose to other components
 window.__clearAuthCache = clearAuthCache;
 
-// Client portal pages send a signed-out visitor to the client sign-in, every other page to /login.
-const signInPage = () => (/^\/client(-portal)?(\/|$)/.test(window.location.pathname)
-  ? `/clientlogin?next=${encodeURIComponent(window.location.pathname + window.location.search)}`
+// Client portal pages bring a signed-out visitor back to the same page after signing in.
+const signInPage = () => (isClientPage(window.location.pathname)
+  ? clientSignInUrl(window.location.pathname + window.location.search)
   : '/login');
 
 function ProtectedRoute({ children }) {

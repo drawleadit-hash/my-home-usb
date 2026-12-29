@@ -2,10 +2,11 @@
  * CRE Board → Client Logins: every project with its client's portal login.
  * CRE creates a login (user ID = the client's email, and a password), resets the
  * password, switches the login off and on, or copies the login details to share.
- * Clients sign in at /clientlogin with these details (/login refuses them).
+ * Clients sign in at /login with these details.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { clientSignInUrl } from '@/lib/clientSignIn';
 import { toast } from 'sonner';
 import { Copy, KeyRound, Power, RefreshCw, Search, UserPlus, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
@@ -16,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import CreateClientPortalDialog from './CreateClientPortalDialog';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const LOGIN_URL = `${window.location.origin}/clientlogin`;
+const LOGIN_URL = `${window.location.origin}${clientSignInUrl()}`;
 
 const stateOf = (row) => (!row.login ? 'none' : row.login.is_active ? 'active' : 'disabled');
 const STATES = {

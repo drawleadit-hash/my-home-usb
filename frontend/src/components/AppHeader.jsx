@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { tabChipClass } from '@/components/ui/tabs';
 import axios from 'axios';
+import { clientSignInUrl } from '@/lib/clientSignIn';
 import { useTheme } from '../hooks/useTheme';
 import USBLookupBar from './USBLookupBar';
 import AttendanceClock from './AttendanceClock';
@@ -287,7 +288,7 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
     try { await axios.post(`${API}/auth/logout`, {}, { withCredentials: true }); } catch {}
     // Clear auth cache
     if (window.__clearAuthCache) window.__clearAuthCache();
-    navigate(user?.role === 'client' ? '/clientlogin' : '/login', { replace: true });
+    navigate(user?.role === 'client' ? clientSignInUrl() : '/login', { replace: true });
   };
 
   // While the user object is loading on a page, fall back to the cached
