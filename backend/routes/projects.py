@@ -1219,6 +1219,9 @@ def _client_summary(company: dict, fe_status: Optional[str], additional_costs: l
         "total_income": company["income_total"],
         "income_carried_forward": company["cf_income"],
         "yet_to_receive": max(0, grand_total - company["income_total"]),
+        # Paid beyond the grand total. Not before the estimate is approved: until then
+        # the project has no value, so an advance is not an excess.
+        "excess_received": max(0, company["income_total"] - grand_total) if company["fe_client_approved"] else 0,
     }
 
 
@@ -1422,6 +1425,9 @@ async def get_client_portal_data(project_id: str, user: User = Depends(get_curre
         })
 
     summary = _client_summary(company["summary"], fe_status, additional_costs, deductions)
+    if not payment_stages:
+        advance = _client_advance_row(income_entries, summary["scope_value"])
+        payment_stages = [advance] if advance else []
 
     return {
         "project": _client_project_view(project),
@@ -1456,6 +1462,25 @@ async def get_client_portal_data(project_id: str, user: User = Depends(get_curre
         "pre_construction": pre_construction,
         # Final Estimate (gated by GM approval — only surface to client AFTER GM has approved)
         "final_estimate": _build_client_fe_payload(project),
+    }
+
+
+def _client_advance_row(income_entries: list, project_value: float) -> Optional[dict]:
+    """The first payment received, as a row of the payment schedule. The company's
+    project page shows the same row while Planning has not entered any stages."""
+    received = [e for e in income_entries if not e["is_additional"] and e["amount"] > 0 and e["status"] not in
+                ("rejected", "accountant_rejected", "under_correction", "pending_approval", "cheque_bounced")]
+    if not received:
+        return None
+    first = min(received, key=lambda e: str(e["payment_date"] or "9999"))
+    return {
+        "stage_id": "__virtual_advance__",
+        "stage_name": "Advance payment",
+        "percentage": round(first["amount"] / project_value * 100, 2) if project_value > 0 else 0,
+        "amount": first["amount"],
+        "amount_received": first["amount"],
+        "status": "paid",
+        "is_advance": True,
     }
 
 

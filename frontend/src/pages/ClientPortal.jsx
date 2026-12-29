@@ -894,7 +894,7 @@ export default function ClientPortal() {
                   them. Stacked cards below `sm`; the original table stays
                   for `sm` and up (and print). */}
               {paymentStages.length === 0 ? (
-                <p className="px-6 py-8 text-center text-gray-500 text-sm">Payment schedule not yet defined</p>
+                <p className="sm:hidden px-6 py-8 text-center text-gray-500 text-sm">Payment schedule not yet defined</p>
               ) : (
               <div className="sm:hidden divide-y divide-gray-200" data-testid="cp-payments-cards">
                 {paymentStages.map((stage, idx) => {
@@ -2004,7 +2004,9 @@ function PortalSummary({ summary, onOpen }) {
           <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-700 sm:text-xs">Financial Performance</h3>
           <div className="grid grid-cols-2 gap-2">
             {card('Total Income', summary.total_income, 'client-proj-income', 'border-emerald-200 bg-white', 'text-emerald-700')}
-            {card('Yet to Receive', summary.yet_to_receive, 'client-proj-receivable', 'border-orange-200 bg-white', 'text-orange-700')}
+            {summary.excess_received > 0
+              ? card('Excess Received', summary.excess_received, 'client-proj-excess', 'border-blue-200 bg-white', 'text-blue-700')
+              : card('Yet to Receive', summary.yet_to_receive, 'client-proj-receivable', 'border-orange-200 bg-white', 'text-orange-700')}
           </div>
         </div>
       </div>

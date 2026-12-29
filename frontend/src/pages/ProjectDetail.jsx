@@ -545,6 +545,8 @@ function ProjectCashflowTab({ projectId, isAdmin }) {
   const totalIncome = psData?.summary?.total_received || data.income_total || 0;
   const totalExpense = psData?.total_expense || data.expense_total || 0;
   const receivableBalance = Math.max(0, grandTotal - totalIncome);
+  // Paid beyond the grand total; an advance before the estimate is approved is not an excess.
+  const excessReceived = scopeTotal > 0 ? Math.max(0, totalIncome - grandTotal) : 0;
   const collectionPct = grandTotal > 0 ? (totalIncome / grandTotal) * 100 : 0;
 
   return (
@@ -578,8 +580,8 @@ function ProjectCashflowTab({ projectId, isAdmin }) {
             <ChannelCard compact label="Total Balance" dot="bg-ink-700" danger={(totalIncome - totalExpense) < 0} value={fmtINR(totalIncome - totalExpense)} testId="fin-perf-total-balance">
               <p className="mt-1 text-[11px] text-muted-foreground">Income − Expense</p>
             </ChannelCard>
-            <ChannelCard compact label="Receivable" dot={receivableBalance > 0 ? 'bg-amber-500' : 'bg-primary'} value={fmtINR(receivableBalance)}>
-              <p className="mt-1 text-[11px] text-muted-foreground">Yet to receive</p>
+            <ChannelCard compact label={excessReceived > 0 ? 'Excess Received' : 'Receivable'} dot={receivableBalance > 0 ? 'bg-amber-500' : 'bg-primary'} value={fmtINR(excessReceived || receivableBalance)}>
+              <p className="mt-1 text-[11px] text-muted-foreground">{excessReceived > 0 ? 'Paid above grand total' : 'Yet to receive'}</p>
             </ChannelCard>
           </div>
         </Card>
@@ -4733,6 +4735,8 @@ export default function ProjectDetail() {
             ? summary.total_expense
             : ((summary.material_total || 0) + (summary.labour_total || 0) + (summary.vendor_total || 0) + (summary.expenses_total || 0));
           const receivableBalance = Math.max(0, grandTotal - totalIncome);
+          // Paid beyond the grand total; an advance before the estimate is approved is not an excess.
+          const excessReceived = scopeTotal > 0 ? Math.max(0, totalIncome - grandTotal) : 0;
           const collectionPct = grandTotal > 0 ? (totalIncome / grandTotal) * 100 : 0;
           const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
           return (
@@ -4769,8 +4773,8 @@ export default function ProjectDetail() {
                   <ChannelCard compact label="Total Balance" dot="bg-ink-700" danger={(totalIncome - totalExpense) < 0} value={fmtINR(totalIncome - totalExpense)} testId="fin-perf-total-balance-main">
                     <p className="mt-1 text-[11px] text-muted-foreground">Income − Expense</p>
                   </ChannelCard>
-                  <ChannelCard compact label="Receivable" dot={receivableBalance > 0 ? 'bg-amber-500' : 'bg-primary'} value={fmtINR(receivableBalance)}>
-                    <p className="mt-1 text-[11px] text-muted-foreground">Yet to receive</p>
+                  <ChannelCard compact label={excessReceived > 0 ? 'Excess Received' : 'Receivable'} dot={receivableBalance > 0 ? 'bg-amber-500' : 'bg-primary'} value={fmtINR(excessReceived || receivableBalance)}>
+                    <p className="mt-1 text-[11px] text-muted-foreground">{excessReceived > 0 ? 'Paid above grand total' : 'Yet to receive'}</p>
                   </ChannelCard>
                 </div>
               </Card>

@@ -91,6 +91,26 @@ def test_figures_match_the_company_page(world, staff):
     assert [(x["stage_name"], x["amount"]) for x in stages] == [("Advance", 800_681)]
 
 
+def test_payment_above_the_grand_total_is_shown_as_excess(world, staff):
+    site = Site(world, staff)
+    assert site.agrees()["excess_received"] == 0
+    site.many("income", "income_id", [{"amount": 3_000_000, "status": "approved", "payment_date": "2026-12-07"}])
+    s = site.agrees()
+    assert s["yet_to_receive"] == 0 and s["excess_received"] == 9_676_204 - 8_725_226
+    # An advance paid before the estimate is approved is not an excess.
+    assert Site(world, staff, fe_status="pending_gm_review").agrees()["excess_received"] == 0
+
+
+def test_first_payment_is_on_the_schedule_until_stages_are_entered(world, staff):
+    site = Site(world, staff)
+    site.db.payment_stages.delete_many({"project_id": site.id, "stage_name": "Advance"})
+    rows = [(x["stage_name"], x["amount"], x["amount_received"]) for x in site.portal()["payment_stages"]]
+    assert rows == [("Advance payment", 5_000_000, 5_000_000)]
+    # A bounced or unapproved payment was never received.
+    site.db.income.delete_many({"project_id": site.id, "amount": {"$in": [5_000_000, 1_000_000]}})
+    assert site.portal()["payment_stages"] == []
+
+
 def test_client_sees_only_what_is_theirs(world, staff):
     site = Site(world, staff)
     data = site.portal()
