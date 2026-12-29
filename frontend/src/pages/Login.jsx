@@ -314,9 +314,6 @@ export default function Login() {
               {isLoading ? 'Signing in...' : 'Continue to Demo Access'}
             </Button>
             <p className="text-center text-xs text-muted-foreground">
-              Ask Drawlead for your Demo Access username and password.
-            </p>
-            <p className="text-center text-xs text-muted-foreground">
               Have your own account?{' '}
               <button type="button" onClick={() => setEmailLogin(true)} className="font-medium text-primary-strong hover:underline" data-testid="email-login-link">Sign in with email</button>
             </p>
