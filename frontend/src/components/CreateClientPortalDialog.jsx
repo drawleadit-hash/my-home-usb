@@ -24,6 +24,7 @@ export default function CreateClientPortalDialog({ project, open, onOpenChange, 
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [filledFor, setFilledFor] = useState(null);  // project the form was last filled in for; null while closed
   const resetting = !!project?.client_user_id;  // the project already has a login: set a new password
 
   // Reset state when dialog opens for a different project
@@ -33,8 +34,12 @@ export default function CreateClientPortalDialog({ project, open, onOpenChange, 
     setCreated(null);
     setCopied(false);
   };
-  // initialize on open
-  if (open && !created && password === '' && project) reset();
+  // Fill in once per opening, not whenever the password is empty: the user may clear it to type their own
+  const openFor = open && project ? project.project_id : null;
+  if (openFor !== filledFor) {
+    setFilledFor(openFor);
+    if (openFor) reset();
+  }
 
   const submit = async () => {
     if (!email || !email.includes('@')) { toast.error('Enter a valid email'); return; }
