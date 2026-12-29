@@ -241,7 +241,7 @@ export default function MobileBottomNav({ user }) {
     <>
       {/* More drawer overlay */}
       {moreOpen && hasMore && (
-        <div className="md:hidden fixed inset-0 z-[60]" data-testid="mobile-more-drawer">
+        <div className="lg:hidden fixed inset-0 z-[60]" data-testid="mobile-more-drawer">
           <div className="absolute inset-0 bg-ink-950/50 backdrop-blur-[2px]" onClick={() => setMoreOpen(false)} />
           <div className="absolute bottom-16 left-0 right-0 bg-white rounded-t-2xl shadow-2xl border-t"
             style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>

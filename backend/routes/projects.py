@@ -1178,6 +1178,50 @@ async def get_project_dashboard(project_id: str, user: User = Depends(get_curren
     }
 
 
+# Project fields a client may see. Everything else on the project document (team,
+# internal notes, estimate history, costs) stays on the company side.
+CLIENT_PROJECT_FIELDS = (
+    "project_id", "project_code", "project_number", "name", "client_name", "location", "status",
+    "current_stage", "construction_stage", "start_date", "expected_completion", "created_at",
+)
+
+# Final Estimate states in which the client has been sent the estimate, so they
+# see every line of it (the public estimate link shows the same lines).
+FE_SHARED_WITH_CLIENT = ("pending_client_review", "feedback_received", "approved")
+
+
+def _client_project_view(project: dict) -> dict:
+    """The project as its client sees it. As on the company side, the project has
+    no value until the client has approved the Final Estimate."""
+    view = {k: project.get(k) for k in CLIENT_PROJECT_FIELDS if k in project}
+    fe_approved = (project.get("fe") or {}).get("status") == "approved"
+    view["value_confirmed"] = fe_approved
+    view["total_value"] = (project.get("total_value") or 0) if fe_approved else 0
+    return view
+
+
+def _client_summary(company: dict, fe_status: Optional[str], additional_costs: list, deductions: list) -> dict:
+    """The portal's headline figures, taken from the company's own project summary
+    (/projects/{id}/full-details) so both sides always show the same numbers.
+    Expense and balance figures are left out: clients must not see them."""
+    grand_total = company["scope_total"] + company["additions_total"] - company["deductions_total"]
+    waiting = lambda rows, field: sum(r.get(field) or 0 for r in rows if r.get("client_approval_status") == "pending_client")
+    return {
+        "scope_value": company["scope_total"],
+        # The estimate's value is only shown before approval once it was sent to the client.
+        "scope_value_pending": company["scope_total_pending"] if fe_status in FE_SHARED_WITH_CLIENT else 0,
+        "estimate_approved": company["fe_client_approved"],
+        "additions_total": company["additions_total"],
+        "additions_pending": waiting(additional_costs, "estimated_amount"),
+        "deductions_total": company["deductions_total"],
+        "deductions_pending": waiting(deductions, "amount"),
+        "grand_total": grand_total,
+        "total_income": company["income_total"],
+        "income_carried_forward": company["cf_income"],
+        "yet_to_receive": max(0, grand_total - company["income_total"]),
+    }
+
+
 @router.get("/client-portal/project/{project_id}")
 async def get_client_portal_data(project_id: str, user: User = Depends(get_current_user)):
     if user.role != UserRole.CLIENT:
@@ -1190,53 +1234,20 @@ async def get_client_portal_data(project_id: str, user: User = Depends(get_curre
     payments = await db.payments.find({"project_id": project_id}, {"_id": 0}).to_list(1000)
     total_paid = sum(p.get("amount", 0) for p in payments)
     
-    # Get payment stages (schedule) - exclude internal notes; honour the
-    # user's manual reorder via the persisted `sort_order` field.
-    payment_stages = await db.payment_stages.find(
-        {"project_id": project_id}, 
-        {"_id": 0, "internal_notes": 0}
-    ).sort([("sort_order", 1), ("stage_number", 1), ("created_at", 1)]).to_list(500)
+    # The company's own view of this project. It decides which payment stages belong
+    # on the schedule, corrects their amounts, and works out every total.
+    from routes.financial import get_project_full_details  # here: financial.py is loaded after this file
+    company = await get_project_full_details(project_id, user)
+    project = company["project"]
+    fe_status = (project.get("fe") or {}).get("status")
+    payment_stages = [{k: v for k, v in st.items() if k != "internal_notes"} for st in company["payment_stages"]]
 
-    # Project Payment Schedule is for **client income collection only**.
-    # Auto-inserted vendor/labour/RAB rows (e.g. "RAB-XX · Contractor · advance"
-    # rows created by the RAB release flow) live in payment_stages for cashbook
-    # accounting but must NOT surface on the client Payment Schedule UI.
-    def _is_vendor_or_labour_row(s):
-        cat = (s.get("category") or "").lower()
-        kind = (s.get("kind") or "").lower()
-        if cat in ("labour", "vendor", "material", "expense"):
-            return True
-        if kind in ("labour_rab", "vendor_payment", "material_expense"):
-            return True
-        if s.get("rab_request_id") or s.get("rab_number") or s.get("contractor_id") or s.get("vendor_id"):
-            return True
-        sname = (s.get("stage_name") or "").lower()
-        if sname.startswith("rab-") or sname.startswith("rab "):
-            return True
-        return False
-
-    # Additional-cost driven payment_stages (created when "Req Payment" is
-    # clicked on an Additional Work row) belong on the dedicated Additional
-    # Work tab — not on the master Payment Schedule. Filter them out here so
-    # the client never sees "Additional: …" lines polluting the milestone view.
-    def _is_addition_row(s):
-        if s.get("is_addition") is True:
-            return True
-        if s.get("linked_addition_id"):
-            return True
-        sname = (s.get("stage_name") or "")
-        if sname.startswith("Additional:") or sname.startswith("Additional Work"):
-            return True
-        return False
-
-    payment_stages = [
-        s for s in payment_stages
-        if not _is_vendor_or_labour_row(s) and not _is_addition_row(s)
-    ]
-    
     # Get scope items for client view
+    scope_filter = {"project_id": project_id}
+    if fe_status not in FE_SHARED_WITH_CLIENT:
+        scope_filter["workflow_status"] = {"$in": ["verified", "approved"]}
     scope_items = await db.scope_items.find(
-        {"project_id": project_id, "workflow_status": {"$in": ["verified", "approved"]}}, 
+        scope_filter,
         {"_id": 0, "internal_notes": 0}
     ).sort("sort_order", 1).to_list(500)
     
@@ -1302,14 +1313,15 @@ async def get_client_portal_data(project_id: str, user: User = Depends(get_curre
         },
         {"_id": 0, "internal_notes": 0},
     ).sort("sort_order", 1).to_list(500)
+    # Like additions, a deduction reaches the client once the GM has approved it.
     deductions = await db.deductions.find(
-        {"project_id": project_id},
+        {"project_id": project_id, "client_approval_status": {"$exists": True, "$ne": None}},
         {"_id": 0, "internal_notes": 0},
     ).sort("sort_order", 1).to_list(500)
     # Group titles for deductions (mirrors addition_sections so the Client
     # Portal Deductions tab can render section headers + subtotals).
     deduction_sections = await db.deduction_sections.find(
-        {"project_id": project_id},
+        {"project_id": project_id, "section_id": {"$in": list({d.get("section_id") for d in deductions if d.get("section_id")})}},
         {"_id": 0},
     ).sort("created_at", 1).to_list(200)
 
@@ -1325,13 +1337,9 @@ async def get_client_portal_data(project_id: str, user: User = Depends(get_curre
             addition_stage_ids.add(st.get("stage_id"))
 
     income_entries = []
-    total_income = 0.0
-    APPROVED_STATES = {"approved", "received", "verified"}
     for e in raw_income:
         amt = float(e.get("amount", 0) or 0)
         status = (e.get("status") or "approved").lower()
-        if status in APPROVED_STATES:
-            total_income += amt
         # An income is "Direct Transfer" (Additional Work payment) when it's
         # attached to an Additional-stage OR its description carries the
         # "Additional:" tag from the bulk collection notes.
@@ -1413,10 +1421,13 @@ async def get_client_portal_data(project_id: str, user: User = Depends(get_curre
             "completed_at": st.get("completed_at"),
         })
 
+    summary = _client_summary(company["summary"], fe_status, additional_costs, deductions)
+
     return {
-        "project": project,
+        "project": _client_project_view(project),
+        "summary": summary,
         "total_paid": total_paid,
-        "balance": project.get("total_value", 0) - total_paid,
+        "balance": summary["yet_to_receive"],
         "payment_stages": payment_stages,
         "scope_items": normalized_scope_items,
         "stages": stages,
@@ -1440,7 +1451,7 @@ async def get_client_portal_data(project_id: str, user: User = Depends(get_curre
         "deductions": deductions,
         "deduction_sections": deduction_sections,
         "income_entries": income_entries,
-        "total_income": total_income,
+        "total_income": summary["total_income"],
         "bounced_cheques": bounced_cheques,
         "pre_construction": pre_construction,
         # Final Estimate (gated by GM approval — only surface to client AFTER GM has approved)
@@ -1495,10 +1506,14 @@ async def client_approve_fe(project_id: str, user: User = Depends(get_current_us
         "at": now,
     }]
     await db.projects.update_one({"project_id": project_id}, {"$set": {"fe": fe}})
+    # Same as when the CRE approves for the client: the approved estimate becomes the
+    # project value and the payment stages are worked out from it.
+    from routes.final_estimates import _lock_project_value_to_fe
+    await _lock_project_value_to_fe(project_id, user.user_id)
 
-    # Notify CRE team
+    # Notify CRE and Planning
     try:
-        cres = await db.users.find({"role": "cre", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+        cres = await db.users.find({"role": {"$in": ["cre", "planning"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
         for c in cres:
             notif = Notification(
                 user_id=c.get("user_id"),
@@ -1616,7 +1631,7 @@ async def get_client_projects(user: User = Depends(get_current_user)):
         total_received = sum(s.get("amount_received", 0) or 0 for s in payment_stages)
 
         result.append({
-            **p,
+            **_client_project_view(p),
             "payment_scheduled": total_scheduled,
             "payment_received": total_received,
             "payment_balance": total_scheduled - total_received
@@ -5492,6 +5507,8 @@ async def client_decide_addition(cost_id: str, body: ClientDecisionInput, user: 
         raise HTTPException(status_code=404, detail="Project not found")
     if user.role != UserRole.SUPER_ADMIN and project.get("client_user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Only the project's client can approve")
+    if user.role != UserRole.SUPER_ADMIN and cost.get("client_approval_status") != "pending_client":
+        raise HTTPException(status_code=400, detail="This is not waiting for your approval")
     payload = _decision_payload(body.decision, body.reason, user)
     await db.additional_costs.update_one({"cost_id": cost_id}, {"$set": payload})
     await _notify_cre_for_project(
@@ -5512,6 +5529,8 @@ async def client_decide_section(project_id: str, section_id: str, body: ClientDe
         raise HTTPException(status_code=404, detail="Project not found")
     if user.role != UserRole.SUPER_ADMIN and project.get("client_user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Only the project's client can approve")
+    if user.role != UserRole.SUPER_ADMIN and section.get("client_approval_status") != "pending_client":
+        raise HTTPException(status_code=400, detail="This is not waiting for your approval")
     payload = _decision_payload(body.decision, body.reason, user)
     now = payload["client_decided_at"]
     await db.addition_sections.update_one(
@@ -6385,6 +6404,7 @@ async def client_approve_additional_cost(cost_id: str, user: User = Depends(get_
         {"cost_id": cost_id},
         {"$set": {
             "client_approved": True,
+            "client_approval_status": "client_approved",  # what the company's totals go by
             "client_approved_at": now_iso,
             "client_approved_by": user.user_id,
             "client_rejected": False,
@@ -6441,6 +6461,8 @@ async def client_reject_additional_cost(cost_id: str, request: Request, user: Us
     project = await db.projects.find_one({"project_id": cost["project_id"], "client_user_id": user.user_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=403, detail="You can only reject work on your own project")
+    if cost.get("client_approved") or cost.get("client_approval_status") == "client_approved":
+        raise HTTPException(status_code=400, detail="You have already approved this item")
     
     reason = ""
     try:
@@ -6455,6 +6477,7 @@ async def client_reject_additional_cost(cost_id: str, request: Request, user: Us
         {"cost_id": cost_id},
         {"$set": {
             "client_rejected": True,
+            "client_approval_status": "client_rejected",
             "client_rejected_at": now_iso,
             "client_rejected_by": user.user_id,
             "client_rejection_reason": reason,
@@ -6491,6 +6514,8 @@ async def client_request_review_additional_cost(cost_id: str, request: Request, 
     project = await db.projects.find_one({"project_id": cost["project_id"], "client_user_id": user.user_id}, {"_id": 0})
     if not project:
         raise HTTPException(status_code=403, detail="You can only request review on your own project")
+    if cost.get("client_approved") or cost.get("client_approval_status") == "client_approved":
+        raise HTTPException(status_code=400, detail="You have already approved this item")
     note = ""
     try:
         body = await request.json()

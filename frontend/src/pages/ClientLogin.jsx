@@ -15,7 +15,7 @@ import { useBranding } from '@/hooks/useBranding';
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 // Only pages of the client portal can be the page opened after signing in.
-const safeNext = (next) => (next && /^\/client(-portal)?(\/|\?|$)/.test(next) ? next : '/client');
+const safeNext = (next) => (next && /^\/client(-portal)?(\/|\?|$)/.test(next) ? next : '/client-portal');
 
 function errorText(error) {
   if (!error.response || error.response.status >= 502) return "Can't reach the server. Please try again in a minute.";

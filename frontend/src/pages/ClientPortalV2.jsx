@@ -145,7 +145,7 @@ function ProjectListScreen({ user, projects, onPick, onLogout }) {
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-sm md:text-base truncate">{p.name}</p>
                     <p className="text-[11px] md:text-xs text-gray-500 truncate flex items-center gap-1"><MapPin className="h-3 w-3" /> {p.location || '—'}</p>
-                    <p className="text-[10px] md:text-xs font-semibold text-amber-700 mt-0.5">{fmt(p.total_value)}</p>
+                    <p className="text-[10px] md:text-xs font-semibold text-amber-700 mt-0.5">{p.value_confirmed ? fmt(p.total_value) : 'Estimate not approved yet'}</p>
                   </div>
                   <ChevronRight className="h-4 w-4 text-gray-400" />
                 </CardContent>
@@ -191,8 +191,8 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
   useEffect(() => { load(); }, [project.project_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pending = getPendingApprovals(data);
-  const received = data?.total_income || data?.total_paid || 0;
-  const balance = (project.total_value || 0) - received;
+  // Ready-made by the server from the company's own project page.
+  const summary = data?.summary || {};
   const badgeFor = (id) => (id === 'approvals' ? pending.count : 0);
   const activeTab = FOOTER_TABS.find(t => t.id === tab);
 
@@ -308,16 +308,16 @@ function ProjectDetailScreen({ user, project, onBack, onLogout }) {
             <CardContent className="p-4 md:p-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:items-center">
               <div className="mb-2 sm:mb-0">
                 <p className="text-[10px] md:text-xs uppercase opacity-80">Project Value</p>
-                <p className="text-2xl md:text-3xl font-bold">{fmt(project.total_value)}</p>
+                <p className="text-2xl md:text-3xl font-bold">{fmt(summary.grand_total)}</p>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:col-span-2 sm:gap-4 text-[11px] md:text-sm">
                 <div className="bg-white/15 rounded-lg px-3 py-2 md:py-3 backdrop-blur-sm">
                   <p className="opacity-80">Received</p>
-                  <p className="font-bold md:text-lg">{fmt(received)}</p>
+                  <p className="font-bold md:text-lg">{fmt(summary.total_income)}</p>
                 </div>
                 <div className="bg-white/15 rounded-lg px-3 py-2 md:py-3 backdrop-blur-sm">
                   <p className="opacity-80">Balance</p>
-                  <p className="font-bold md:text-lg">{fmt(balance)}</p>
+                  <p className="font-bold md:text-lg">{fmt(summary.yet_to_receive)}</p>
                 </div>
               </div>
             </CardContent>
@@ -383,7 +383,8 @@ const deductionAmount = (d) => d.amount || d.estimated_amount || d.actual_amount
 // the older "payment requested" flow — each has its own approve/reject endpoint.
 const isPreApprovalPending = (c) => c.client_approval_status === 'pending_client';
 const isPaymentApprovalPending = (c) =>
-  c.payment_requested && !c.client_approved && !c.client_rejected && !((c.income_received || 0) >= (c.estimated_amount || 0));
+  c.payment_requested && !c.client_approved && !c.client_rejected
+  && !['client_approved', 'client_rejected'].includes(c.client_approval_status) && !((c.income_received || 0) >= (c.estimated_amount || 0));
 
 // Everything currently waiting on the client, in the shape the Approvals tab renders.
 function getPendingApprovals(data) {
@@ -837,7 +838,7 @@ function ScheduleTab({ data }) {
                     const paid = recv >= (s.amount || 0) && (s.amount || 0) > 0;
                     return (
                       <tr key={i} className="hover:bg-gray-50/60">
-                        <td className="px-4 py-3 font-medium text-gray-900">{i + 1}. {s.name || s.stage}</td>
+                        <td className="px-4 py-3 font-medium text-gray-900">{i + 1}. {s.stage_name || s.name || s.stage}</td>
                         <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{s.due_date ? fmtDate(s.due_date) : '—'}</td>
                         <td className="px-4 py-3 text-right font-semibold text-gray-900 whitespace-nowrap">{fmt(s.amount)}</td>
                         <td className="px-4 py-3 text-right font-semibold text-green-700 whitespace-nowrap">{fmt(recv)}</td>
@@ -860,7 +861,7 @@ function ScheduleTab({ data }) {
                 return (
                   <div key={i} className="px-3 py-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-medium">{i + 1}. {s.name || s.stage}</p>
+                      <p className="text-sm font-medium">{i + 1}. {s.stage_name || s.name || s.stage}</p>
                       <Badge variant="outline" className={`text-[9px] ${paid ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
                         {paid ? 'Paid' : 'Pending'}
                       </Badge>

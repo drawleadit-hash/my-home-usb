@@ -39,7 +39,6 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ChannelCard } from '../components/SummaryCard';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
@@ -79,6 +78,17 @@ function getProjectPhase(project) {
   if (['ground_floor', 'first_floor', 'slab', 'superstructure', 'brick_work', 'basement'].includes(id)) return 'superstructure';
   if (['plastering', 'flooring', 'painting', 'handover', 'completed', 'finishing'].includes(id)) return 'finishing';
   return 'pre_construction';
+}
+
+// Is this Additional Work row waiting for the client? An item the client already
+// approved is not asked again when Planning later requests its payment (the
+// company side does not ask again either).
+function isAwaitingClient(c) {
+  const amount = c.estimated_amount || c.actual_amount || 0;
+  if (amount > 0 && (c.income_received || 0) >= amount) return false; // paid
+  if (c.client_approval_status === 'pending_client') return true;
+  return !!c.payment_requested && !c.client_approved && !c.client_rejected
+    && !['client_approved', 'client_rejected'].includes(c.client_approval_status);
 }
 
 export default function ClientPortal() {
@@ -122,6 +132,19 @@ export default function ClientPortal() {
     if (projectId && user) {
       fetchProjectData(projectId);
     }
+  }, [projectId, user]);
+
+  // Coming back to this browser tab picks up what the company changed meanwhile.
+  useEffect(() => {
+    if (!projectId || !user) return undefined;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      axios.get(`${API}/client-portal/project/${projectId}`)
+        .then((res) => { setProjectData(res.data); setSelectedProject(res.data.project); })
+        .catch(() => { /* keep showing what is already loaded */ });
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
   }, [projectId, user]);
 
   const fetchUserAndProjects = async () => {
@@ -308,14 +331,7 @@ export default function ClientPortal() {
   // helper loops the pending rows and applies the chosen action to each.
   // Reject + Review prompt for a single reason that's applied to all rows.
   const handleSectionRowBatch = async (rows, decision) => {
-    const pending = rows.filter(c => {
-      const amt = c.estimated_amount || c.actual_amount || 0;
-      const rcv = c.income_received || 0;
-      const isPaid = amt > 0 && (amt - rcv) <= 0;
-      if (isPaid) return false;
-      return c.client_approval_status === 'pending_client'
-        || (c.payment_requested && !c.client_approved && !c.client_rejected);
-    });
+    const pending = rows.filter(isAwaitingClient);
     if (pending.length === 0) { toast.info('No rows awaiting your decision.'); return; }
     let reason = null;
     if (decision === 'reject' || decision === 'review') {
@@ -425,7 +441,9 @@ export default function ClientPortal() {
                       </div>
                       <div className="text-right">
                         <p className="text-sm text-gray-500">Project Value</p>
-                        <p className="text-xl font-bold text-amber-600">₹{(proj.total_value / 100000).toFixed(2)}L</p>
+                        {proj.value_confirmed
+                          ? <p className="text-xl font-bold text-violet-700">₹{((proj.total_value || 0) / 100000).toFixed(2)}L</p>
+                          : <p className="text-sm font-medium text-gray-500">Estimate not approved yet</p>}
                         <ArrowRight className="h-5 w-5 text-gray-400 ml-auto mt-2" />
                       </div>
                     </div>
@@ -444,6 +462,11 @@ export default function ClientPortal() {
   const scopeItems = projectData.scope_items || [];
   const additionalCosts = projectData.additional_costs || [];
   const deductions = projectData.deductions || [];
+  const awaitingCount = {
+    final_estimate: projectData.final_estimate?.status === 'pending_client_review' ? 1 : 0,
+    additional: additionalCosts.filter(isAwaitingClient).length,
+    deductions: deductions.filter(d => d.client_approval_status === 'pending_client').length,
+  };
   const photos = projectData.photos || [];
   const documents = projectData.documents || [];
 
@@ -452,9 +475,11 @@ export default function ClientPortal() {
   const totalReceived = paymentStages.reduce((sum, s) => sum + (s.amount_received || 0), 0);
   const balance = totalScheduled - totalReceived;
   const progressPercent = totalScheduled > 0 ? Math.min(100, Math.round((totalReceived / totalScheduled) * 100)) : 0;
-  const totalAdditional = additionalCosts.reduce((sum, c) => sum + (c.estimated_amount || c.actual_amount || 0), 0);
-  const totalAdditionalReceived = additionalCosts.reduce((sum, c) => sum + (c.income_received || 0), 0);
-  const totalDeductions = deductions.reduce((sum, d) => sum + (d.amount || 0), 0);
+  // Only approved work counts, as in the cards at the top.
+  const approvedAdditions = additionalCosts.filter(c => c.client_approval_status === 'client_approved' || c.client_approved === true);
+  const totalAdditional = approvedAdditions.reduce((sum, c) => sum + (c.estimated_amount || 0), 0);
+  const totalAdditionalReceived = approvedAdditions.reduce((sum, c) => sum + (c.income_received || 0), 0);
+  const totalDeductions = deductions.filter(d => d.client_approval_status === 'client_approved').reduce((sum, d) => sum + (d.amount || 0), 0);
 
   // Pending payment dues — stages with remaining balance > 0 (i.e. not fully paid)
   const pendingDueStages = paymentStages.filter(s => ((s.amount || 0) - (s.amount_received || 0)) > 0);
@@ -573,7 +598,7 @@ export default function ClientPortal() {
             <button
               type="button"
               onClick={() => setActiveTab('income')}
-              className="w-full mb-6 group rounded-xl border border-red-300 bg-red-50 px-4 py-3 sm:px-5 sm:py-4 flex items-center gap-3 sm:gap-4 hover:shadow-md transition-all text-left"
+              className="w-full mb-6 group rounded-xl border border-red-300 bg-gradient-to-r from-red-50 to-red-100/50 px-4 py-3 sm:px-5 sm:py-4 flex items-center gap-3 sm:gap-4 hover:shadow-md transition-all text-left"
               data-testid="cp-global-bounce-alert"
             >
               <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-red-200 flex items-center justify-center shrink-0 animate-pulse">
@@ -595,90 +620,7 @@ export default function ClientPortal() {
           );
         })()}
 
-        {/* Financial Summary — Scope / Additions / Deductions / Grand Total /
-            Total Income / Yet to Receive. Mirrors the Project Detail (Admin)
-            Financial Performance card so the client always sees the latest
-            figure. We intentionally HIDE Total Expense and Total Balance from
-            this view — clients shouldn't see vendor-side spend. */}
-        {(() => {
-          const additionsTotal = additionalCosts
-            .filter(c => (c.kind || '') !== 'deduction')
-            .reduce((s, c) => s + (((c.qty || 0) * (c.price || 0)) || c.estimated_amount || c.actual_amount || 0), 0);
-          // Deductions live in their own collection (`projectData.deductions`).
-          // The earlier additionalCosts.filter(kind='deduction') always returned
-          // empty, which left Deductions=₹0 and inflated the Grand Total
-          // (mismatch with Planning Board). Use the canonical deductions array.
-          const deductionsTotal = (projectData?.deductions || [])
-            .reduce((s, d) => s + (d.amount || d.estimated_amount || d.actual_amount || 0), 0);
-          const scope = project.total_value || 0;
-          const grandTotal = scope + additionsTotal - deductionsTotal;
-          // Use the backend-computed `total_income` (sum of APPROVED rows in
-          // db.income — same source the Planning Board reads). Recomputing
-          // from stage.amount_received + additional_costs.income_received
-          // drifts whenever a stage was auto-healed or an addition recorded
-          // a payment outside the income flow. Single source of truth.
-          const totalIncome = projectData?.total_income ?? 0;
-          const yetToReceive = Math.max(0, grandTotal - totalIncome);
-          // Pending Dues = stages whose due date is already past and still
-          // outstanding. Uses paymentStages which the client-side already has.
-          const todayIso = new Date().toISOString().slice(0, 10);
-          const pendingDues = (paymentStages || []).reduce((s, st) => {
-            const bal = (st.amount || 0) - (st.amount_received || 0);
-            if (bal <= 0.5) return s;
-            const d = st.expected_payment_date || st.due_date;
-            return d && d < todayIso ? s + bal : s;
-          }, 0);
-          const card = (label, value, dot, testid, opts = {}) => (
-            <ChannelCard
-              compact
-              label={label}
-              dot={dot}
-              dark={opts.dark}
-              testId={testid}
-              value={`₹${(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
-            />
-          );
-          const SectionBox = ({ title, children, testid, colSpan }) => (
-            <Card className={`p-4 sm:p-5 ${colSpan || ''}`} data-testid={testid}>
-              <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                {title}
-              </h3>
-              {children}
-            </Card>
-          );
-          return (
-            <div className="grid grid-cols-1 lg:grid-cols-6 gap-4 mb-6 items-stretch" data-testid="client-project-summary">
-              {/* Section 1 — Project Value Calculation (4 cards) */}
-              <SectionBox
-                title="Project Value Calculation"
-                testid="client-section-project-value"
-                colSpan="lg:col-span-4"
-              >
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {card('Scope Value',  scope,           'bg-blue-500',   'client-proj-scope')}
-                  {card('Additions',    additionsTotal,  'bg-primary',    'client-proj-additions')}
-                  {card('Deductions',   deductionsTotal, 'bg-orange-500', 'client-proj-deductions')}
-                  {card('Grand Total',  grandTotal,      'bg-primary',    'client-proj-grandtotal', { dark: true })}
-                </div>
-              </SectionBox>
-
-              {/* Section 2 — Financial Performance (2 cards) */}
-              <SectionBox
-                title="Financial Performance"
-                testid="client-section-financial-performance"
-                colSpan="lg:col-span-2"
-              >
-                <div className="grid grid-cols-2 gap-3">
-                  {card('Total Income',   totalIncome,  'bg-primary',    'client-proj-income')}
-                  {card('Yet to Receive', yetToReceive, 'bg-orange-500', 'client-proj-receivable')}
-                </div>
-              </SectionBox>
-              {/* Pending Dues section removed from the top strip — it now lives
-                  inside the Financial Summary card below, with the same
-                  click-to-view-list behaviour. */}
-            </div>
-          );
-        })()}
+        <PortalSummary summary={projectData.summary || {}} onOpen={setActiveTab} />
 
         {/* Summary Cards removed per client request — keep the top financial
             strip (Total Project Value / Total Income / Receivable / Pending Dues)
@@ -731,13 +673,12 @@ export default function ClientPortal() {
             {/* Aug 6 2026 — Below `lg` the bottom nav (Overview/Income/
                 Payments/Additional/More) now drives these same tabs via
                 ?tab=, so this top strip is desktop-only. */}
-            <CardHeader className="hidden lg:block border-b print:hidden bg-gray-50 py-3 sm:py-4 px-3 sm:px-4">
+            <CardHeader className="hidden lg:block border-b print:hidden bg-gradient-to-r from-gray-50 via-white to-gray-50 py-3 sm:py-4 px-3 sm:px-4">
               <div className="overflow-x-auto -mx-3 sm:-mx-4 px-3 sm:px-4 scrollbar-thin">
-                <TabsList className="w-max flex flex-nowrap justify-start">
+                <TabsList className="w-max flex flex-nowrap justify-start pt-1">
                   {[
                     { v: 'overview',       label: 'Overview',         Icon: LayoutDashboard, show: true,                                tid: 'cp-tab-overview' },
-                    { v: 'final_estimate', label: 'Final Estimate',   Icon: FileCheck,       show: !!projectData?.final_estimate,       tid: 'cp-tab-final-estimate',
-                      pendingDot: projectData?.final_estimate?.status === 'pending_client_review' },
+                    { v: 'final_estimate', label: 'Final Estimate',   Icon: FileCheck,       show: !!projectData?.final_estimate,       tid: 'cp-tab-final-estimate' },
                     { v: 'payments',       label: 'Payment Schedule', Icon: Calendar,        show: true,                                tid: 'cp-tab-payments' },
                     { v: 'additional',     label: 'Additional Work',  Icon: PlusCircle,      show: true,                                tid: 'cp-tab-additional' },
                     { v: 'deductions',     label: 'Deductions',       Icon: MinusCircle,     show: true,                                tid: 'cp-tab-deductions' },
@@ -745,16 +686,16 @@ export default function ClientPortal() {
                     { v: 'scope',          label: 'Scope of Work',    Icon: ListChecks,      show: true,                                tid: 'cp-tab-scope' },
                     { v: 'photos',         label: 'Photos',           Icon: Image,           show: true,                                tid: 'cp-tab-photos' },
                     { v: 'documents',      label: 'Documents',        Icon: FileText,        show: true,                                tid: 'cp-tab-documents' },
-                  ].filter(t => t.show).map(({ v, label, Icon, pendingDot, tid }) => (
+                  ].filter(t => t.show).map(({ v, label, Icon, tid }) => (
                     <TabsTrigger
                       key={v}
                       value={v}
                       data-testid={tid}
-                      className="relative gap-1.5 px-2.5 lg:px-3 text-[11px] lg:text-xs whitespace-nowrap transition-all"
+                      className="relative gap-1.5 rounded-md border-transparent bg-transparent px-2.5 lg:px-3 text-[11px] lg:text-xs text-gray-600 whitespace-nowrap transition-all hover:border-violet-100 hover:bg-violet-50 hover:text-violet-700 data-[state=active]:border-violet-700 data-[state=active]:bg-violet-600 data-[state=active]:text-white data-[state=active]:shadow-md"
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
                       <span>{label}</span>
-                      {pendingDot && (
+                      {awaitingCount[v] > 0 && (
                         <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white animate-pulse" />
                       )}
                     </TabsTrigger>
@@ -925,6 +866,7 @@ export default function ClientPortal() {
                   </div>
                 </div>
               </div>
+              <PreConstructionCard items={projectData.pre_construction || []} />
             </TabsContent>
 
             {/* Final Estimate Tab — visible only AFTER GM approval */}
@@ -1094,23 +1036,24 @@ export default function ClientPortal() {
                 // Group additions by section (matches the Planning view layout).
                 const sections = projectData.addition_sections || [];
                 const ungrouped = additionalCosts.filter(c => !c.section_id);
-                const isPendingForClient = (c) => c.client_approval_status === 'pending_client' || (c.payment_requested && !c.client_approved && !c.client_rejected && !((c.income_received || 0) >= (c.estimated_amount || 0)));
-                const pendingAll = additionalCosts.filter(isPendingForClient);
+                const pendingAll = additionalCosts.filter(isAwaitingClient);
                 const handleApproveAll = async () => {
                   if (!pendingAll.length) return;
                   if (!window.confirm(`Approve all ${pendingAll.length} pending additions worth ₹${pendingAll.reduce((s,c)=>s+(c.estimated_amount||0),0).toLocaleString('en-IN')}?`)) return;
+                  let failed = 0;
                   for (const c of pendingAll) {
                     const pre = c.client_approval_status === 'pending_client';
                     try {
                       if (pre) await axios.post(`${API}/additional-costs/${c.cost_id}/client-decision`, { decision: 'approve' });
                       else await axios.post(`${API}/client-portal/additional-costs/${c.cost_id}/approve`);
-                    } catch { /* skip individual errors */ }
+                    } catch { failed += 1; }
                   }
                   // Section-level approvals too
                   for (const s of sections.filter(x => x.client_approval_status === 'pending_client')) {
-                    try { await axios.post(`${API}/projects/${projectId}/addition-sections/${s.section_id}/client-decision`, { decision: 'approve' }); } catch { /* skip */ }
+                    try { await axios.post(`${API}/projects/${projectId}/addition-sections/${s.section_id}/client-decision`, { decision: 'approve' }); } catch { failed += 1; }
                   }
-                  toast.success('Approved all pending');
+                  if (failed) toast.error(`${failed} item(s) could not be approved. Please try again.`);
+                  else toast.success('Approved all pending');
                   fetchProjectData(projectId);
                 };
 
@@ -1144,7 +1087,7 @@ export default function ClientPortal() {
                   else if (requested) statusBadge = <span className="px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-700">Awaiting Your Approval</span>;
                   else if (preIsPending) statusBadge = <span className="px-2 py-1 rounded-full text-xs font-medium bg-violet-100 text-violet-700">Awaiting Your Approval</span>;
                   else statusBadge = <span className="px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700">Pending</span>;
-                  const showActions = ((requested && !clientApproved && !clientRejected && !isPaid) || preIsPending);
+                  const showActions = isAwaitingClient(cost);
                   return (
                     <tr key={cost.cost_id} data-testid={`addn-row-${cost.cost_id}`}>
                       <td className="px-3 py-3 text-sm text-gray-700 align-top">{idx + 1}</td>
@@ -1230,14 +1173,7 @@ export default function ClientPortal() {
                               // pending OR any individual row is awaiting client decision.
                               // Paid rows (received >= estimated) are NEVER pending.
                               const sectionPending = s.client_approval_status === 'pending_client';
-                              const pendingRows = items.filter(c => {
-                                const amt = c.estimated_amount || c.actual_amount || 0;
-                                const rcv = c.income_received || 0;
-                                const isPaid = amt > 0 && (amt - rcv) <= 0;
-                                if (isPaid) return false;
-                                return c.client_approval_status === 'pending_client'
-                                  || (c.payment_requested && !c.client_approved && !c.client_rejected);
-                              });
+                              const pendingRows = items.filter(isAwaitingClient);
                               const anyPending = sectionPending || pendingRows.length > 0;
                               // Auto-hide buttons if section balance is zero (all paid)
                               const sectionBalance = subtotal - recvSubtotal;
@@ -1302,7 +1238,7 @@ export default function ClientPortal() {
                         {additionalCosts.length > 0 && (
                           <tfoot className="bg-amber-50">
                             <tr>
-                              <td colSpan="5" className="px-3 py-3 text-right text-sm font-bold text-gray-700">Total:</td>
+                              <td colSpan="5" className="px-3 py-3 text-right text-sm font-bold text-gray-700">Approved total:</td>
                               <td className="px-3 py-3 text-right text-sm font-bold text-gray-900">₹{totalAdditional.toLocaleString('en-IN')}</td>
                               <td colSpan="3" className="px-3 py-3 text-right text-[11px] text-gray-600">
                                 <span className="text-emerald-600">Received ₹{totalAdditionalReceived.toLocaleString('en-IN')}</span>
@@ -1457,7 +1393,7 @@ export default function ClientPortal() {
 
                     {/* Grand total footer */}
                     <div className="mx-4 mt-3 mb-4 px-4 py-3 bg-rose-50 border-t-2 border-rose-200 rounded-lg flex items-center justify-between" data-testid="client-ded-grand-total">
-                      <span className="font-bold text-rose-900">Total Deductions</span>
+                      <span className="font-bold text-rose-900">Total Approved Deductions</span>
                       <span className="font-bold text-rose-700 text-lg">- ₹{totalDeductions.toLocaleString('en-IN')}</span>
                     </div>
                   </div>
@@ -1472,7 +1408,7 @@ export default function ClientPortal() {
               </div>
               {(() => {
                 const entries = projectData?.income_entries || [];
-                if (entries.length === 0) {
+                if (entries.length === 0 && !(projectData?.bounced_cheques || []).length && !projectData?.total_income) {
                   return (
                     <div className="text-center py-16">
                       <Receipt className="h-12 w-12 mx-auto text-gray-300 mb-3" />
@@ -1491,12 +1427,14 @@ export default function ClientPortal() {
                   rejected:           { label: 'Rejected',         cls: 'bg-red-100 text-red-700 border-red-200' },
                   accountant_rejected:{ label: 'Rejected',         cls: 'bg-red-100 text-red-700 border-red-200' },
                 };
-                const APPROVED = new Set(['approved', 'received', 'verified']);
                 const REJECTED = new Set(['rejected', 'accountant_rejected']);
                 // Rejected payment attempts are an internal accounting matter — the client
                 // portal should only ever show amounts that are pending or successfully in.
                 const visibleEntries = entries.filter((e) => !REJECTED.has(e.status));
-                const approvedSum = visibleEntries.reduce((s, e) => s + (APPROVED.has(e.status) ? (e.amount || 0) : 0), 0);
+                // Same figure as the Total Income card. Money received before this
+                // system was in use has no entry of its own, so it gets its own line.
+                const approvedSum = projectData?.total_income ?? 0;
+                const carriedForward = projectData?.summary?.income_carried_forward || 0;
                 const bouncedCheques = projectData?.bounced_cheques || [];
                 const bouncedTotal = bouncedCheques.reduce((s, c) => s + (c.amount || 0), 0);
                 return (
@@ -1530,6 +1468,9 @@ export default function ClientPortal() {
                         <div>
                           <p className="text-xs text-emerald-700 font-semibold uppercase tracking-wide">Total Approved Income</p>
                           <p className="text-2xl font-bold text-emerald-700 mt-0.5">₹{approvedSum.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
+                          {carriedForward !== 0 && (
+                            <p className="text-xs text-gray-500 mt-0.5">Includes ₹{carriedForward.toLocaleString('en-IN', { maximumFractionDigits: 0 })} carried forward from earlier records</p>
+                          )}
                         </div>
                         <div className="text-right">
                           <p className="text-xs text-gray-500 font-semibold uppercase tracking-wide">Entries</p>
@@ -2030,6 +1971,90 @@ export default function ClientPortal() {
   );
 }
 
+const rupees = (n) => `₹${(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+
+// The figures at the top of the portal. They come ready-made from the server, which
+// takes them from the company's own project page: never add them up here.
+function PortalSummary({ summary, onOpen }) {
+  const card = (label, value, testid, tone, valueTone, labelTone = 'text-gray-500') => (
+    <div className={`rounded border p-2.5 sm:p-3 ${tone}`} data-testid={testid}>
+      <p className={`truncate text-[10px] font-medium uppercase tracking-wide ${labelTone}`}>{label}</p>
+      <p className={`mt-1 text-sm font-bold tabular-nums sm:text-base lg:text-lg ${valueTone}`}>{rupees(value)}</p>
+    </div>
+  );
+  const waiting = [
+    { key: 'final_estimate', label: 'Final Estimate', amount: summary.scope_value_pending },
+    { key: 'additional', label: 'Additional Work', amount: summary.additions_pending },
+    { key: 'deductions', label: 'Deductions', amount: summary.deductions_pending },
+  ].filter((w) => w.amount > 0);
+  return (
+    <div className="mb-6 space-y-3 print:break-inside-avoid">
+      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-6" data-testid="client-project-summary">
+        <div className="rounded-xl border border-blue-200 bg-gradient-to-br from-blue-50/60 to-blue-50/20 p-3 sm:p-4 lg:col-span-4" data-testid="client-section-project-value">
+          <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-blue-700 sm:text-xs">Project Value Calculation</h3>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {card('Scope Value', summary.scope_value, 'client-proj-scope', 'border-blue-200 bg-white', 'text-blue-700')}
+            {card('Additions', summary.additions_total, 'client-proj-additions', 'border-cyan-200 bg-white', 'text-cyan-700')}
+            {card('Deductions', summary.deductions_total, 'client-proj-deductions', 'border-orange-200 bg-white', 'text-orange-700')}
+            {card('Grand Total', summary.grand_total, 'client-proj-grandtotal', 'border-violet-700 bg-gradient-to-br from-violet-600 to-violet-700 shadow-md', 'text-white', 'text-white/80')}
+          </div>
+        </div>
+        <div className="rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/60 to-emerald-50/20 p-3 sm:p-4 lg:col-span-2" data-testid="client-section-financial-performance">
+          <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-700 sm:text-xs">Financial Performance</h3>
+          <div className="grid grid-cols-2 gap-2">
+            {card('Total Income', summary.total_income, 'client-proj-income', 'border-emerald-200 bg-white', 'text-emerald-700')}
+            {card('Yet to Receive', summary.yet_to_receive, 'client-proj-receivable', 'border-orange-200 bg-white', 'text-orange-700')}
+          </div>
+        </div>
+      </div>
+      {waiting.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 sm:px-4 sm:text-sm print:hidden" data-testid="client-awaiting-approval">
+          <Clock className="h-4 w-4 shrink-0 text-amber-600" />
+          <span>Waiting for your approval, not yet in the totals above:</span>
+          {waiting.map((w) => (
+            <button key={w.key} type="button" onClick={() => onOpen(w.key)} data-testid={`client-awaiting-${w.key}`}
+              className="rounded-md border border-amber-300 bg-white px-2 py-1 font-semibold hover:bg-amber-100">
+              {w.label} · {rupees(w.amount)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The steps before construction, as the CRE records them on the company side.
+function PreConstructionCard({ items }) {
+  if (items.length === 0) return null;
+  const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+  const LOOK = {
+    completed: { label: 'Completed', Icon: CheckCircle2, cls: 'text-emerald-600' },
+    scheduled: { label: 'Scheduled', Icon: CalendarCheck, cls: 'text-blue-600' },
+  };
+  return (
+    <div className="mt-4 rounded-2xl border bg-white p-5 shadow-sm sm:mt-6 sm:p-6 print:break-inside-avoid" data-testid="cp-pre-construction">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h3 className="text-base font-bold text-gray-900 sm:text-lg">Pre-Construction</h3>
+        <span className="text-xs text-gray-500">{items.filter((i) => i.status === 'completed').length} of {items.length} done</span>
+      </div>
+      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {items.map((it) => {
+          const look = LOOK[it.status] || { label: 'Pending', Icon: Circle, cls: 'text-gray-400' };
+          return (
+            <li key={it.key} className="flex items-start gap-2.5 rounded-lg border border-gray-200 p-3">
+              <look.Icon className={`mt-0.5 h-4 w-4 shrink-0 ${look.cls}`} />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-900">{it.label}</p>
+                <p className="text-xs text-gray-500">{look.label} {day(it.status === 'completed' ? it.completed_at : it.status === 'scheduled' ? it.scheduled_at : null)}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 // ─── Client Final Estimate View ──────────────────────────────────────────────
 // Surfaces the GM-approved Final Estimate to the client with Approve / Reject CTAs.
 // Talks to /client-portal/final-estimate/{id}/approve and /reject.
@@ -2057,12 +2082,12 @@ function ClientFinalEstimateView({ data, onAction, projectId }) {
   };
 
   const isPendingClient = fe.status === 'pending_client_review' || fe.status === 'feedback_received';
-  const isPreparing = !fe.status || fe.status === 'not_started' || fe.status === 'draft' || fe.status === 'pending_planning_review' || fe.status === 'pending_planning_head' || fe.status === 'pending_gm';
+  // Every state before the estimate is shared with the client is internal.
+  const isPreparing = !isPendingClient && fe.status !== 'approved';
   const statusLabel = fe.status === 'approved' ? 'Approved by You'
     : fe.status === 'feedback_received' ? 'Awaiting Revised Estimate'
     : fe.status === 'pending_client_review' ? 'Awaiting Your Decision'
-    : isPreparing ? 'Being Prepared'
-    : fe.status;
+    : 'Being Prepared';
   const statusTone = fe.status === 'approved'
     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
     : fe.status === 'feedback_received'
