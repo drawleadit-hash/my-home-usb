@@ -26,7 +26,6 @@ function getRoleRedirect(role) {
     cre: '/cre-board',
     project_manager: '/pm-dashboard',
     associate_pm: '/pm-dashboard',
-    client: '/client-portal',
     vendor: '/vendor-portal',
     marketing_head: '/marketing-board',
     drawlead_marketing: '/marketing-projects',
@@ -62,8 +61,6 @@ const DEMO_USERS = [
   { email: 'sales@constructionos.com', name: 'Sales', role: 'sales' },
   { email: 'architect@constructionos.com', name: 'Architect', role: 'architect' },
   { email: 'hr@constructionos.com', name: 'HR', role: 'hr' },
-  { email: 'raj@client.com', name: 'Mr. Raj (Client)', role: 'client' },
-  { email: 'mohan@client.com', name: 'Mr. Mohan (Client)', role: 'client' },
 ];
 
 export default function Login() {
@@ -474,9 +471,6 @@ export default function Login() {
 
             <p className="text-center text-xs text-muted-foreground">
               Only invited users can login. Contact your admin for access.
-            </p>
-            <p className="text-center text-xs text-muted-foreground">
-              Are you a client? <Link to="/clientlogin" className="font-medium text-primary-strong hover:underline" data-testid="client-login-link">Client login</Link>
             </p>
           </div>
         )}
