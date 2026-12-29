@@ -1192,10 +1192,19 @@ const GMDashboard = () => {
                     feProjects.map(p => {
                       const fe = p.fe || {};
                       const isRejected = fe.status === 'rejected_by_gm';
+                      const openFe = () => window.open(`/projects/${p.project_id}?tab=scope`, '_blank');
                       return (
                         <div key={p.project_id} className="border rounded-lg p-4 hover:shadow-sm transition-shadow" data-testid={`fe-card-${p.project_id}`}>
                           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-                            <div className="flex-1 min-w-0">
+                            <div
+                              className="flex-1 min-w-0 cursor-pointer"
+                              role="button"
+                              tabIndex={0}
+                              title="View Final Estimate"
+                              onClick={openFe}
+                              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openFe(); } }}
+                              data-testid={`fe-open-${p.project_id}`}
+                            >
                               <div className="flex items-center gap-2 flex-wrap">
                                 <h4 className="font-semibold">{p.name}</h4>
                                 <Badge variant="outline" className="text-xs">Rev {fe.revision || 0}</Badge>
@@ -1216,7 +1225,7 @@ const GMDashboard = () => {
                               )}
                             </div>
                             <div className="flex flex-wrap gap-2 lg:shrink-0">
-                              <Button size="sm" variant="outline" onClick={() => window.open(`/projects/${p.project_id}?tab=scope`, '_blank')} data-testid={`fe-view-${p.project_id}`}>
+                              <Button size="sm" variant="outline" onClick={openFe} data-testid={`fe-view-${p.project_id}`}>
                                 <Eye className="h-3.5 w-3.5 mr-1" /> View FE
                               </Button>
                               {!isRejected && (

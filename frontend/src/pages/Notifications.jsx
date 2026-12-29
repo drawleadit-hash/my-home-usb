@@ -107,6 +107,12 @@ export default function Notifications() {
     if (notif.type === 'site_visit_assigned' && ['site_engineer', 'sr_site_engineer', 'super_admin'].includes(user?.role)) {
       return '/site-engineer?tab=sitevisits';
     }
+    // Final Estimate notifications: the GM lands on the approval queue, everyone
+    // else on the project's Final Estimate tab.
+    if (notif.type === 'final_estimate_ready_gm') return '/gm-dashboard?tab=final_estimate';
+    if (/^(final_estimate_|fe_)/.test(notif.type || '') && notif.reference_id) {
+      return `/projects/${notif.reference_id}?tab=scope`;
+    }
     const text = `${notif.title || ''} ${notif.message || ''}`.toLowerCase();
     if (/petty cash request:/.test(text) && ['project_manager', 'associate_pm', 'super_admin'].includes(user?.role)) {
       return '/pm-dashboard?tab=requests&sub=petty_cash';
