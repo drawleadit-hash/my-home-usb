@@ -67,6 +67,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { toastClientHandoff } from '@/lib/clientHandoff';
+import { finalEstimateWaitingLabel } from '@/lib/finalEstimateStatus';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { generateREPDF } from '../utils/pdfGenerator';
 import { FileUpload, FileList } from '../components/FileUpload';
@@ -770,7 +771,7 @@ function PaymentSummarySection({ user, projectId, paymentSummary, formatCurrency
               <p className="text-xs text-indigo-600 font-medium">Project Value</p>
               <p className="text-lg font-bold text-indigo-700">{formatCurrency(displayedProjectValue)}</p>
               {!feClientApproved && (
-                <p className="text-[10px] text-amber-700">Pending client approval</p>
+                <p className="text-[10px] text-amber-700">{finalEstimateWaitingLabel(projectData?.project?.fe?.status)}</p>
               )}
             </CardContent>
           </Card>
@@ -4312,7 +4313,7 @@ export default function ProjectDetail() {
               </div>
               {!isClientApproved && rawFeTotal > 0 && (
                 <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 text-[10px] font-medium" data-testid="fe-pending-client-pill">
-                  Pending Client Approval
+                  {finalEstimateWaitingLabel(fe.status)}
                 </Badge>
               )}
             </div>
@@ -4742,7 +4743,7 @@ export default function ProjectDetail() {
                   <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Project Value Calculation</h3>
                   {summary?.scope_total_pending > 0 && (
                     <Badge variant="warning" className="text-[10px]" data-testid="pvc-pending-pill">
-                      Pending Client Approval · ₹{(summary.scope_total_pending || 0).toLocaleString('en-IN')}
+                      {finalEstimateWaitingLabel(project?.fe?.status)} · ₹{(summary.scope_total_pending || 0).toLocaleString('en-IN')}
                     </Badge>
                   )}
                 </div>
@@ -6372,7 +6373,7 @@ export default function ProjectDetail() {
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">Project Value</p>
                       <p className="text-base sm:text-xl font-bold text-blue-700 mt-1">₹{totalValue.toLocaleString('en-IN')}</p>
                       {!feClientApproved && (
-                        <p className="text-[10px] text-amber-700 mt-0.5">Pending client approval</p>
+                        <p className="text-[10px] text-amber-700 mt-0.5">{finalEstimateWaitingLabel(projectData?.project?.fe?.status)}</p>
                       )}
                     </div>
                     {/* 2. TOTAL INCOME — sum of RECEIVED across payment schedule rows */}
