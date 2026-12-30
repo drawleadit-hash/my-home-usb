@@ -371,7 +371,7 @@ export default function UsersTab({ user, users, staff, onChanged }) {
 
       {/* Add / edit */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit User' : 'Add New User'}</DialogTitle>
             <DialogDescription>{editing ? 'Update user details, roles and status' : 'Create a login for an employee, client or vendor'}</DialogDescription>
@@ -406,9 +406,9 @@ export default function UsersTab({ user, users, staff, onChanged }) {
                 <span className="text-xs text-gray-500" data-testid="roles-count">{form.roles.length} of {MAX_ROLES} selected</span>
               </div>
               <div className="mt-1 rounded-xl border border-input px-3 py-2">
-                <div className="grid grid-cols-2 gap-x-3">{offered.filter((r) => !SINGLE_ROLES.includes(r.value)).map(roleCheckbox)}</div>
+                <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-3">{offered.filter((r) => !SINGLE_ROLES.includes(r.value)).map(roleCheckbox)}</div>
                 <p className="mt-2 border-t pt-2 text-xs text-gray-500">Used alone. Ticking one of these clears the others.</p>
-                <div className="grid grid-cols-2 gap-x-3">{offered.filter((r) => SINGLE_ROLES.includes(r.value)).map(roleCheckbox)}</div>
+                <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-3">{offered.filter((r) => SINGLE_ROLES.includes(r.value)).map(roleCheckbox)}</div>
               </div>
               {rolesLocked && <p className="mt-1 text-xs text-gray-500">Only the Super Admin can change your roles</p>}
               {form.roles.length > 1 && (
