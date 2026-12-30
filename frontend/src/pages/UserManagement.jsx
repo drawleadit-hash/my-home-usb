@@ -43,7 +43,9 @@ const ROLES = [
   { value: 'client', label: 'Client', color: 'bg-teal-100 text-teal-800', description: 'Read-only portal' }
 ];
 
-const EXTRA_ROLE_OPTIONS = ROLES.filter(r => !SINGLE_ROLES.includes(r.value));
+const STAFF_ROLES = ROLES.filter(r => !SINGLE_ROLES.includes(r.value));
+const LONE_ROLES = ROLES.filter(r => SINGLE_ROLES.includes(r.value));
+const MAX_ROLES = MAX_EXTRA_ROLES + 1;
 
 const DEPARTMENTS = [
   'Administration',
@@ -70,8 +72,7 @@ export default function UserManagement() {
   const [formData, setFormData] = useState({
     email: '',
     name: '',
-    role: 'client',
-    extra_roles: [],
+    roles: [], // main role first
     phone: '',
     department: ''
   });
@@ -112,8 +113,7 @@ export default function UserManagement() {
       setFormData({
         email: userToEdit.email,
         name: userToEdit.name,
-        role: userToEdit.role,
-        extra_roles: userToEdit.extra_roles || [],
+        roles: heldRoles(userToEdit),
         phone: userToEdit.phone || '',
         department: userToEdit.department || ''
       });
@@ -122,8 +122,7 @@ export default function UserManagement() {
       setFormData({
         email: '',
         name: '',
-        role: 'client',
-        extra_roles: [],
+        roles: [],
         phone: '',
         department: ''
       });
@@ -133,14 +132,19 @@ export default function UserManagement() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!formData.roles.length) {
+      toast.error('Tick at least one role');
+      return;
+    }
+    const [role, ...extra_roles] = formData.roles;
     try {
       if (editingUser) {
         // Update existing user
         await axios.patch(`${API}/users/${editingUser.user_id}`, {
           name: formData.name,
           phone: formData.phone || null,
-          role: formData.role,
-          extra_roles: formData.extra_roles,
+          role,
+          extra_roles,
           department: formData.department || null
         });
         toast.success('User updated successfully');
@@ -149,8 +153,8 @@ export default function UserManagement() {
         const res = await axios.post(`${API}/auth/invite-user`, {
           email: formData.email.toLowerCase(),
           name: formData.name || null,
-          role: formData.role,
-          extra_roles: formData.extra_roles
+          role,
+          extra_roles
         });
         if (res.data.email_sent) {
           toast.success('Invitation email sent successfully!');
@@ -175,20 +179,17 @@ export default function UserManagement() {
     }
   };
 
-  // The main role is never also an extra one, and some roles stand alone.
-  const handleMainRoleChange = (role) => {
-    setFormData(prev => ({
-      ...prev,
-      role,
-      extra_roles: SINGLE_ROLES.includes(role) ? [] : prev.extra_roles.filter(r => r !== role),
-    }));
+  // Some roles stand alone: ticking one clears the rest, and ticking any other role clears it.
+  const toggleRole = (role, checked) => {
+    setFormData(prev => {
+      if (!checked) return { ...prev, roles: prev.roles.filter(r => r !== role) };
+      if (SINGLE_ROLES.includes(role)) return { ...prev, roles: [role] };
+      return { ...prev, roles: [...prev.roles.filter(r => r !== role && !SINGLE_ROLES.includes(r)), role] };
+    });
   };
 
-  const toggleExtraRole = (role, checked) => {
-    setFormData(prev => ({
-      ...prev,
-      extra_roles: checked ? [...prev.extra_roles, role] : prev.extra_roles.filter(r => r !== role),
-    }));
+  const setMainRole = (role) => {
+    setFormData(prev => ({ ...prev, roles: [role, ...prev.roles.filter(r => r !== role)] }));
   };
 
   const getRoleInfo = (role) => {
@@ -216,8 +217,32 @@ export default function UserManagement() {
   }
 
   const canManageUsers = user.role === 'super_admin';
-  const canHaveExtraRoles = !SINGLE_ROLES.includes(formData.role);
-  const extraRolesFull = formData.extra_roles.length >= MAX_EXTRA_ROLES;
+  const rolesFull = formData.roles.length >= MAX_ROLES;
+  // A role that is not on the list (an app prospect) still shows for the person who holds it.
+  const loneRoles = [
+    ...LONE_ROLES,
+    ...formData.roles.filter(r => !ROLES.some(o => o.value === r)).map(r => ({ value: r, label: r.replace(/_/g, ' ') })),
+  ];
+
+  const roleCheckbox = (role) => {
+    const checked = formData.roles.includes(role.value);
+    const disabled = !checked && rolesFull && !SINGLE_ROLES.includes(role.value);
+    return (
+      <label
+        key={role.value}
+        title={role.description}
+        className={`flex items-center gap-2 py-1.5 text-sm ${disabled ? 'cursor-not-allowed text-gray-400' : 'cursor-pointer'}`}
+      >
+        <Checkbox
+          data-testid={`role-${role.value}`}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={(on) => toggleRole(role.value, on === true)}
+        />
+        {role.label}
+      </label>
+    );
+  };
 
   // Stats
   const adminCount = users.filter(u => u.role === 'super_admin').length;
@@ -275,61 +300,38 @@ export default function UserManagement() {
                       required
                     />
                   </div>
-                  <div>
-                    <Label>Main Role *</Label>
-                    <Select
-                      value={formData.role}
-                      onValueChange={handleMainRoleChange}
-                    >
-                      <SelectTrigger data-testid="user-role-select">
-                        <SelectValue>{getRoleInfo(formData.role).label}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {ROLES.map(role => (
-                          <SelectItem key={role.value} value={role.value}>
-                            <div className="flex flex-col">
-                              <span>{role.label}</span>
-                              <span className="text-xs text-gray-500">{role.description}</span>
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div data-testid="extra-roles">
+                  <div data-testid="user-roles">
                     <div className="flex items-center justify-between">
-                      <Label>Extra Roles</Label>
-                      {canHaveExtraRoles && (
-                        <span className="text-xs text-gray-500" data-testid="extra-roles-count">{formData.extra_roles.length} of {MAX_EXTRA_ROLES} selected</span>
-                      )}
+                      <Label>Roles *</Label>
+                      <span className="text-xs text-gray-500" data-testid="roles-count">{formData.roles.length} of {MAX_ROLES} selected</span>
                     </div>
-                    {canHaveExtraRoles ? (
-                      <>
-                        <div className="mt-1 grid max-h-44 grid-cols-2 gap-x-3 overflow-y-auto rounded-xl border border-input px-3 py-2">
-                          {EXTRA_ROLE_OPTIONS.filter(r => r.value !== formData.role).map(role => {
-                            const checked = formData.extra_roles.includes(role.value);
-                            const disabled = !checked && extraRolesFull;
+                    <div className="mt-1 rounded-xl border border-input px-3 py-2">
+                      <div className="grid grid-cols-2 gap-x-3">{STAFF_ROLES.map(roleCheckbox)}</div>
+                      <p className="mt-2 border-t pt-2 text-xs text-gray-500">Used alone. Ticking one of these clears the others.</p>
+                      <div className="grid grid-cols-2 gap-x-3">{loneRoles.map(roleCheckbox)}</div>
+                    </div>
+                    {formData.roles.length > 1 && (
+                      <div className="mt-2" role="radiogroup" aria-label="Main role">
+                        <p className="text-xs text-gray-500">They get the menus and permissions of every ticked role. Main role, which decides their home page:</p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {formData.roles.map(getRoleInfo).map(info => {
+                            const main = info.value === formData.roles[0];
                             return (
-                              <label
-                                key={role.value}
-                                title={role.description}
-                                className={`flex items-center gap-2 py-1.5 text-sm ${disabled ? 'cursor-not-allowed text-gray-400' : 'cursor-pointer'}`}
+                              <button
+                                key={info.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={main}
+                                data-testid={`main-role-${info.value}`}
+                                onClick={() => setMainRole(info.value)}
+                                className={`rounded-full border px-3 py-1 text-xs font-medium ${main ? 'border-primary bg-primary text-primary-foreground' : 'border-input text-gray-600 hover:bg-gray-50'}`}
                               >
-                                <Checkbox
-                                  data-testid={`extra-role-${role.value}`}
-                                  checked={checked}
-                                  disabled={disabled}
-                                  onCheckedChange={(on) => toggleExtraRole(role.value, on === true)}
-                                />
-                                {role.label}
-                              </label>
+                                {info.label}
+                              </button>
                             );
                           })}
                         </div>
-                        <p className="text-xs text-gray-500 mt-1">They get the menus and permissions of every role together. The main role decides their home page.</p>
-                      </>
-                    ) : (
-                      <p className="text-xs text-gray-500 mt-1">{getRoleInfo(formData.role).label} cannot be combined with other roles.</p>
+                      </div>
                     )}
                   </div>
                   <div>
