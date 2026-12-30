@@ -482,6 +482,15 @@ export default function Login() {
             )}
           </div>
         )}
+
+        {/* Opens a company in Pre-Sales, not in this ERP. A plain link, because Pre-Sales is
+            an app of its own (see src/index.js). Customers' own ERP sites do not show it. */}
+        {statusLoaded && demoMode && (!gateOn || gate?.authenticated === false) && (
+          <p className="mt-6 text-center text-sm text-muted-foreground" data-testid="open-company">
+            New here?{' '}
+            <a href="/pre-sale/signup" className="font-medium text-primary-strong underline-offset-4 hover:underline" data-testid="open-company-link">Open a company account</a>
+          </p>
+        )}
       </div>
     </AuthLayout>
   );
