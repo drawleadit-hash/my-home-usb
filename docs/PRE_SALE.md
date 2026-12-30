@@ -11,7 +11,7 @@ estimate → proposal → quotation → follow-up → won or lost.
 
 ## Sign-up, plans and trial
 
-1. `/pre-sale/signup`: name, phone number, business name and password. The company and its own database are made at
+1. `/pre-sale/signup` (or `/login/signup`, from the ERP's login page): name, phone number, business name and password. The company and its own database are made at
    once and the owner is signed in. They sign in again with that phone number (any form: `+91 98765 43210` works).
 2. `/pre-sale/plans`: Starter, Growth or Business, each with "Try 30 days free". Choosing starts the trial.
 3. The company's own address opens: `/pre-sale/<business-name>`, for example `/pre-sale/sri-ram-builders`. The sign-in

@@ -8,7 +8,7 @@ import { AppMark } from '@/components/BrandMark';
 import { useBranding } from '@/hooks/useBranding';
 import { cn } from '@/lib/utils';
 import { Field, Loading, Notice, PasswordInput } from './ui';
-import { SLUG, api, chosenPlan, dayOnly, errorText, forgetPlan, openCompany, rememberPlan, rupees, showError, startTrial, useAction, useLoad } from './lib';
+import { ROOT, SLUG, api, chosenPlan, dayOnly, errorText, forgetPlan, openCompany, rememberPlan, rupees, showError, startTrial, useAction, useLoad } from './lib';
 import { BusyButton } from './kit';
 import { useSession } from './session';
 
@@ -138,7 +138,8 @@ export function SignUp() {
   const [params] = useSearchParams();
   const plan = PLAN_NAMES[params.get('plan')] || PLAN_NAMES[chosenPlan()];
   const box = (name, props) => ({ id: name, value: form[name], onChange: (e) => setForm({ ...form, [name]: e.target.value }), ...props });
-  const back = <>Already have an account? <Link to="/login" className={LINK}>Sign in</Link></>;
+  // A full address: at /login/signup, "/login" would be the login page of the ERP.
+  const back = <>Already have an account? <a href={`${ROOT}/login`} className={LINK}>Sign in</a></>;
   // The company is opened at once and its owner is signed in: next they choose a plan.
   const go = () => run(async () => { await api.post('/signup', form); await refresh(); });
   return (

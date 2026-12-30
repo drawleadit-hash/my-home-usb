@@ -16,7 +16,9 @@ const first = (window.location.pathname.split('/')[2] || '').toLowerCase();
 export const SLUG = first && !RESERVED.has(first) && /^[a-z0-9-]{1,40}$/.test(first) ? first : '';
 /** Pages live under this path. The product has its own login, kept in its own cookie. */
 export const ROOT = '/pre-sale';
-export const BASE = SLUG ? `${ROOT}/${SLUG}` : ROOT;
+/** The sign-up page also opens at /login/signup, from the login page of the ERP. */
+export const FROM_LOGIN = /^\/login\/signup\/?$/.test(window.location.pathname);
+export const BASE = FROM_LOGIN ? '/login' : SLUG ? `${ROOT}/${SLUG}` : ROOT;
 
 /**
  * The plan chosen on the public site (?plan=growth on the sign-up or sign-in address). It is
