@@ -47,7 +47,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 // Super Admin: matches header menus exactly
 // Bottom bar: Dashboard, Projects, Accounts, Planning, More
-// More drawer: every other department, then Users, Settings, Notifications
+// More drawer: every other department, then Settings, Notifications
 const SA_BOTTOM = [
   { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
   { label: 'Projects', icon: FolderKanban, path: '/projects' },
@@ -68,7 +68,6 @@ const SA_MORE_ITEMS = [
   { label: 'Quality Check', icon: ShieldCheck, path: '/qc-dashboard' },
   { label: 'Architect', icon: DraftingCompass, path: '/architect-dashboard' },
   { label: 'GM Dashboard', icon: Shield, path: '/gm-dashboard' },
-  { label: 'Users', icon: Users, path: '/users' },
   { label: 'Settings', icon: Settings, path: '/settings' },
   { label: 'Notifications', icon: Bell, path: '/notifications' },
 ];

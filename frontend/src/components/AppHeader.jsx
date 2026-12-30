@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Bell, LogOut, Moon, Sun, ArrowLeft, Menu, ChevronsLeft, ChevronsRight, UserCircle,
-  Landmark, Calculator, Megaphone, Briefcase, UserCog, Smartphone, Settings, BookOpen,
+  Landmark, Calculator, Megaphone, Briefcase, Smartphone, Settings, BookOpen,
   BadgeCheck, Receipt, Banknote, CalendarClock, Scale, Wallet, FolderKanban, Gauge,
   LineChart, ShoppingCart, LayoutDashboard, Store, HardHat, ListChecks, Package,
   UserPlus, Target, FolderOpen, ShieldCheck, Headset, SlidersHorizontal, FileUp,
@@ -41,7 +41,6 @@ const ROLE_NAV = {
     { label: 'Site Engineer', path: '/site-engineer' },
     { label: 'Quality Check', path: '/qc-dashboard' },
     { label: 'Architect', path: '/architect-dashboard' },
-    { label: 'Users', path: '/users' },
     { label: 'User App', path: '/user-app' },
     { label: 'Settings', path: '/settings' },
   ],
@@ -151,7 +150,6 @@ const ROLE_SUB_MENUS = {
     '/site-engineer': [{ label: 'Site Engineer', path: '/site-engineer' }],
     '/qc-dashboard': [{ label: 'Quality Check', path: '/qc-dashboard' }],
     '/architect-dashboard': [{ label: 'Architect', path: '/architect-dashboard' }],
-    '/users': [{ label: 'User Management', path: '/users' }],
     '/settings': [
       { label: 'Settings', path: '/settings' },
       { label: 'Materials', path: '/materials' },
@@ -198,7 +196,7 @@ const roleLabel = (r) => (r ? (ROLE_LABEL_MAP[r] || r.replace(/_/g, ' ')) : '…
 // Sidebar icon per nav label.
 const NAV_ICONS = {
   'Finance Board': Landmark, 'Planning': Calculator, 'Marketing Board': Megaphone, 'HR': Briefcase,
-  'Users': UserCog, 'User App': Smartphone, 'Settings': Settings,
+  'User App': Smartphone, 'Settings': Settings,
   'Cashbook': BookOpen, 'Approvals': BadgeCheck, 'Expense': Receipt, 'Cheque Management': Banknote,
   'Carry Forward': CalendarClock, 'Suspense A/c': Scale, 'Other Accounts': Wallet, 'Project Wise': FolderKanban,
   'Command Center': Gauge, 'GM Command Center': Gauge, 'Projects': FolderKanban, 'All Projects': FolderKanban,
@@ -207,7 +205,7 @@ const NAV_ICONS = {
   'BOQ': ListChecks, 'Packages': Package, 'Pre-Sales CRM': UserPlus, 'Sales CRM': Target,
   'My Projects': FolderOpen, 'HR Portal': Briefcase, 'QC Dashboard': ShieldCheck, 'PM Dashboard': LayoutDashboard,
   'CRE Board': Headset, 'RE Projects': Calculator, 'Custom Fields': SlidersHorizontal, 'CSV Import': FileUp,
-  'Work Orders': ClipboardList, 'User Management': UserCog, 'Materials': Boxes, 'Expenses': Receipt,
+  'Work Orders': ClipboardList, 'Materials': Boxes, 'Expenses': Receipt,
   'Indirect Costs': PieChart,
   'Client Relations': Headset, 'Project Management': LayoutDashboard, 'Site Engineer': HardHat,
   'Quality Check': ShieldCheck, 'Architect': DraftingCompass, 'Workflow Master': SlidersHorizontal,
@@ -347,7 +345,7 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
 
   // For super_admin, never let a page's customNav replace the main top nav.
   // Instead, render the customNav as a sub-strip below — this way Super Admin's
-  // shell (Finance Board · Planning · Marketing · HR · Users · …) is always
+  // shell (Finance Board · Planning · Marketing · HR · …) is always
   // visible no matter which inner page they're on. Same for a person with several
   // roles: their sidebar is the way to their other boards.
   const customNavAsSub = (role === 'super_admin' || severalRoles) && hasCustomNav;

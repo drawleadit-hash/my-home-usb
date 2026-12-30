@@ -7,7 +7,6 @@ import {
   ShoppingCart,
   Camera,
   IndianRupee,
-  Users,
   Bell,
   LogOut,
   X,
@@ -54,7 +53,6 @@ export default function Sidebar({ open, onClose, user }) {
     { name: 'Accounts Board', icon: Calculator, path: '/accounts-board', roles: ['accountant'] },
     { name: 'Expenses', icon: IndianRupee, path: '/expenses', roles: ['super_admin', 'accountant'] },
     { name: 'HR Portal', icon: Briefcase, path: '/hr-portal', roles: ['super_admin', 'accountant'] },
-    { name: 'Users', icon: Users, path: '/users', roles: ['super_admin'] },
     { name: 'Notifications', icon: Bell, path: '/notifications', roles: ['all'] },
   ];
 

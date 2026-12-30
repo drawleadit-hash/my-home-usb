@@ -59,6 +59,15 @@ async def password_fields(password: str) -> dict:
             "password_changed_at": datetime.now(timezone.utc).isoformat()}
 
 
+async def close_other_ways_in(target: dict, by: User):
+    """After an admin set `target`'s password: ends a waiting invitation, a reset link and open sessions."""
+    email = target.get("email")
+    await db.user_invitations.update_many({"email": email, "status": "pending"}, {"$set": {"status": "accepted"}})
+    await db.password_resets.delete_many({"email": email})
+    if target["user_id"] != by.user_id:
+        await db.user_sessions.delete_many({"user_id": target["user_id"]})
+
+
 # ==================== FIRST-TIME SETUP (models + status check) ====================
 
 class InitialSetupRequest(BaseModel):
@@ -620,44 +629,41 @@ class InviteUserRequest(BaseModel):
     password: Optional[str] = None
 
 
-@router.post("/auth/invite-user")
-async def invite_user(invite: InviteUserRequest, user: User = Depends(get_current_user)):
-    """Super Admin adds a new user: with a password they can sign in at once, without one they are invited by email"""
-    if user.role != UserRole.SUPER_ADMIN:
-        raise HTTPException(status_code=403, detail="Only Super Admin can invite users")
+async def add_login(by: User, email: str, role: UserRole, extra_roles=(), name: Optional[str] = None,
+                    password: Optional[str] = None, phone: Optional[str] = None, department: Optional[str] = None) -> dict:
+    """Adds a user: with a password they can sign in at once, without one they are invited by email.
+    The caller checks who may do this. Returns the saved `user`, `password_set` and `email_sent`."""
+    email = email.lower().strip()
+    role = role.value
+    extra_roles = check_extra_roles(role, extra_roles)
 
-    email = invite.email.lower().strip()
-    extra_roles = check_extra_roles(invite.role, invite.extra_roles)
+    if await db.users.find_one({"email": email}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="A user with this email already exists")
 
-    existing_user = await db.users.find_one({"email": email}, {"_id": 0})
-    if existing_user:
-        raise HTTPException(status_code=400, detail="User with this email already exists")
+    user_id = f"user_{uuid.uuid4().hex[:12]}"
+    now = datetime.now(timezone.utc).isoformat()
+    new_user = {
+        "user_id": user_id,
+        "email": email,
+        "name": name or "",
+        "role": role,
+        "extra_roles": extra_roles,
+        "phone": phone or "",
+        "department": department or None,
+        "is_active": True,
+        "status": "invited",
+        "invited_by": by.user_id,
+        "created_at": now,
+        "updated_at": now,
+        **(await password_fields(password) if password else {}),
+    }
+    await db.users.insert_one(new_user)
+    await create_audit_log(by.user_id, "create", "user", user_id, {"email": email, "role": role, "extra_roles": extra_roles, "password_set": bool(password)})
+    saved = {k: v for k, v in new_user.items() if k not in ("_id", "password_hash")}
+    if password:
+        return {"user": saved, "password_set": True, "email_sent": False}
 
-    if invite.password:
-        user_id = f"user_{uuid.uuid4().hex[:12]}"
-        await db.users.insert_one({
-            "user_id": user_id,
-            "email": email,
-            "name": invite.name or "",
-            "role": invite.role,
-            "extra_roles": extra_roles,
-            "is_active": True,
-            "invited_by": user.user_id,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            **await password_fields(invite.password)
-        })
-        await create_audit_log(user.user_id, "create", "user", user_id, {"email": email, "password_set": True})
-        return {"message": "User created", "email": email, "role": invite.role, "email_sent": False, "password_set": True}
-
-    # Create invitation
-    invitation = UserInvitation(
-        email=email,
-        role=invite.role,
-        invited_by=user.user_id,
-        invited_by_name=user.name
-    )
-
-    # Upsert invitation
+    invitation = UserInvitation(email=email, role=role, invited_by=by.user_id, invited_by_name=by.name)
     await db.user_invitations.update_one(
         {"email": email, "status": "pending"},
         {"$set": {
@@ -668,25 +674,8 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
         upsert=True
     )
 
-    # Create user record (status: invited)
-    user_id = f"user_{uuid.uuid4().hex[:12]}"
-    new_user = {
-        "user_id": user_id,
-        "email": email,
-        "name": invite.name or "",
-        "role": invite.role,
-        "extra_roles": extra_roles,
-        "is_active": True,
-        "status": "invited",
-        "invited_by": user.user_id,
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
-    await db.users.insert_one(new_user)
-
-    # Send invitation email
     setup_link = f"{FRONTEND_URL}/setup-password?token={invitation.invitation_token}"
     email_sent = False
-
     if resend.api_key:
         try:
             params = {
@@ -701,7 +690,7 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
                     <div style="padding: 30px; background: #ffffff; border: 1px solid #E5E7EB;">
                         <h2 style="color: #1F2937;">You've been invited!</h2>
                         <p style="color: #4B5563;">
-                            <strong>{html.escape(user.name)}</strong> has invited you to join ConstructionOS as a <strong>{invite.role.value.replace('_', ' ').title()}</strong>.
+                            <strong>{html.escape(by.name)}</strong> has invited you to join ConstructionOS as a <strong>{role.replace('_', ' ').title()}</strong>.
                         </p>
                         <p style="color: #4B5563;">Click below to set up your password and get started:</p>
                         <div style="text-align: center; margin: 30px 0;">
@@ -719,13 +708,24 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
             email_sent = True
         except Exception as e:
             logger.error(f"Failed to send invitation email: {e}")
+    return {"user": saved, "password_set": False, "email_sent": email_sent}
 
+
+@router.post("/auth/invite-user")
+async def invite_user(invite: InviteUserRequest, user: User = Depends(get_current_user)):
+    """Super Admin adds a new user: with a password they can sign in at once, without one they are invited by email"""
+    if user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="Only Super Admin can invite users")
+
+    added = await add_login(user, invite.email, invite.role, invite.extra_roles, name=invite.name, password=invite.password)
+    sent = added["email_sent"]
     return {
-        "message": "User invited successfully",
-        "email": email,
+        "message": "User created" if added["password_set"] else "User invited successfully",
+        "email": added["user"]["email"],
         "role": invite.role,
-        "email_sent": email_sent,
-        "note": "Invitation email sent" if email_sent else "Email delivery failed. Please resend or ask user to contact admin."
+        "email_sent": sent,
+        "password_set": added["password_set"],
+        **({} if added["password_set"] else {"note": "Invitation email sent" if sent else "Email delivery failed. Please resend or ask user to contact admin."}),
     }
 
 

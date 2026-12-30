@@ -22,7 +22,7 @@ _Detailed per-role guide: every login, every screen, every function._
 
 ### Screens
 - `/dashboard` — KPI strip + org health.
-- `/users` — user grid + edit drawer.
+- `/hr-portal?tab=users` — user list, roles and passwords (HR Portal → Users).
 - `/projects` — same project picker as PM but with override icons.
 - `/admin/audit` — paginated audit timeline.
 
@@ -245,6 +245,7 @@ All combine into a single cashbook entry with `payment_entries[]` so reconciliat
 2. Leave approvals.
 3. Manual punch adjustments.
 4. Payroll generation (Phase 2 — depends on unified attendance).
+5. Users (HR Portal → Users): add and edit logins, roles and passwords. Not for Super Admin / General Manager logins, and HR cannot give those roles or the HR role. Only the Super Admin deletes users.
 
 ---
 

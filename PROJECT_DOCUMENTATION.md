@@ -134,7 +134,7 @@
 - Mark as read functionality
 
 ### 12. User Management
-- Super Admin creates users
+- Super Admin and HR create users (HR Portal → Users); only Super Admin deletes them
 - Assign roles
 - View all users with roles
 - Phone and email tracking

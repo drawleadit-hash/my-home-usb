@@ -19,11 +19,12 @@ import secrets
 from bson import ObjectId
 
 from core.database import db, fs
-from core.roles import clean_extra_roles, holding
+from core.roles import check_extra_roles, clean_extra_roles, holding
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
 from core.lead_rules import check_cheque_details, check_payment_dates, deal_block_reason
 from core.contact_visibility import strip_contact_fields, PRIVILEGED_ROLES, filter_contacts_leads
+from routes.auth import add_login, close_other_ways_in, password_fields
 from security import InputValidator
 
 logger = logging.getLogger(__name__)
@@ -4892,6 +4893,35 @@ async def get_staff_documents(staff_id: str, user: User = Depends(get_current_us
 
 # ==================== HR ROLES & CREDENTIALS ENDPOINTS ====================
 
+# HR manages everyone's login except these two, and only a Super Admin makes someone HR.
+HR_CANNOT_EDIT = ("super_admin", "general_manager")
+HR_CANNOT_GIVE = (*HR_CANNOT_EDIT, "hr")
+
+
+def _known_role(role) -> UserRole:
+    try:
+        return UserRole(role)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Unknown role: {role}")
+
+
+def _check_hr_may_edit(user: User, target: dict):
+    if user.role != UserRole.SUPER_ADMIN and target.get("role") in HR_CANNOT_EDIT:
+        raise HTTPException(status_code=403, detail="HR cannot edit Super Admin / General Manager users")
+
+
+def _check_hr_may_give(user: User, roles: list, target: Optional[dict] = None):
+    """`roles`: what the person will hold. `target`: the user as stored, or None for a new one."""
+    if user.role == UserRole.SUPER_ADMIN:
+        return
+    target = target or {}
+    held = [target.get("role"), *(target.get("extra_roles") or [])]
+    if any(r in HR_CANNOT_GIVE and r not in held for r in roles):
+        raise HTTPException(status_code=403, detail="HR cannot give the Super Admin, General Manager or HR role")
+    if target.get("user_id") == user.user_id and set(roles) != set(held):
+        raise HTTPException(status_code=403, detail="You cannot change your own roles")
+
+
 @router.get("/hr/users")
 async def get_all_users_for_hr(role: Optional[str] = None, user: User = Depends(get_current_user)):
     """Get all users with their roles and credentials info.
@@ -4909,16 +4939,17 @@ async def get_all_users_for_hr(role: Optional[str] = None, user: User = Depends(
     query: Dict[str, Any] = {}
     if role:
         query.update(holding(role))
-    users = await db.users.find(query, {"_id": 0, "password_hash": 0}).sort("name", 1).to_list(500)
-    
+    users = await db.users.find(query, {"_id": 0, "totp_secret": 0, "totp_secret_pending": 0}).sort("name", 1).to_list(1000)
+
     # Batch fetch all staff records with linked_user_id in one query
     all_staff = await db.staff.find(
         {"linked_user_id": {"$exists": True, "$ne": None}},
         {"_id": 0, "staff_id": 1, "employee_code": 1, "designation": 1, "department": 1, "linked_user_id": 1}
-    ).to_list(500)
+    ).to_list(1000)
     staff_map = {s["linked_user_id"]: s for s in all_staff}
     
     for u in users:
+        u["has_password"] = bool(u.pop("password_hash", None))
         link = staff_map.get(u.get("user_id"))
         if link:
             u["staff_link"] = {k: v for k, v in link.items() if k != "linked_user_id"}
@@ -4930,36 +4961,39 @@ async def get_all_users_for_hr(role: Optional[str] = None, user: User = Depends(
 
 @router.patch("/hr/users/{user_id}/update-role")
 async def update_user_role(user_id: str, updates: dict, user: User = Depends(get_current_user)):
-    """Update a user's role, active status, name, phone, or email.
+    """Update a user's roles, active status, name, phone, email or department.
 
-    HR can edit users EXCEPT super_admin / general_manager roles (cannot
-    promote anyone to / demote anyone from those privileged roles).
+    HR cannot edit Super Admin / General Manager logins, give those roles or
+    the HR role, or change their own roles.
     """
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Only Super Admin or HR can edit users")
 
-    # Look up target user once for HR guard rails
-    target = await db.users.find_one({"user_id": user_id}, {"_id": 0, "role": 1, "extra_roles": 1})
+    target = await db.users.find_one({"user_id": user_id}, {"_id": 0, "user_id": 1, "role": 1, "extra_roles": 1})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
-
-    protected_roles = {UserRole.SUPER_ADMIN.value, UserRole.GENERAL_MANAGER.value}
-    if user.role == UserRole.HR:
-        if target.get("role") in protected_roles:
-            raise HTTPException(status_code=403, detail="HR cannot edit Super Admin / General Manager users")
-        if "role" in updates and updates["role"] in protected_roles:
-            raise HTTPException(status_code=403, detail="HR cannot assign Super Admin / General Manager roles")
+    _check_hr_may_edit(user, target)
 
     allowed = {}
-    if "role" in updates:
-        allowed["role"] = updates["role"]
-        allowed["extra_roles"] = clean_extra_roles(updates["role"], target.get("extra_roles"))
+    if "role" in updates or "extra_roles" in updates:
+        role = updates.get("role") or target.get("role")
+        if role != target.get("role"):
+            role = _known_role(role).value
+        if "extra_roles" in updates:
+            extra_roles = check_extra_roles(role, updates["extra_roles"] or [])
+        else:
+            extra_roles = clean_extra_roles(role, target.get("extra_roles"))
+        _check_hr_may_give(user, [role, *extra_roles], target)
+        allowed["role"] = role
+        allowed["extra_roles"] = extra_roles
     if "is_active" in updates:
         allowed["is_active"] = updates["is_active"]
     if "name" in updates:
         allowed["name"] = updates["name"]
     if "phone" in updates:
         allowed["phone"] = updates["phone"]
+    if "department" in updates:
+        allowed["department"] = updates["department"] or None
     if "email" in updates and updates["email"]:
         new_email = updates["email"].lower().strip()
         existing = await db.users.find_one({"email": new_email, "user_id": {"$ne": user_id}}, {"_id": 0, "user_id": 1})
@@ -4986,6 +5020,7 @@ async def update_user_role(user_id: str, updates: dict, user: User = Depends(get
     if sync_fields:
         sync_fields["updated_at"] = allowed["updated_at"]
         await db.staff.update_one({"linked_user_id": user_id}, {"$set": sync_fields})
+    await create_audit_log(user.user_id, "update", "user", user_id, allowed)
     
     return {"message": "User updated"}
 
@@ -4996,25 +5031,17 @@ async def hr_reset_password(user_id: str, body: dict, user: User = Depends(get_c
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Only Super Admin or HR can reset passwords")
 
-    # HR must not be able to take over the owner's account.
-    target = await db.users.find_one({"user_id": user_id}, {"_id": 0, "role": 1})
-    if user.role == UserRole.HR and target and target.get("role") in (UserRole.SUPER_ADMIN.value, UserRole.GENERAL_MANAGER.value):
-        raise HTTPException(status_code=403, detail="HR cannot reset the password of Super Admin / General Manager users")
-
-    new_password = body.get("new_password")
-    if not new_password or len(new_password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
-    
-    import bcrypt
-    hashed = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
-    
-    result = await db.users.update_one(
-        {"user_id": user_id},
-        {"$set": {"password_hash": hashed, "password_set": True}}
-    )
-    if result.matched_count == 0:
+    target = await db.users.find_one({"user_id": user_id}, {"_id": 0, "user_id": 1, "email": 1, "role": 1})
+    if not target:
         raise HTTPException(status_code=404, detail="User not found")
-    
+    # HR must not be able to take over the owner's account.
+    _check_hr_may_edit(user, target)
+
+    secret = await password_fields(body.get("new_password") or "")
+    await db.users.update_one({"user_id": user_id}, {"$set": {**secret, "updated_at": datetime.now(timezone.utc).isoformat()}})
+    await close_other_ways_in(target, user)
+    await create_audit_log(user.user_id, "update", "user", user_id, {"password_set": True})
+
     return {"message": "Password reset successful"}
 
 
@@ -5039,67 +5066,39 @@ async def link_user_to_staff(user_id: str, body: dict, user: User = Depends(get_
 
 @router.post("/hr/users/create")
 async def create_user_account(body: dict, user: User = Depends(get_current_user)):
-    """Create a new user account with email/password/role - by Super Admin or HR"""
+    """Create a user account - by Super Admin or HR. Without a password the person is emailed a link to set one."""
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.HR]:
         raise HTTPException(status_code=403, detail="Only Super Admin and HR can create users")
 
-    # HR cannot create super_admin or hr roles
-    if user.role == UserRole.HR and body.get("role") in ["super_admin", "hr"]:
-        raise HTTPException(status_code=403, detail="HR cannot create Super Admin or HR roles")
-
-    email = body.get("email", "").strip().lower()
-    password = body.get("password", "")
-    confirm_password = body.get("confirm_password", "")
-    role = body.get("role", "")
+    email = (body.get("email") or "").strip().lower()
+    password = body.get("password") or ""
     staff_id = body.get("staff_id")  # optional - link to employee
-    name = body.get("name", "")
+    name = body.get("name") or ""
 
-    if not email or not password or not role:
-        raise HTTPException(status_code=400, detail="Email, password and role are required")
-    if password != confirm_password:
+    if not email or not body.get("role"):
+        raise HTTPException(status_code=400, detail="Email and role are required")
+    if password != (body.get("confirm_password") or ""):
         raise HTTPException(status_code=400, detail="Passwords do not match")
-    if len(password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
-
-    # Check if email already exists
-    existing = await db.users.find_one({"email": email}, {"_id": 0})
-    if existing:
-        raise HTTPException(status_code=400, detail="A user with this email already exists")
-
-    import bcrypt
-    hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    role = _known_role(body["role"])
+    extra_roles = body.get("extra_roles") or []
+    _check_hr_may_give(user, [role.value, *extra_roles])
 
     # If staff_id provided, get name from employee record
-    if staff_id:
+    if staff_id and not name:
         staff_doc = await db.staff.find_one({"staff_id": staff_id}, {"_id": 0, "name": 1})
-        if staff_doc:
-            name = name or staff_doc.get("name", "")
+        name = (staff_doc or {}).get("name", "")
 
-    new_user = {
-        "user_id": f"user_{uuid.uuid4().hex[:12]}",
-        "email": email,
-        "password_hash": hashed,
-        "password_set": True,
-        "name": name or email.split("@")[0],
-        "role": role,
-        "is_active": True,
-        "phone": body.get("phone", ""),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-    await db.users.insert_one(new_user)
-    new_user.pop("_id", None)
-    new_user.pop("password_hash", None)
+    added = await add_login(user, email, role, extra_roles, name=name or email.split("@")[0], password=password,
+                            phone=body.get("phone"), department=body.get("department"))
 
     # Link to staff record if provided
     if staff_id:
         await db.staff.update_one(
             {"staff_id": staff_id},
-            {"$set": {"linked_user_id": new_user["user_id"], "updated_at": datetime.now(timezone.utc).isoformat()}}
+            {"$set": {"linked_user_id": added["user"]["user_id"], "updated_at": datetime.now(timezone.utc).isoformat()}}
         )
 
-    return new_user
+    return {**added["user"], "password_set": added["password_set"], "email_sent": added["email_sent"]}
 
 
 @router.delete("/hr/users/{user_id}")
@@ -5122,6 +5121,7 @@ async def hr_delete_user(user_id: str, user: User = Depends(get_current_user)):
         {"linked_user_id": user_id},
         {"$unset": {"linked_user_id": ""}}
     )
+    await create_audit_log(user.user_id, "delete", "user", user_id, {"email": user_doc.get("email")})
 
     return {"message": "User deleted"}
 

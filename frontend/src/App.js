@@ -28,7 +28,6 @@ import Expenses from '@/pages/Expenses';
 import ClientPortal from '@/pages/ClientPortal';
 import ClientPortalV2 from '@/pages/ClientPortalV2';
 import Notifications from '@/pages/Notifications';
-import UserManagement from '@/pages/UserManagement';
 import VendorPortal from '@/pages/VendorPortal';
 import FinancialOverview from '@/pages/FinancialOverview';
 import ComprehensiveProjectView from '@/pages/ComprehensiveProjectView';
@@ -181,7 +180,7 @@ function AppRouter() {
       <Route path="/client" element={<ClientPortalV2 />} />
       <Route path="/client/:projectId" element={<ClientPortalV2 />} />
       <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
-      <Route path="/users" element={<ProtectedRoute><UserManagement /></ProtectedRoute>} />
+      <Route path="/users" element={<Navigate to="/hr-portal?tab=users" replace />} />
       <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
       <Route path="/settings/slots" element={<ProtectedRoute><SlotManagement /></ProtectedRoute>} />
       <Route path="/settings/stages" element={<ProtectedRoute><StageManagement /></ProtectedRoute>} />

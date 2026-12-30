@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -13,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger, tabChipClass } from '../compo
 import { toast } from 'sonner';
 import MobileBottomNav from '../components/MobileBottomNav';
 import {
-  Users, UserPlus, Briefcase, Calendar, Edit, Trash2, Eye, EyeOff,
+  Users, UserPlus, Briefcase, Calendar, Edit, Trash2, Eye,
   Phone, Mail, CreditCard, FileText, Search, RefreshCw, Upload,
   Shield, Key, UserCheck, ChevronDown, ChevronUp, X, Check,
   Clock, MapPin, CheckCircle2, XCircle, ChevronLeft, ChevronRight,
@@ -23,7 +24,8 @@ import {
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
-import { hasRole, heldRoles } from '@/lib/roles';
+import UsersTab from '../components/UsersTab';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -53,28 +55,6 @@ const PAYMENT_METHODS = [
   { value: 'cheque', label: 'Cheque' },
   { value: 'escrow', label: 'Escrow' }
 ];
-const ALL_ROLES = [
-  { value: 'super_admin', label: 'Super Admin' },
-  { value: 'general_manager', label: 'General Manager' },
-  { value: 'project_manager', label: 'Project Manager' },
-  { value: 'associate_pm', label: 'Associate PM' },
-  { value: 'sr_site_engineer', label: 'Sr. Site Engineer' },
-  { value: 'site_engineer', label: 'Site Engineer' },
-  { value: 'planning', label: 'Planning Head' },
-  { value: 'planning_person', label: 'Planning Person' },
-  { value: 'procurement', label: 'Procurement' },
-  { value: 'accountant', label: 'Accountant' },
-  { value: 'cre', label: 'CRE' },
-  { value: 'hr', label: 'HR' },
-  { value: 'pre_sales', label: 'Pre-Sales' },
-  { value: 'sales', label: 'Sales' },
-  { value: 'marketing_head', label: 'Marketing Head' },
-  { value: 'drawlead_marketing', label: 'Drawlead Marketing' },
-  { value: 'architect', label: 'Architect' },
-  { value: 'quality_check', label: 'Quality Check' },
-  { value: 'client', label: 'Client' },
-  { value: 'vendor', label: 'Vendor' },
-];
 const LEAVE_TYPES = [
   { value: 'PL', label: 'Paid Leave', color: 'bg-blue-100 text-blue-700' },
   { value: 'SL', label: 'Sick Leave', color: 'bg-red-100 text-red-700' },
@@ -93,7 +73,6 @@ const ATT_STATUSES = [
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
 const fmt = (amount) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount || 0);
-const getRoleLabel = (role) => ALL_ROLES.find(r => r.value === role)?.label || role?.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || '-';
 
 function getEmptyForm() {
   return {
@@ -114,7 +93,13 @@ function getEmptyForm() {
 export default function HRPortal() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('dashboard');
+  // ?tab=users opens a tab directly; after that the tabs decide.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || 'dashboard');
+  const changeTab = (tab) => {
+    setActiveTab(tab);
+    if (searchParams.has('tab')) setSearchParams({}, { replace: true });
+  };
 
   // Employee data
   const [staff, setStaff] = useState([]);
@@ -122,12 +107,9 @@ export default function HRPortal() {
   const [departmentFilter, setDepartmentFilter] = useState('');
   const [empSortBy, setEmpSortBy] = useState('name_asc');
   const [leftSortBy, setLeftSortBy] = useState('name_asc');
-  const [userSortBy, setUserSortBy] = useState('name_asc');
 
-  // Users data (Roles & Credentials)
+  // Users data (Users tab)
   const [allUsers, setAllUsers] = useState([]);
-  const [userSearch, setUserSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
 
   // Employee Dialogs
   const [staffDialog, setStaffDialog] = useState(false);
@@ -137,17 +119,6 @@ export default function HRPortal() {
   const [staffForm, setStaffForm] = useState(getEmptyForm());
   const [expandedSection, setExpandedSection] = useState('personal');
   const [empDialogTab, setEmpDialogTab] = useState('personal');
-
-  // User Dialogs
-  const [roleDialog, setRoleDialog] = useState(false);
-  const [selectedUser, setSelectedUser] = useState(null);
-  const [resetPwdDialog, setResetPwdDialog] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  const [showResetPwd, setShowResetPwd] = useState(false);
-  const [createUserDialog, setCreateUserDialog] = useState(false);
-  const [createUserForm, setCreateUserForm] = useState({ staff_id: '', email: '', password: '', confirm_password: '', role: '', name: '' });
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // CSV Import
   const [importDialog, setImportDialog] = useState(false);
@@ -510,41 +481,6 @@ export default function HRPortal() {
     } catch (err) { toast.error(err.response?.data?.detail || 'Failed to delete'); }
   };
 
-  // ============ ROLE/CREDENTIALS HANDLERS ============
-  const openRoleDialog = (u) => { setSelectedUser({ ...u, newRole: u.role, newActive: u.is_active, newName: u.name, newPhone: u.phone || '', newEmail: u.email }); setRoleDialog(true); };
-  const handleUpdateUser = async () => {
-    try {
-      await axios.patch(`${API}/hr/users/${selectedUser.user_id}/update-role`, {
-        role: selectedUser.newRole, is_active: selectedUser.newActive, name: selectedUser.newName, phone: selectedUser.newPhone, email: selectedUser.newEmail
-      });
-      toast.success('User updated'); setRoleDialog(false); fetchData(false);
-    } catch (error) { toast.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Failed to update'); }
-  };
-  const handleResetPassword = async () => {
-    if (!newPassword || newPassword.length < 6) { toast.error('Password must be at least 6 characters'); return; }
-    try { await axios.post(`${API}/hr/users/${selectedUser.user_id}/reset-password`, { new_password: newPassword }); toast.success('Password reset'); setResetPwdDialog(false); setNewPassword(''); }
-    catch { toast.error('Failed to reset password'); }
-  };
-  const handleCreateUser = async () => {
-    if (!createUserForm.email || !createUserForm.password || !createUserForm.role) { toast.error('Email, password and role are required'); return; }
-    if (createUserForm.password !== createUserForm.confirm_password) { toast.error('Passwords do not match'); return; }
-    if (createUserForm.password.length < 6) { toast.error('Password must be at least 6 characters'); return; }
-    try {
-      await axios.post(`${API}/hr/users/create`, {
-        email: createUserForm.email, password: createUserForm.password, confirm_password: createUserForm.confirm_password,
-        role: createUserForm.role, staff_id: createUserForm.staff_id || null, name: createUserForm.name || ''
-      });
-      toast.success('User created'); setCreateUserDialog(false);
-      setCreateUserForm({ staff_id: '', email: '', password: '', confirm_password: '', role: '', name: '' });
-      setShowPassword(false); setShowConfirmPassword(false); fetchData(false);
-    } catch (error) { toast.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Failed to create user'); }
-  };
-  const handleDeleteUser = async (userId) => {
-    if (!confirm('Delete this user? This cannot be undone.')) return;
-    try { await axios.delete(`${API}/hr/users/${userId}`); toast.success('User deleted'); fetchData(false); }
-    catch (error) { toast.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Failed to delete user'); }
-  };
-
   // ============ ATTENDANCE/LEAVE/PAYROLL HANDLERS ============
   const handleMarkAttendance = async () => {
     try { await axios.post(`${API}/hr/attendance/mark`, markData); toast.success('Attendance marked'); setMarkDialog(false); fetchMonthlyAttendance(); }
@@ -588,19 +524,6 @@ export default function HRPortal() {
       default: return 0;
     }
   });
-  const filteredUsers = allUsers.filter(u => {
-    const matchSearch = !userSearch || u.name?.toLowerCase().includes(userSearch.toLowerCase()) || u.email?.toLowerCase().includes(userSearch.toLowerCase());
-    const matchRole = !roleFilter || hasRole(u, roleFilter);
-    return matchSearch && matchRole;
-  }).sort((a, b) => {
-    switch (userSortBy) {
-      case 'name_asc': return (a.name || '').localeCompare(b.name || '');
-      case 'name_desc': return (b.name || '').localeCompare(a.name || '');
-      case 'role_asc': return (a.role || '').localeCompare(b.role || '');
-      case 'role_desc': return (b.role || '').localeCompare(a.role || '');
-      default: return 0;
-    }
-  });
   const salary = (() => {
     const gross = ['basic_salary', 'hra', 'da', 'ta', 'other_allowances'].reduce((s, k) => s + (parseFloat(staffForm[k]) || 0), 0);
     const ded = ['pf', 'professional_tax', 'tds', 'other_deductions'].reduce((s, k) => s + (parseFloat(staffForm[k]) || 0), 0) + (parseFloat(staffForm.esi_val || staffForm.esi) || 0);
@@ -625,15 +548,15 @@ export default function HRPortal() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900" data-testid="hr-portal-title">HR Admin</h1>
-            <p className="text-sm text-gray-500">Manage employees, attendance, leave & payroll</p>
+            <p className="text-sm text-gray-500">Manage employees, users, attendance, leave & payroll</p>
           </div>
         </div>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <Tabs value={activeTab} onValueChange={changeTab}>
           <TabsList className="mb-4 flex flex-wrap">
             <TabsTrigger value="dashboard" data-testid="tab-dashboard"><TrendingUp className="h-4 w-4 mr-1" />Dashboard</TabsTrigger>
             <TabsTrigger value="employees" data-testid="tab-employees"><Users className="h-4 w-4 mr-1" />Employees</TabsTrigger>
-            <TabsTrigger value="credentials" data-testid="tab-credentials"><Shield className="h-4 w-4 mr-1" />Roles & Credentials</TabsTrigger>
+            <TabsTrigger value="users" data-testid="tab-users"><Shield className="h-4 w-4 mr-1" />Users</TabsTrigger>
             <TabsTrigger value="attendance" data-testid="tab-attendance"><Calendar className="h-4 w-4 mr-1" />Attendance</TabsTrigger>
             <TabsTrigger value="leave" data-testid="tab-leave"><FileText className="h-4 w-4 mr-1" />Leave</TabsTrigger>
             <TabsTrigger value="payroll" data-testid="tab-payroll"><Calculator className="h-4 w-4 mr-1" />Payroll</TabsTrigger>
@@ -869,87 +792,9 @@ export default function HRPortal() {
             )}
           </TabsContent>
 
-          {/* ===== ROLES & CREDENTIALS TAB ===== */}
-          <TabsContent value="credentials">
-            <Card>
-              <CardHeader className="border-b">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <CardTitle className="text-lg" data-testid="roles-credentials-title">User Roles & Credentials</CardTitle>
-                  <div className="flex flex-wrap gap-2">
-                    <div className="relative">
-                      <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                      <Input placeholder="Search name or email..." value={userSearch} onChange={(e) => setUserSearch(e.target.value)} className="pl-9 w-52" data-testid="search-users" />
-                    </div>
-                    <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v === 'all' ? '' : v)}>
-                      <SelectTrigger className="w-40" data-testid="filter-role"><SelectValue placeholder="All Roles" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All Roles</SelectItem>
-                        {ALL_ROLES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <Select value={userSortBy} onValueChange={setUserSortBy}>
-                      <SelectTrigger className="w-44" data-testid="sort-users"><SelectValue placeholder="Sort By" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="name_asc">Name (A to Z)</SelectItem>
-                        <SelectItem value="name_desc">Name (Z to A)</SelectItem>
-                        <SelectItem value="role_asc">Role (A to Z)</SelectItem>
-                        <SelectItem value="role_desc">Role (Z to A)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Button onClick={() => setCreateUserDialog(true)} className="bg-primary hover:bg-primary-hover" data-testid="create-user-btn">
-                      <UserPlus className="h-4 w-4 mr-1" /> Create User
-                    </Button>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead className="bg-gray-50 border-b">
-                      <tr>
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">USER</th>
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">EMAIL</th>
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">ROLE</th>
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">LINKED EMPLOYEE</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600">STATUS</th>
-                        <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600">ACTIONS</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {filteredUsers.length === 0 ? (
-                        <tr><td colSpan="6" className="px-4 py-8 text-center text-gray-500">No users found</td></tr>
-                      ) : filteredUsers.map(u => (
-                        <tr key={u.user_id} className="hover:bg-gray-50/80" data-testid={`user-row-${u.user_id}`}>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">{u.name?.charAt(0)?.toUpperCase() || '?'}</div>
-                              <div><p className="font-medium text-gray-900">{u.name || '-'}</p>{u.phone && <p className="text-xs text-gray-500">{u.phone}</p>}</div>
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-sm text-gray-600">{u.email}</td>
-                          <td className="px-4 py-3"><Badge className="bg-blue-50 text-blue-700 border border-blue-200">{heldRoles(u).map(getRoleLabel).join(' + ')}</Badge></td>
-                          <td className="px-4 py-3 text-sm text-gray-500">
-                            {u.staff_link ? (<span className="text-green-700 flex items-center gap-1"><UserCheck className="h-3 w-3" />{u.staff_link.employee_code} - {u.staff_link.designation || u.staff_link.department}</span>) : <span className="text-gray-400">Not linked</span>}
-                          </td>
-                          <td className="px-4 py-3 text-center"><Badge className={u.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}>{u.is_active ? 'Active' : 'Inactive'}</Badge></td>
-                          <td className="px-4 py-3 text-center">
-                            <div className="flex justify-center gap-1">
-                              {(hasRole(user, ['super_admin', 'hr'])) && (<>
-                                <Button size="sm" variant="ghost" onClick={() => openRoleDialog(u)} data-testid={`edit-user-${u.user_id}`} title="Edit User"><Edit className="h-4 w-4" /></Button>
-                                <Button size="sm" variant="ghost" className="text-amber-600" onClick={() => { setSelectedUser(u); setNewPassword(''); setResetPwdDialog(true); }} data-testid={`reset-pwd-${u.user_id}`} title="Reset Password"><Key className="h-4 w-4" /></Button>
-                              </>)}
-                              {user?.role === 'super_admin' && (
-                                <Button size="sm" variant="ghost" className="text-red-600" onClick={() => handleDeleteUser(u.user_id)} data-testid={`delete-user-${u.user_id}`} title="Delete User"><Trash2 className="h-4 w-4" /></Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
+          {/* ===== USERS TAB ===== */}
+          <TabsContent value="users">
+            <UsersTab user={user} users={allUsers} staff={staff} onChanged={() => fetchData(false)} />
           </TabsContent>
 
           {/* ===== ATTENDANCE TAB ===== */}
@@ -1262,79 +1107,6 @@ export default function HRPortal() {
               {termDialog.submitting ? 'Terminating…' : 'Terminate & Move to Left Employees'}
             </Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ==================== EDIT USER ROLE DIALOG ==================== */}
-      <Dialog open={roleDialog} onOpenChange={setRoleDialog}>        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Edit User</DialogTitle><DialogDescription>Update user details, role and status.</DialogDescription></DialogHeader>
-          {selectedUser && (
-            <div className="space-y-4">
-              <div><Label>Name</Label><Input value={selectedUser.newName || ''} onChange={(e) => setSelectedUser({ ...selectedUser, newName: e.target.value })} /></div>
-              <div><Label>Email</Label><Input value={selectedUser.newEmail || ''} onChange={(e) => setSelectedUser({ ...selectedUser, newEmail: e.target.value })} data-testid="edit-user-email" /></div>
-              <div><Label>Phone</Label><Input value={selectedUser.newPhone || ''} onChange={(e) => setSelectedUser({ ...selectedUser, newPhone: e.target.value })} /></div>
-              <div><Label>Role</Label><Select value={selectedUser.newRole} onValueChange={(v) => setSelectedUser({ ...selectedUser, newRole: v })}><SelectTrigger data-testid="select-new-role"><SelectValue /></SelectTrigger><SelectContent>{ALL_ROLES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select></div>
-              <div className="flex items-center gap-3"><Label>Active</Label><Button size="sm" variant={selectedUser.newActive ? 'default' : 'outline'} className={selectedUser.newActive ? 'bg-green-600' : ''} onClick={() => setSelectedUser({ ...selectedUser, newActive: !selectedUser.newActive })}>{selectedUser.newActive ? 'Active' : 'Inactive'}</Button></div>
-            </div>
-          )}
-          <DialogFooter><Button variant="outline" onClick={() => setRoleDialog(false)}>Cancel</Button><Button onClick={handleUpdateUser} className="bg-primary hover:bg-primary-hover" data-testid="save-user-btn">Save</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ==================== RESET PASSWORD DIALOG ==================== */}
-      <Dialog open={resetPwdDialog} onOpenChange={(v) => { setResetPwdDialog(v); if (!v) setShowResetPwd(false); }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader><DialogTitle>Reset Password</DialogTitle><DialogDescription>Reset password for {selectedUser?.name} ({selectedUser?.email})</DialogDescription></DialogHeader>
-          <div>
-            <Label>New Password</Label>
-            <div className="relative">
-              <Input
-                type={showResetPwd ? 'text' : 'password'}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min 6 characters"
-                className="pr-10"
-                data-testid="input-new-password"
-              />
-              <button
-                type="button"
-                onClick={() => setShowResetPwd(s => !s)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700 p-1"
-                aria-label={showResetPwd ? 'Hide password' : 'Show password'}
-                data-testid="toggle-reset-pwd-visibility"
-              >
-                {showResetPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-          <DialogFooter><Button variant="outline" onClick={() => setResetPwdDialog(false)}>Cancel</Button><Button onClick={handleResetPassword} className="bg-red-600 hover:bg-red-700" data-testid="confirm-reset-pwd">Reset Password</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ==================== CREATE USER DIALOG ==================== */}
-      <Dialog open={createUserDialog} onOpenChange={setCreateUserDialog}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Create User Account</DialogTitle><DialogDescription>Create login credentials for an employee</DialogDescription></DialogHeader>
-          <div className="space-y-4">
-            <div><Label>Link to Employee (optional)</Label>
-              <Select value={createUserForm.staff_id} onValueChange={(v) => {
-                const emp = staff.find(s => s.staff_id === v);
-                setCreateUserForm({ ...createUserForm, staff_id: v === 'none' ? '' : v, name: emp ? emp.name : createUserForm.name, email: emp?.email ? emp.email : createUserForm.email });
-              }}>
-                <SelectTrigger data-testid="select-employee-link"><SelectValue placeholder="Select employee..." /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">-- No employee link --</SelectItem>
-                  {staff.filter(s => s.status === 'active').map(s => (<SelectItem key={s.staff_id} value={s.staff_id}>{s.employee_code} - {s.name} ({s.designation || s.department})</SelectItem>))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div><Label>Name</Label><Input value={createUserForm.name} onChange={(e) => setCreateUserForm({ ...createUserForm, name: e.target.value })} placeholder="Full name" data-testid="create-user-name" /></div>
-            <div><Label>Username (Email) *</Label><Input type="email" value={createUserForm.email} onChange={(e) => setCreateUserForm({ ...createUserForm, email: e.target.value })} placeholder="user@company.com" data-testid="create-user-email" /></div>
-            <div><Label>Role *</Label><Select value={createUserForm.role} onValueChange={(v) => setCreateUserForm({ ...createUserForm, role: v })}><SelectTrigger data-testid="select-user-role"><SelectValue placeholder="Select role" /></SelectTrigger><SelectContent>{ALL_ROLES.filter(r => user?.role === 'super_admin' || !['super_admin', 'hr'].includes(r.value)).map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select></div>
-            <div><Label>Password *</Label><div className="relative"><Input type={showPassword ? 'text' : 'password'} value={createUserForm.password} onChange={(e) => setCreateUserForm({ ...createUserForm, password: e.target.value })} placeholder="Min 6 characters" className="pr-10" data-testid="create-user-password" /><button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600" onClick={() => setShowPassword(!showPassword)} data-testid="toggle-password-visibility">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
-            <div><Label>Confirm Password *</Label><div className="relative"><Input type={showConfirmPassword ? 'text' : 'password'} value={createUserForm.confirm_password} onChange={(e) => setCreateUserForm({ ...createUserForm, confirm_password: e.target.value })} placeholder="Confirm password" className="pr-10" data-testid="create-user-confirm-password" /><button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600" onClick={() => setShowConfirmPassword(!showConfirmPassword)} data-testid="toggle-confirm-password-visibility">{showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div>
-          </div>
-          <DialogFooter><Button variant="outline" onClick={() => setCreateUserDialog(false)}>Cancel</Button><Button onClick={handleCreateUser} className="bg-primary hover:bg-primary-hover" data-testid="submit-create-user">Create User</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 

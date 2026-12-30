@@ -118,7 +118,7 @@ Once logged in as Super Admin, you'll see:
 
 **Add Multiple Users:**
 - Login as Super Admin
-- Go to Users page
+- Go to HR → Users
 - Add team members with different roles
 - Each can login with their email
 
@@ -135,7 +135,7 @@ Once logged in as Super Admin, you'll see:
 - **Login:** https://construction.drawlead.com/login
 - **Dashboard:** https://construction.drawlead.com/dashboard  
 - **Projects:** https://construction.drawlead.com/projects
-- **Users:** https://construction.drawlead.com/users
+- **Users:** https://construction.drawlead.com/hr-portal?tab=users
 
 ## ❓ FAQ
 
@@ -143,7 +143,7 @@ Once logged in as Super Admin, you'll see:
 A: No! Just select the email and click login. That's it!
 
 **Q: Can I add my own users?**  
-A: Yes! Login as Super Admin → Users → Add User
+A: Yes! Login as Super Admin → HR → Users → Add User
 
 **Q: What happens to users I create?**  
 A: They're saved in the database and can login immediately

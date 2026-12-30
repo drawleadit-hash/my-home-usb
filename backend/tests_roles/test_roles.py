@@ -308,3 +308,119 @@ def test_a_new_user_with_a_password_needs_no_invitation():
     assert run(db.users.find_one({"user_id": uid}))["status"] == "active"
     assert run(db.user_invitations.find_one({"email": "later@example.com"}))["status"] == "accepted"
     assert sign_in("later@example.com", "Site-pass-3").status_code == 200
+
+
+# ---------- HR Portal > Users ----------
+
+def hr_edit(who, uid, **body):
+    return http.patch(f"/api/hr/users/{uid}/update-role", headers=who, json=body)
+
+
+def hr_add(who, **body):
+    return http.post("/api/hr/users/create", headers=who, json={"name": "New", "role": "sales", **body})
+
+
+def test_hr_adds_a_user_with_everything_the_form_asks():
+    hr = make_user("hr", uid="hr1")
+    r = hr_add(hr, email="Full.User@example.com", role="planning", extra_roles=["sales"], phone="9876543210", department="Planning",
+               password="Site-pass-1", confirm_password="Site-pass-1")
+    assert r.status_code == 200, r.text
+    assert r.json()["password_set"] is True and "password_hash" not in r.json()
+    saved = run(db.users.find_one({"email": "full.user@example.com"}))
+    assert (saved["role"], saved["extra_roles"], saved["phone"], saved["department"]) == ("planning", ["sales"], "9876543210", "Planning")
+    assert sign_in("full.user@example.com", "Site-pass-1").status_code == 200
+
+
+def test_hr_adds_a_user_without_a_password_and_they_are_invited():
+    hr = make_user("hr", uid="hr1")
+    r = hr_add(hr, email="later@example.com", phone="9876543211")
+    assert r.status_code == 200 and r.json()["password_set"] is False and r.json()["email_sent"] is False
+    token = run(db.user_invitations.find_one({"email": "later@example.com"}))["invitation_token"]
+    r = http.post("/api/auth/setup-password", json={"token": token, "name": "Later", "password": "Site-pass-2", "confirm_password": "Site-pass-2"})
+    assert r.status_code == 200, r.text
+    assert run(db.users.find_one({"email": "later@example.com"}))["phone"] == "9876543211"
+    assert sign_in("later@example.com", "Site-pass-2").status_code == 200
+
+
+def test_what_the_add_form_refuses():
+    hr = make_user("hr", uid="hr1")
+    for body in ({"password": "Site-pass-1"}, {"password": "Site-pass-1", "confirm_password": "other"}, {"password": "short", "confirm_password": "short"},
+                 {"role": "not_a_role"}, {"role": ""}, {"extra_roles": ["client"]}, {"email": "hr1@example.com"}):
+        r = hr_add(hr, **{"email": "bad@example.com", **body})
+        assert r.status_code == 400, (body, r.text)
+    assert not run(db.users.find_one({"email": "bad@example.com"}))
+
+
+@pytest.mark.parametrize("role", ["super_admin", "general_manager", "hr"])
+def test_hr_cannot_give_the_protected_roles(role):
+    hr, boss = make_user("hr", uid="hr1"), make_user("super_admin", uid="boss")
+    make_user("sales", uid="amit")
+    assert hr_add(hr, email="x@example.com", role=role).status_code == 403
+    assert hr_edit(hr, "amit", role=role).status_code == 403
+    if role == "hr":  # as an extra role either
+        assert hr_add(hr, email="x@example.com", extra_roles=["hr"]).status_code == 403
+        assert hr_edit(hr, "amit", role="sales", extra_roles=["hr"]).status_code == 403
+        assert hr_edit(hr, "amit", extra_roles=["hr"]).status_code == 403
+    assert run(db.users.find_one({"user_id": "amit"}))["role"] == "sales"
+    assert hr_add(boss, email="x@example.com", role=role).status_code == 200
+
+
+@pytest.mark.parametrize("role", ["super_admin", "general_manager"])
+def test_hr_cannot_touch_the_top_logins(role):
+    make_user(role, uid="top")
+    for hr in (make_user("hr", uid="hr1"), make_user("sales", "hr", uid="hr2")):  # HR as main or extra role
+        assert hr_edit(hr, "top", name="Changed").status_code == 403
+        assert hr_edit(hr, "top", email="mine@example.com").status_code == 403
+        assert http.post("/api/hr/users/top/reset-password", headers=hr, json={"new_password": "Taken-over-1"}).status_code == 403
+    assert run(db.users.find_one({"user_id": "top"}))["name"] == "top"
+
+
+def test_hr_edits_roles_and_details_of_others_but_not_their_own_roles():
+    hr = make_user("hr", uid="hr1")
+    make_user("sales", uid="amit")
+    r = hr_edit(hr, "amit", role="planning", extra_roles=["sales", "cre"], name="Amit", department="Planning", phone="9000000001", is_active=True)
+    assert r.status_code == 200, r.text
+    saved = run(db.users.find_one({"user_id": "amit"}))
+    assert (saved["role"], saved["extra_roles"], saved["department"]) == ("planning", ["sales", "cre"], "Planning")
+    assert hr_edit(hr, "amit", role="planning", extra_roles=["client"]).status_code == 400
+
+    assert hr_edit(hr, "hr1", role="hr", extra_roles=["accountant"]).status_code == 403
+    assert hr_edit(hr, "hr1", role="accountant").status_code == 403
+    assert hr_edit(hr, "hr1", role="hr", extra_roles=[], name="Hema").status_code == 200
+    assert run(db.users.find_one({"user_id": "hr1"}))["name"] == "Hema"
+
+
+def test_hr_edits_someone_who_already_has_the_hr_role():
+    hr = make_user("hr", uid="hr1")
+    make_user("sales", "hr", uid="amit")
+    assert hr_edit(hr, "amit", role="sales", extra_roles=["hr", "cre"]).status_code == 200
+
+
+def test_password_set_in_the_hr_portal_signs_the_person_out():
+    hr, person = make_user("hr", uid="hr1"), make_user("sales", uid="amit")
+    reset = lambda pw: http.post("/api/hr/users/amit/reset-password", headers=hr, json={"new_password": pw})
+    assert reset("seven77").status_code == 400
+    assert http.get("/api/auth/me", headers=person).status_code == 200
+    assert reset("Site-pass-9").status_code == 200
+    assert http.get("/api/auth/me", headers=person).status_code == 401
+    assert sign_in("amit@example.com", "Site-pass-9").status_code == 200
+    listed = next(u for u in http.get("/api/hr/users", headers=hr).json() if u["user_id"] == "amit")
+    assert listed["has_password"] is True and "password_hash" not in listed
+
+
+def test_hr_user_list_has_no_secrets_and_only_the_admin_deletes():
+    hr, boss = make_user("hr", uid="hr1"), make_user("super_admin", uid="boss")
+    make_user("sales", uid="amit")
+    run(db.users.update_one({"user_id": "boss"}, {"$set": {"totp_secret": "SECRET", "totp_secret_pending": "SECRET"}}))
+    assert "SECRET" not in http.get("/api/hr/users", headers=hr).text
+    assert http.delete("/api/hr/users/amit", headers=hr).status_code == 403
+    assert http.delete("/api/hr/users/amit", headers=boss).status_code == 200
+    assert not run(db.users.find_one({"user_id": "amit"}))
+
+
+def test_other_roles_stay_out_of_the_hr_users():
+    sales = make_user("sales", uid="s1")
+    make_user("cre", uid="amit")
+    assert http.get("/api/hr/users", headers=sales).status_code == 403
+    assert hr_add(sales, email="x@example.com").status_code == 403
+    assert hr_edit(sales, "amit", name="X").status_code == 403

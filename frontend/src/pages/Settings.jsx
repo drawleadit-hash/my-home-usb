@@ -254,7 +254,7 @@ export default function Settings() {
           <SummaryCard compact label="Company Profile" icon={Building} value={<span className="block truncate text-base sm:text-lg">{summary?.company_name || 'Not Set'}</span>} onClick={() => setActiveTab('company')} />
           <SummaryCard compact label="Materials" icon={Package} tone="positive" value={summary?.materials_count || 0} onClick={() => { window.location.href = '/materials'; }} />
           <SummaryCard compact label="Vendors" icon={Truck} tone="violet" value={summary?.vendors_count || 0} onClick={() => { window.location.href = '/vendor-management'; }} />
-          <SummaryCard compact label="Users" icon={Users} tone="warning" value={summary?.users_count || 0} onClick={() => { window.location.href = '/users'; }} />
+          <SummaryCard compact label="Users" icon={Users} tone="warning" value={summary?.users_count || 0} onClick={() => { window.location.href = '/hr-portal?tab=users'; }} />
         </div>
 
         {/* Tabs */}
@@ -461,7 +461,7 @@ export default function Settings() {
                 </CardContent>
               </Card>
               
-              <Card className="hover:shadow-md transition-shadow cursor-pointer active:bg-gray-50 sm:col-span-2 lg:col-span-1" onClick={() => window.location.href = '/users'}>
+              <Card className="hover:shadow-md transition-shadow cursor-pointer active:bg-gray-50 sm:col-span-2 lg:col-span-1" onClick={() => window.location.href = '/hr-portal?tab=users'}>
                 <CardHeader className="p-4 sm:p-6">
                   <CardTitle className="flex items-center gap-2 text-sm sm:text-base">
                     <Users className="h-4 w-4 sm:h-5 sm:w-5 text-orange-600" />

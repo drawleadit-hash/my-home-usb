@@ -21,7 +21,7 @@ from core.database import current_company, db, fs
 from core.roles import check_extra_roles, clean_extra_roles, holding
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
-from routes.auth import password_fields
+from routes.auth import close_other_ways_in, password_fields
 from security import InputValidator
 
 logger = logging.getLogger(__name__)
@@ -5954,12 +5954,7 @@ async def update_user(
         secret = await password_fields(password) if password else {}
         await db.users.update_one({"user_id": user_id}, {"$set": {**update_data, **secret}})
         if password:
-            # The new password replaces every other way in: a waiting invitation, a reset link, open sessions.
-            email = target_user.get("email")
-            await db.user_invitations.update_many({"email": email, "status": "pending"}, {"$set": {"status": "accepted"}})
-            await db.password_resets.delete_many({"email": email})
-            if user_id != current_user.user_id:
-                await db.user_sessions.delete_many({"user_id": user_id})
+            await close_other_ways_in(target_user, current_user)
         # The log says that the password changed, never what it is.
         await create_audit_log(current_user.user_id, "update", "user", user_id, {**update_data, **({"password_set": True} if password else {})})
     
