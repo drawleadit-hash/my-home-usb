@@ -128,7 +128,7 @@ export function Marketing() {
               <tbody>
                 {d.recent_signups.map((c) => (
                   <tr key={c.company_id}>
-                    <td><Link to={`/modules/pre-sale?q=${encodeURIComponent(c.name)}`} className="font-medium underline-offset-4 hover:underline">{c.name}</Link></td>
+                    <td><Link to={`/modules/${c.product}?q=${encodeURIComponent(c.name)}`} className="font-medium underline-offset-4 hover:underline">{c.name}</Link></td>
                     <td className="whitespace-nowrap">{dateText(c.created_at)}</td>
                     <td>{c.source === 'signup' ? 'Sign-up page' : 'By hand'}</td>
                     <td>{c.plan || '–'}</td>

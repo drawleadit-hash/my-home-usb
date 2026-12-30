@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { companyInLink } from '@/lib/company';
 
 /**
  * App branding (name, login logo, favicon) set in Super Admin → Settings →
@@ -61,12 +62,21 @@ export function publishBranding(data) {
 export function loadBranding() {
   if (cache) return Promise.resolve(cache);
   if (inflight) return inflight;
+  // On a public link the visitor is not signed in: the link says whose name and logo to show.
+  const company = companyInLink();
   inflight = axios
-    .get(`${BACKEND_URL}/api/branding`)
+    .get(`${BACKEND_URL}/api/branding`, { params: company ? { company } : undefined })
     .then((r) => publishBranding(r.data))
     .catch(() => cache || DEFAULT_BRANDING)
     .finally(() => { inflight = null; });
   return inflight;
+}
+
+/** After signing out: the name and logo may be of another company now. */
+export function reloadBranding() {
+  cache = null;
+  inflight = null;
+  return loadBranding();
 }
 
 export function useBranding() {

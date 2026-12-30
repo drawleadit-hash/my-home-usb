@@ -746,7 +746,8 @@ async def generate_sync_key(user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Only Super Admin can generate sync keys")
 
     import secrets, hashlib
-    raw_key = secrets.token_urlsafe(32)
+    from core.companies import stamp
+    raw_key = stamp(secrets.token_urlsafe(32))
     key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
 
     await db.settings.update_one(

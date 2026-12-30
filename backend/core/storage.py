@@ -14,6 +14,8 @@ import uuid
 import logging
 import requests
 
+from core.database import current_company
+
 logger = logging.getLogger(__name__)
 
 STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
@@ -38,14 +40,35 @@ storage_key = None
 _use_local = None  # tri-state: None=undecided, True/False once init() has run
 
 
+# Each signed-up company has a folder of its own in here (see core/companies.py)
+COMPANIES_DIR = "companies"
+
+
+def _company_folder() -> str:
+    company = current_company.get()
+    return f"{COMPANIES_DIR}/{company['key']}" if company else ""
+
+
 def _local_path(path: str) -> str:
     """Full path of a stored file. Refuses names such as '../x' that would leave
-    the folder (parts of `path` come from the browser, e.g. a file category)."""
-    root = os.path.realpath(LOCAL_UPLOAD_DIR)
+    the folder (parts of `path` come from the browser, e.g. a file category), so a
+    company cannot reach the files of another one."""
+    top = os.path.realpath(LOCAL_UPLOAD_DIR)
+    root = os.path.realpath(os.path.join(top, _company_folder()))
     full = os.path.realpath(os.path.join(root, path))
     if os.path.commonpath([root, full]) != root or full == root:
         raise ValueError("Invalid file path")
+    if root == top and os.path.relpath(full, top).replace(os.sep, "/").split("/")[0] == COMPANIES_DIR:
+        raise ValueError("Invalid file path")
     return full
+
+
+def _remote_path(path: str) -> str:
+    """The name in Emergent storage, with the same rules."""
+    parts = path.split("/")
+    if ".." in parts or (not _company_folder() and parts[0] == COMPANIES_DIR):
+        raise ValueError("Invalid file path")
+    return f"{_company_folder()}/{path}".lstrip("/")
 
 
 def _ensure_local_dir():
@@ -98,12 +121,12 @@ def put_object(path: str, data: bytes, content_type: str) -> dict:
         return {"path": path, "size": len(data)}
 
     resp = requests.put(
-        f"{STORAGE_URL}/objects/{path}",
+        f"{STORAGE_URL}/objects/{_remote_path(path)}",
         headers={"X-Storage-Key": storage_key, "Content-Type": content_type},
         data=data, timeout=120
     )
     resp.raise_for_status()
-    return resp.json()
+    return {**resp.json(), "path": path}  # without the company's folder, which get_object adds again
 
 
 def get_object(path: str) -> tuple:
@@ -119,7 +142,7 @@ def get_object(path: str) -> tuple:
             return f.read(), ctype
 
     resp = requests.get(
-        f"{STORAGE_URL}/objects/{path}",
+        f"{STORAGE_URL}/objects/{_remote_path(path)}",
         headers={"X-Storage-Key": storage_key}, timeout=60
     )
     resp.raise_for_status()

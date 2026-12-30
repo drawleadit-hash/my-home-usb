@@ -25,6 +25,7 @@ if not re.match(r"^mongodb://(127\.0\.0\.1|localhost)(:\d+)?/?$", MONGO):
 WORK = Path(tempfile.mkdtemp(prefix="presale-tests-"))
 RUN = uuid.uuid4().hex[:8]
 ERP_DB, PLATFORM_DB, ADMIN_DB = f"presale_test_erp_{RUN}", f"presale_test_{RUN}", f"saas_admin_test_{RUN}"
+COMPANIES_DB = f"erp_test_companies_{RUN}"  # companies of the ERP (core/companies.py); each gets an erp_<hex> database
 CRE_DB = f"cre_test_platform_{RUN}"  # Client Relations (backend/cre): its accounts; each company gets a cre_<hex> database
 # Set before the app is imported. Values already set win over backend/.env.
 os.environ.update({
@@ -32,6 +33,7 @@ os.environ.update({
     "SECRET_KEY": "test-only-key-" + "x" * 40, "JWT_SECRET": "", "LOCAL_UPLOAD_DIR": str(WORK / "uploads"),
     "MAIL_OUTBOX_DIR": str(WORK / "mail"), "RESEND_API_KEY": "", "DEMO_MODE": "false", "CORS_ORIGINS": "http://testserver",
     "PRESALE_PUBLIC_URL": "http://testserver/pre-sale",
+    "PRESALE_SIGNUP_OPEN": "true", "ERP_COMPANIES_DB_NAME": COMPANIES_DB, "COMPANY_SIGNUP_OPEN": "true",
     "CRE_DB_NAME": CRE_DB, "CRE_PUBLIC_URL": "http://testserver/client-relations",
 })
 
@@ -258,6 +260,10 @@ def world():
         for company in w.mongo[CRE_DB].companies.find({}, {"db_name": 1}):
             if re.fullmatch(r"cre_[0-9a-f]{16}", company["db_name"]):
                 w.mongo.drop_database(company["db_name"])
+        for company in w.mongo[COMPANIES_DB].companies.find({}, {"db_name": 1}):
+            if re.fullmatch(r"erp_[0-9a-f]{12}", company["db_name"]):
+                w.mongo.drop_database(company["db_name"])
+        w.mongo.drop_database(COMPANIES_DB)
         w.mongo.drop_database(CRE_DB)
         w.mongo.drop_database(PLATFORM_DB)
         w.mongo.drop_database(ADMIN_DB)

@@ -161,7 +161,7 @@ export function Dashboard() {
               <ul className="divide-y divide-border">
                 {d.recent_signups.slice(0, 5).map((c) => (
                   <li key={c.company_id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
-                    <Link to={`/modules/pre-sale?q=${encodeURIComponent(c.name)}`} className="min-w-0 flex-1 truncate font-medium underline-offset-4 hover:underline">{c.name}</Link>
+                    <Link to={`/modules/${c.product}?q=${encodeURIComponent(c.name)}`} className="min-w-0 flex-1 truncate font-medium underline-offset-4 hover:underline">{c.name}</Link>
                     <span className="text-xs text-muted-foreground">{dateText(c.created_at)} · {c.source === 'signup' ? 'sign-up page' : 'by hand'}</span>
                     <Pill tone={STATES[c.state][1]}>{STATES[c.state][0]}</Pill>
                   </li>

@@ -8,22 +8,20 @@ Builder's Choice) shown to prospects via a public no-login URL.
 import hmac
 import hashlib
 import os
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 
+from core.companies import company_name, stamp
+from core.database import db
 from core.deps import create_notification, get_current_user
 from core.models import User, UserRole
 
-MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ["DB_NAME"]
-client = AsyncIOMotorClient(MONGO_URL)
-db = client[DB_NAME]
 
 router = APIRouter(tags=["home-packages"])
 
@@ -133,7 +131,7 @@ async def generate_package_link(lead_id: str, user: User = Depends(get_current_u
         {"$set": {"is_revoked": True, "revoked_at": now.isoformat(), "revoked_by": user.user_id}},
     )
 
-    link_id = f"pkl_{secrets.token_hex(10)}"
+    link_id = stamp(f"pkl_{secrets.token_hex(10)}")
     token = _make_token(link_id)
     expires_at = now + timedelta(days=PKG_TTL_DAYS)
     sales_id = lead.get("assigned_to") or lead.get("created_by") or user.user_id
@@ -154,7 +152,7 @@ async def generate_package_link(lead_id: str, user: User = Depends(get_current_u
         "created_at": now.isoformat(),
         "created_by": user.user_id,
         "created_by_name": user.name,
-        "greeting": f"Hi {(lead.get('name') or lead.get('client_name') or 'there').split()[0]}, here are your Drawlead package details 👇",
+        "greeting": f"Hi {(lead.get('name') or lead.get('client_name') or 'there').split()[0]}, here are your {company_name()} package details 👇",
         "open_count": 0,
         "last_opened_at": None,
     }
@@ -229,14 +227,14 @@ async def get_generic_package_link(user: User = Depends(get_current_user)):
         return existing
 
     now = datetime.now(timezone.utc)
-    link_id = "pkl_generic_portfolio"
+    link_id = stamp("pkl_generic_portfolio")
     token = _make_token(link_id)
     doc = {
         "link_id": link_id,
         "token": token,
         "lead_id": None,
         "is_generic": True,
-        "client_name": "Drawlead",
+        "client_name": company_name(),
         "sales_user_id": user.user_id,
         "sales_user_name": user.name,
         "sales_user_phone": None,
@@ -335,7 +333,7 @@ async def public_package_pdf(token: str):
         # Locate on disk (prod VPS path first, dev fallback)
         for base in [_Path("/var/www/myhomeusb/uploads/userapp"),
                      _Path(__file__).resolve().parent.parent / "uploads" / "userapp"]:
-            fp = base / brochure["filename"]
+            fp = base / _Path(brochure["filename"]).name
             if fp.exists() and fp.is_file():
                 client_first = (link.get("client_name") or "client").split()[0].lower()
                 return FileResponse(
@@ -383,6 +381,9 @@ async def get_master_brochure(user: User = Depends(get_current_user)):
 async def set_master_brochure(data: MasterBrochureReq, user: User = Depends(get_current_user)):
     if user.role not in [UserRole.SUPER_ADMIN, UserRole.SALES, UserRole.PRE_SALES, UserRole.MARKETING_HEAD]:
         raise HTTPException(status_code=403, detail="Permission denied")
+    # The name of a PDF saved by POST /uploads/pdf. Anything else could point at other files on the server.
+    if not re.fullmatch(r"[0-9a-f]{32}\.pdf", data.filename):
+        raise HTTPException(status_code=400, detail="Upload the brochure first")
     now = datetime.now(timezone.utc).isoformat()
     payload = {
         "key": "master_package_brochure",

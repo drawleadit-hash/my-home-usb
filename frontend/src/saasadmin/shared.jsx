@@ -10,7 +10,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import {
-  Blocks, Boxes, BriefcaseBusiness, CalendarClock, ChevronDown, ClipboardList, History, LayoutDashboard, LogOut,
+  Blocks, Boxes, BriefcaseBusiness, Building2, CalendarClock, ChevronDown, ClipboardList, History, LayoutDashboard, LogOut,
   Megaphone, Menu, TrendingUp, Users, Wallet,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -100,7 +100,7 @@ export function SessionProvider({ children }) {
 const Data = createContext(null);
 /** { products, overview, reloadAll } — each a useLoad state. */
 export const useData = () => useContext(Data);
-export const ICONS = { 'pre-sale': ClipboardList, sale: BriefcaseBusiness, hr: Users };
+export const ICONS = { erp: Building2, 'pre-sale': ClipboardList, sale: BriefcaseBusiness, hr: Users };
 
 export function DataProvider({ children }) {
   const products = useLoad('/products');

@@ -17,7 +17,7 @@ import asyncio
 import logging
 from bson import ObjectId
 
-from core.database import db, fs
+from core.database import current_company, db, fs
 from core.roles import check_extra_roles, clean_extra_roles, holding
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
@@ -186,7 +186,13 @@ _PAYMENT_MODE_MAP = {
 # Without this a custom key would fall through to the hidden Miscellaneous
 # bucket and drop out of the Liquidity Matrix. Removed modes stay here so
 # their past money keeps counting. Refreshed by load_custom_payment_modes().
-_CUSTOM_MODE_BUCKETS: Dict[str, str] = {}
+# One set per company (its database name, None for the ERP's own).
+_CUSTOM_MODE_BUCKETS: Dict[Optional[str], Dict[str, str]] = {}
+
+
+def _company_db_name() -> Optional[str]:
+    company = current_company.get()
+    return company["db_name"] if company else None
 
 
 def payment_mode_key(mode) -> str:
@@ -195,8 +201,7 @@ def payment_mode_key(mode) -> str:
 
 
 async def load_custom_payment_modes() -> Dict[str, str]:
-    """Reload _CUSTOM_MODE_BUCKETS from db.payment_modes (in place, so every
-    importer sees the change)."""
+    """Reload the current company's _CUSTOM_MODE_BUCKETS from db.payment_modes."""
     docs = await db.payment_modes.find(
         {"built_in": {"$ne": True}}, {"_id": 0, "key": 1, "settles_to": 1}
     ).to_list(500)
@@ -207,9 +212,8 @@ async def load_custom_payment_modes() -> Dict[str, str]:
     ).to_list(100)
     fresh = {d["key"]: d["settles_to"] for d in docs if d.get("key") and d.get("settles_to")}
     fresh.update({a["key"]: a["key"] for a in accounts if a.get("key")})
-    _CUSTOM_MODE_BUCKETS.clear()
-    _CUSTOM_MODE_BUCKETS.update(fresh)
-    return _CUSTOM_MODE_BUCKETS
+    _CUSTOM_MODE_BUCKETS[_company_db_name()] = fresh
+    return fresh
 
 
 # The "real" projects the Cashbook counts: those under Planning's New /
@@ -230,8 +234,9 @@ def classify_payment_mode(mode) -> str:
     if not mode:
         return "cash"
     m = payment_mode_key(mode)
-    if m in _CUSTOM_MODE_BUCKETS:
-        return _CUSTOM_MODE_BUCKETS[m]
+    custom = _CUSTOM_MODE_BUCKETS.get(_company_db_name(), {})
+    if m in custom:
+        return custom[m]
     if m in _PAYMENT_MODE_MAP:
         return _PAYMENT_MODE_MAP[m]
     if "savings" in m:

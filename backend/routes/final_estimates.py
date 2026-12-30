@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core.deps import get_current_user
+from core.companies import stamp
 from core.database import db
 from core.roles import holding
 from core.models import User, UserRole
@@ -497,7 +498,7 @@ async def gm_approve_fe(project_id: str, body: Optional[GmApproveBody] = None, u
 
     # GM approval ALWAYS auto-shares with client. CRE receives notification only.
     if not fe.get("public_token"):
-        fe["public_token"] = uuid.uuid4().hex
+        fe["public_token"] = stamp(uuid.uuid4().hex)
     fe["status"] = "pending_client_review"
     fe["sent_to_client_at"] = now
     fe["sent_to_client_by"] = user.user_id
@@ -880,7 +881,7 @@ async def cre_send_fe_to_client(project_id: str, user: User = Depends(get_curren
     fe = _ensure_fe(project)
 
     if not fe.get("public_token"):
-        fe["public_token"] = uuid.uuid4().hex
+        fe["public_token"] = stamp(uuid.uuid4().hex)
 
     fe["sent_to_client_at"] = _now()
     fe["sent_to_client_by"] = user.user_id

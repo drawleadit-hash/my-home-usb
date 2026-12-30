@@ -35,6 +35,11 @@ def site_url() -> str:
     return os.environ.get("PRESALE_PUBLIC_URL", "https://construction.drawlead.com/pre-sale").rstrip("/")
 
 
+def signup_open() -> bool:
+    """Closed: new companies open an ERP account at /login/signup. Companies that signed up before keep working."""
+    return os.environ.get("PRESALE_SIGNUP_OPEN", "false").strip().lower() == "true"
+
+
 def limit(key: str, times: int, seconds: int):
     if not rate_limiter.check_rate_limit(f"presale:{key}", times, seconds):
         raise HTTPException(status_code=429, detail="Too many tries. Please wait a few minutes.")
@@ -124,12 +129,14 @@ class Signup(Body):
 
 @router.get("/context")
 async def context():
-    return {"product": PRODUCT, "signup_open": True, "email": email_ready()}
+    return {"product": PRODUCT, "signup_open": signup_open(), "email": email_ready()}
 
 
 @router.post("/signup")
 async def signup(body: Signup, request: Request, response: Response):
     """Opens the company at once, with its own database, and signs its owner in. Next: choose a plan."""
+    if not signup_open():
+        raise HTTPException(status_code=403, detail="Sign-up for Pre-Sales is closed. Open a company account at /login/signup.")
     limit(f"signup:{client_ip(request)}", 10, 3600)
     key = login_phone_of(body.phone)
     check_password(body.password)

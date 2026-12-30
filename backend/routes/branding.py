@@ -27,7 +27,8 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Depends, Respons
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from core.database import db
+from core.companies import company_name, stamp
+from core.database import current_company, db
 from core.deps import get_current_user
 from core.models import User, UserRole
 from core.storage import put_object, get_object, APP_NAME
@@ -58,7 +59,7 @@ async def _get_or_init_doc():
     if doc is None:
         doc = {
             "_id": BRANDING_DOC_ID,
-            "app_name": "Drawlead Construction ERP",
+            "app_name": company_name() if current_company.get() else "Drawlead Construction ERP",
             "logo_version": 0,
             "favicon_version": 0,
             "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -79,15 +80,17 @@ def _shape(doc: dict) -> dict:
     `logo_url` is null until a logo has been uploaded (the UI then shows the
     built-in Drawlead mark). `favicon_url` falls back to the bundled icon.
     """
+    # A page without a login (a public link) needs the company in the address of its logo.
+    of = f"&company={stamp('')}" if current_company.get() else ""
     lv = doc.get("logo_version") or 0
     fv = doc.get("favicon_version") or 0
     has_logo = bool(doc.get("logo_path"))
     has_favicon = bool(doc.get("favicon_path"))
     return {
         "app_name": doc.get("app_name") or "Drawlead Construction ERP",
-        "logo_url": f"/api/branding/asset/logo?v={lv}" if has_logo else None,
-        "favicon_url": f"/api/branding/asset/favicon?v={fv}" if has_favicon else f"/icon-192.png?v={fv}",
-        "favicon_512_url": f"/api/branding/asset/favicon?v={fv}" if has_favicon else f"/icon-512.png?v={fv}",
+        "logo_url": f"/api/branding/asset/logo?v={lv}{of}" if has_logo else None,
+        "favicon_url": f"/api/branding/asset/favicon?v={fv}{of}" if has_favicon else f"/icon-192.png?v={fv}",
+        "favicon_512_url": f"/api/branding/asset/favicon?v={fv}{of}" if has_favicon else f"/icon-512.png?v={fv}",
         "has_custom_logo": has_logo,
         "has_custom_favicon": has_favicon,
         "logo_version": lv,
@@ -167,6 +170,10 @@ async def upload_branding_asset(
     ext = os.path.splitext((file.filename or "").lower())[1]
     if ext not in CONTENT_TYPES:
         raise HTTPException(status_code=400, detail=f"Unsupported file type {ext}. Allowed: {sorted(CONTENT_TYPES)}")
+
+    if ext == ".svg" and current_company.get():
+        # An SVG can carry scripts, and logos are public pages of the site all companies share.
+        raise HTTPException(status_code=400, detail="Use a PNG, JPG or WEBP picture")
 
     body = await file.read()
     if len(body) == 0:

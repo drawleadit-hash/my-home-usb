@@ -10,8 +10,7 @@ let App;
 if (/^\/landingpage(\/|$)/.test(window.location.pathname)) {
   const LandingApp = React.lazy(() => import("@/landing/LandingApp"));
   App = () => <React.Suspense fallback={null}><LandingApp /></React.Suspense>;
-} else if (/^\/pre-sale(\/|$)|^\/login\/signup\/?$/.test(window.location.pathname)) {
-  // /login/signup is the sign-up page of Pre-Sales, reached from the login page of the ERP.
+} else if (/^\/pre-sale(\/|$)/.test(window.location.pathname)) {
   const PreSaleApp = React.lazy(() => import("@/presale/PreSaleApp"));
   App = () => <React.Suspense fallback={null}><PreSaleApp /></React.Suspense>;
 } else if (/^\/client-relations\/portal(\/|$)/.test(window.location.pathname)) {

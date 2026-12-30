@@ -23,7 +23,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from passlib.context import CryptContext
 from pydantic import BaseModel, Field
 
-from core.database import db
+# The gate belongs to the site, not to the company of whoever is signed in
+from core.database import main_db as db
 from security import rate_limiter
 
 logger = logging.getLogger(__name__)

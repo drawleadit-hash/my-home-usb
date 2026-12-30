@@ -3,10 +3,9 @@ import {
   BarChart3, CalendarClock, ClipboardList, Contact, FileSignature, Layers3, MapPin, ShieldCheck, Sparkles, Users, Wand2, Workflow,
 } from 'lucide-react';
 
-/** The Sales product, on the same site. Its own sign-up and sign-in pages are used: the site has no login of its own. */
-export const APP = '/pre-sale';
-export const signupUrl = (plan) => `${APP}/signup${plan ? `?plan=${encodeURIComponent(plan)}` : ''}`;
-export const LOGIN_URL = `${APP}/login`;
+/** The ERP's own sign-up and sign-in pages are used: the site has no login of its own. */
+export const SIGNUP_URL = '/login/signup';
+export const LOGIN_URL = '/login';
 
 export const PLANS = [
   { key: 'starter', name: 'Starter', price: 999, users: 3, about: 'For a small team starting with leads and quotations.' },
@@ -30,7 +29,7 @@ export const FEATURES = [
 ];
 
 export const STEPS = [
-  [Sparkles, 'Start your free trial', 'Choose a plan and open your company account with your phone number. No card needed.'],
+  [Sparkles, 'Start your free trial', 'Open your company account with your phone number and email. No card needed.'],
   [Layers3, 'Shape it in Creation', 'Pick the sections you need, rename them, set your stages and fields, preview and generate.'],
   [Users, 'Bring your team', 'Add telecallers, sales managers and accountants. Each sees only what their role allows.'],
   [Workflow, 'Close more projects', 'Every enquiry moves stage by stage, with follow-ups on time, until the project is onboarded.'],
@@ -46,8 +45,8 @@ export const BENEFITS = [
 export const HOW_TO = [
   { title: 'Open your account', icon: Contact, points: [
     'Choose a plan on the Pricing page and press Start Free Trial.',
-    'Enter your name, phone number, business name and a password.',
-    'Your company gets its own address, for example construction.drawlead.com/pre-sale/your-company.'] },
+    'Enter your name, phone number, email, business name and a password.',
+    'Your company opens at once with its own database, and you are its Super Admin.'] },
   { title: 'Design your workspace in Creation', icon: Wand2, points: [
     'Open Creation from the menu. Every section of the product appears as a card.',
     'Switch sections on or off, rename them and drag them into the order your team works.',

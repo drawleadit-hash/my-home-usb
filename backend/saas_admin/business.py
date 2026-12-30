@@ -22,10 +22,12 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from presale.plans import PLANS, plan_state
+from core.companies import platform as erp_platform
+from presale.plans import PLANS
 from presale.store import IST, platform
 from saas_admin.auth import current_admin
-from saas_admin.products import PRODUCTS, _company, _state
+from saas_admin.erp import is_erp
+from saas_admin.products import PLACES, PRODUCTS, _company, _plan, _state
 from saas_admin.store import audit, db, new_id, now
 
 router = APIRouter()
@@ -80,9 +82,9 @@ async def _company_payments(company_id: str) -> list:
     return await db.payments.find({"company_id": company_id}, {"_id": 0}).to_list(5000)
 
 
-async def _refresh_paid_until(company_id: str) -> Optional[str]:
+async def _refresh_paid_until(company_id: str, product: str) -> Optional[str]:
     until = paid_until(await _company_payments(company_id))
-    await platform.companies.update_one({"company_id": company_id}, {"$set": {"paid_until": until}})
+    await PLACES[product].platform.companies.update_one({"company_id": company_id}, {"$set": {"paid_until": until}})
     return until
 
 
@@ -98,19 +100,20 @@ class Payment(BaseModel):
     note: Annotated[str, Field(max_length=200)] = ""
 
 
-@router.post("/products/pre-sale/companies/{company_id}/payments")
-async def record_payment(company_id: str, body: Payment, admin: dict = Depends(current_admin)):
+@router.post("/products/{key}/companies/{company_id}/payments")
+async def record_payment(key: Literal["erp", "pre-sale"], company_id: str, body: Payment, admin: dict = Depends(current_admin)):
     """Money received from a company. The company becomes paid if it was not yet."""
-    company = await _company(company_id)
-    if not company.get("plan"):
+    company = await _company(company_id, PLACES[key])
+    plan = _plan(company)["key"]
+    if not plan:
         raise HTTPException(status_code=400, detail="Choose a plan first")
     paid_on = body.paid_on or _today()
     if paid_on > _today():
         raise HTTPException(status_code=400, detail="The payment date cannot be in the future")
     earlier = [p for p in await _company_payments(company_id) if not p.get("voided")]
     payment = {
-        "payment_id": new_id("pay"), "at": now().isoformat(), "product": "pre-sale", "company_id": company_id,
-        "company_name": company["name"], "plan": company["plan"], "amount": body.amount, "months": body.months,
+        "payment_id": new_id("pay"), "at": now().isoformat(), "product": key, "company_id": company_id,
+        "company_name": company["name"], "plan": plan, "amount": body.amount, "months": body.months,
         "method": body.method, "reference": body.reference.strip(), "note": body.note.strip(),
         "paid_on": paid_on.isoformat(), "kind": "renewal" if earlier or company.get("paid_at") else "new",
         "admin_id": admin["admin_id"], "admin_name": admin["name"], "voided": False,
@@ -122,9 +125,9 @@ async def record_payment(company_id: str, body: Payment, admin: dict = Depends(c
     if not company.get("paid_at"):
         change["paid_at"] = now().isoformat()
     if change:
-        await platform.companies.update_one({"company_id": company_id}, {"$set": change})
-    until = await _refresh_paid_until(company_id)
-    await audit(admin, "payment.recorded", "pre-sale", company_id,
+        await PLACES[key].platform.companies.update_one({"company_id": company_id}, {"$set": change})
+    until = await _refresh_paid_until(company_id, key)
+    await audit(admin, "payment.recorded", key, company_id,
                 f"{company['name']}: payment of ₹{body.amount:,} for {body.months} month{'s' if body.months > 1 else ''}"
                 f" ({body.method}), paid until {until}", {"payment_id": payment["payment_id"], "amount": body.amount})
     return {**payment, "paid_until": until}
@@ -145,7 +148,7 @@ async def void_payment(payment_id: str, body: Void, admin: dict = Depends(curren
         raise HTTPException(status_code=409, detail="This payment is already voided")
     change = {"voided": True, "voided_at": now().isoformat(), "voided_by": admin["name"], "void_reason": body.reason.strip()}
     await db.payments.update_one({"payment_id": payment_id}, {"$set": change})
-    until = await _refresh_paid_until(payment["company_id"])
+    until = await _refresh_paid_until(payment["company_id"], payment["product"])
     await audit(admin, "payment.voided", payment["product"], payment["company_id"],
                 f"{payment['company_name']}: voided the payment of ₹{payment['amount']:,} ({body.reason.strip()})",
                 {"payment_id": payment_id})
@@ -177,7 +180,7 @@ async def payments(search: Annotated[str, Query(max_length=80)] = "",
 
 def _brief(company: dict, **more) -> dict:
     return {"company_id": company["company_id"], "name": company["name"], "slug": company.get("slug", ""),
-            "plan": (PLANS.get(company.get("plan") or "") or {}).get("name", ""), **more}
+            "product": "erp" if is_erp(company) else "pre-sale", "plan": _plan(company)["name"], **more}
 
 
 @router.get("/overview")
@@ -186,7 +189,8 @@ async def overview(admin: dict = Depends(current_admin)):
     today = _today()
     months = _months_back(12)
     this_month, last_month = months[-1], months[-2]
-    companies = await platform.companies.find({}, {"_id": 0}).to_list(None)
+    companies = [*await platform.companies.find({}, {"_id": 0}).to_list(None),
+                 *await erp_platform.companies.find({}, {"_id": 0}).to_list(None)]
     pays = await db.payments.find({}, {"_id": 0}).to_list(None)
     counted = [p for p in pays if not p.get("voided")]
 
@@ -205,7 +209,7 @@ async def overview(admin: dict = Depends(current_admin)):
     for c in companies:
         state = _state(c)
         states[state] += 1
-        plan = plan_state(c)
+        plan = _plan(c)
         if c.get("plan") in plans:
             plans[c["plan"]]["companies"] += 1
         made = _month(c.get("created_at"))
@@ -214,7 +218,7 @@ async def overview(admin: dict = Depends(current_admin)):
             per_month[made]["self_signups"] += c.get("source") == "signup"
         if c.get("source") == "signup":
             funnel["signed_up"] += 1
-            funnel["chose_plan"] += bool(c.get("plan"))
+            funnel["chose_plan"] += bool(c.get("plan") or c.get("trial_started_at"))
             funnel["paid"] += plan["status"] == "paid" or c["company_id"] in first_pay
         trial = _month(c.get("trial_started_at"))
         if trial in per_month:
@@ -229,8 +233,9 @@ async def overview(admin: dict = Depends(current_admin)):
             if c.get("trial_started_at"):
                 sale_days.append((date.fromisoformat(sold) - _when(c["trial_started_at"]).date()).days)
         if state == "paid":
-            mrr += plan["price"] or 0
-            plans[c["plan"]]["paying"] += 1
+            mrr += plan["price"] or 0  # an ERP company has no plan price: only its payments count
+            if c.get("plan") in plans:
+                plans[c["plan"]]["paying"] += 1
             until = c.get("paid_until")
             if not until:
                 attention["unpaid_records"].append(_brief(c, since=c.get("paid_at")))

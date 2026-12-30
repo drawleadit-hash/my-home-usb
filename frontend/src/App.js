@@ -5,9 +5,12 @@ import { Toaster } from '@/components/ui/sonner';
 import '@/App.css';
 // Side-effect import: applies the persisted theme to <html> before React paints.
 import '@/hooks/useTheme';
-import { loadBranding, useBranding } from '@/hooks/useBranding';
+import { loadBranding, reloadBranding, useBranding } from '@/hooks/useBranding';
+import { lockOf } from '@/lib/company';
+import { CompanyLocked } from '@/components/CompanyTrial';
 
 import Login from '@/pages/Login';
+import SignUp from '@/pages/SignUp';
 import { clientSignInUrl, isClientPage } from '@/lib/clientSignIn';
 import DemoAdmin from '@/pages/DemoAdmin';
 import ForgotPassword from '@/pages/ForgotPassword';
@@ -91,14 +94,25 @@ import { loadPaymentModes } from './lib/paymentModes';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+const COMPANY_LOCKED = 'company:locked';
+
 axios.defaults.withCredentials = true;
 
 // Auth interceptor: only invalidate cache on real 401s (auth failure).
 // 429 (rate-limit) and 5xx are transient — never log the user out for those.
 axios.interceptors.response.use(
-  response => response,
+  response => {
+    // The login page shows Drawlead's name again, not the company's that was signed in.
+    if (response.config?.url?.includes('/auth/logout')) reloadBranding();
+    return response;
+  },
   error => {
     const status = error.response?.status;
+    // The trial ended, or the company was switched off, while someone was working.
+    if (status === 403 && ['trial_over', 'off'].includes(error.response.data?.code)) {
+      clearAuthCache();
+      window.dispatchEvent(new Event(COMPANY_LOCKED));
+    }
     if (status === 401) {
       cachedUser = null;
       authPromise = null;
@@ -133,6 +147,7 @@ function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/login/signup" element={<SignUp />} />
       {/* Clients sign in at /login too; this keeps the links they were sent working. */}
       <Route path="/clientlogin" element={<Navigate to={clientSignInUrl()} replace />} />
       <Route path="/demo-admin" element={<DemoAdmin />} />
@@ -349,6 +364,12 @@ function ProtectedRoute({ children }) {
   }, []);
 
   useEffect(() => {
+    const check = () => getAuthUser(true).then(setUser).catch(() => {});
+    window.addEventListener(COMPANY_LOCKED, check);
+    return () => window.removeEventListener(COMPANY_LOCKED, check);
+  }, []);
+
+  useEffect(() => {
     if (user?.role) {
       const roleLabels = {
         super_admin: 'Super Admin', general_manager: 'General Manager', cre: 'CRE',
@@ -376,6 +397,8 @@ function ProtectedRoute({ children }) {
   if (!isAuthenticated) {
     return null;
   }
+
+  if (lockOf(user)) return <CompanyLocked user={user} />;
 
   return children;
 }

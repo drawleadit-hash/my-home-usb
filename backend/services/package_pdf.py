@@ -9,6 +9,9 @@ from typing import Any, Dict, List
 
 from fpdf import FPDF
 
+from core.companies import company_name
+from core.database import current_company
+
 
 # Brand colours (RGB)
 BRAND_AMBER = (217, 119, 6)
@@ -30,10 +33,10 @@ class _PackagePDF(FPDF):
         self.set_xy(14, 8)
         self.set_text_color(*BRAND_DARK)
         self.set_font("Helvetica", "B", 16)
-        self.cell(0, 6, _safe("Drawlead"), new_x="LMARGIN", new_y="NEXT")
+        self.cell(0, 6, _safe(company_name()), new_x="LMARGIN", new_y="NEXT")
         self.set_font("Helvetica", "", 9)
         self.set_text_color(*BRAND_GRAY)
-        self.cell(0, 4, _safe("construction.drawlead.com  -  Premium Home Construction Packages"), new_x="LMARGIN", new_y="NEXT")
+        self.cell(0, 4, _safe("Premium Home Construction Packages" if current_company.get() else "construction.drawlead.com  -  Premium Home Construction Packages"), new_x="LMARGIN", new_y="NEXT")
         self.ln(4)
 
     def footer(self):

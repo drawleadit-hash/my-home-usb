@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { AuthLayout } from '@/components/AuthLayout';
 import { useBranding } from '@/hooks/useBranding';
 import { CLIENT_HOME, isClientPage } from '@/lib/clientSignIn';
+import { openApp } from '@/lib/company';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -43,7 +44,7 @@ function getRoleRedirect(role) {
 // The page asked for before signing in, if it is one this person can use: clients
 // only have the client portal, and staff have every page but that.
 function pageAfterLogin(role, next) {
-  const allowed = next?.startsWith('/') && isClientPage(next) === (role === 'client');
+  const allowed = /^\/(?![/\\])/.test(next || '') && isClientPage(next) === (role === 'client');
   return allowed ? next : getRoleRedirect(role);
 }
 
@@ -100,13 +101,17 @@ export default function Login() {
   const [gate, setGate] = useState(null); // { authenticated, role, username }
   const [gateUsername, setGateUsername] = useState('');
   const [gatePassword, setGatePassword] = useState('');
-  // Real accounts on a demo deployment (its clients) sign in by email instead. Links
-  // to the client portal open that form straight away.
-  const [emailLogin, setEmailLogin] = useState(() => isClientPage(nextUrl));
+  // Everyone with an account of their own signs in with the form. Demo Access is one click
+  // away, and opens by itself for someone who already passed its gate.
+  const [emailLogin, setEmailLogin] = useState(true);
+  const [signupOpen, setSignupOpen] = useState(false);
 
   const loadGate = () =>
     axios.get(`${API}/demo-gate/status`, { withCredentials: true })
-      .then(res => setGate(res.data))
+      .then(res => {
+        setGate(res.data);
+        if (res.data.authenticated && !isClientPage(nextUrl)) setEmailLogin(false);
+      })
       .catch(() => setGate({ authenticated: false }));
 
   // Check if setup is needed. demo_mode only arrives with this response, so if
@@ -124,6 +129,7 @@ export default function Login() {
         }
         const isDemo = res.data.demo_mode && !window.location.hostname.includes('myhomeusb.com');
         setDemoMode(isDemo);
+        setSignupOpen(res.data.signup_open);
         if (isDemo) loadGate();
         setStatusLoaded(true);
       }).catch(() => {
@@ -164,7 +170,7 @@ export default function Login() {
   const handlePasswordLogin = async (e) => {
     e.preventDefault();
     if (!email || !password) {
-      toast.error('Please enter email and password');
+      toast.error('Please enter your email or phone number, and your password');
       return;
     }
     if (needs2FA && (!totpCode || totpCode.length !== 6)) {
@@ -184,14 +190,8 @@ export default function Login() {
         setIsLoading(false);
         return;
       }
-      // Invalidate any stale auth cache from a prior session in this browser
-      // so the next ProtectedRoute load uses *this* user, not the old one.
-      if (window.__clearAuthCache) window.__clearAuthCache();
-      // Seed the cache with the freshly authenticated user so the next
-      // route hydrates instantly without an extra /auth/me round-trip.
-      try { sessionStorage.setItem('mhu_user_cache', JSON.stringify(data)); } catch {}
       // If user came from a protected URL (e.g. /fe/:token), send them back there.
-      navigate(pageAfterLogin(data.role, nextUrl), { replace: true });
+      openApp(pageAfterLogin(data.role, nextUrl));
     } catch (error) {
       toast.error(loginErrorMessage(error));
     } finally {
@@ -205,8 +205,7 @@ export default function Login() {
     try {
       const response = await axios.post(`${API}/auth/demo-login`, { email: emailToUse }, { withCredentials: true });
       const user = response.data;
-      if (window.__clearAuthCache) window.__clearAuthCache();
-      navigate(pageAfterLogin(user.role, nextUrl), { replace: true });
+      openApp(pageAfterLogin(user.role, nextUrl));
     } catch (error) {
       // Gate session expired or was revoked: back to the Demo Access sign-in.
       if (error.response?.status === 401) setGate({ authenticated: false });
@@ -315,7 +314,7 @@ export default function Login() {
             </Button>
             <p className="text-center text-xs text-muted-foreground">
               Have your own account?{' '}
-              <button type="button" onClick={() => setEmailLogin(true)} className="font-medium text-primary-strong hover:underline" data-testid="email-login-link">Sign in with email</button>
+              <button type="button" onClick={() => setEmailLogin(true)} className="font-medium text-primary-strong hover:underline" data-testid="email-login-link">Sign in to your company</button>
             </p>
           </form>
         )}
@@ -395,14 +394,16 @@ export default function Login() {
           <div className="space-y-5">
             <form onSubmit={handlePasswordLogin} className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
+                <Label htmlFor="email">Email or phone number</Label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     id="email"
                     data-testid="email-input"
-                    type="email"
-                    placeholder="you@company.com"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    placeholder="you@company.com or 98765 43210"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="h-11 rounded-xl pl-10"
@@ -472,9 +473,11 @@ export default function Login() {
               </Button>
             </form>
 
-            <p className="text-center text-xs text-muted-foreground">
-              Only invited users can login. Contact your admin for access.
-            </p>
+            {!signupOpen && (
+              <p className="text-center text-xs text-muted-foreground">
+                Only invited users can login. Contact your admin for access.
+              </p>
+            )}
             {demoMode && (
               <p className="text-center text-xs text-muted-foreground">
                 <button type="button" onClick={() => setEmailLogin(false)} className="font-medium text-primary-strong hover:underline" data-testid="demo-access-link">Go to Demo Access</button>
@@ -483,12 +486,10 @@ export default function Login() {
           </div>
         )}
 
-        {/* Opens a company in Pre-Sales, not in this ERP. A plain link, because Pre-Sales is
-            an app of its own (see src/index.js). Customers' own ERP sites do not show it. */}
-        {statusLoaded && demoMode && (!gateOn || gate?.authenticated === false) && (
+        {statusLoaded && signupOpen && (!gateOn || gate?.authenticated === false) && (
           <p className="mt-6 text-center text-sm text-muted-foreground" data-testid="open-company">
             New here?{' '}
-            <a href="/login/signup" className="font-medium text-primary-strong underline-offset-4 hover:underline" data-testid="open-company-link">Open a company account</a>
+            <Link to="/login/signup" className="font-medium text-primary-strong underline-offset-4 hover:underline" data-testid="open-company-link">Open a company account</Link>
           </p>
         )}
       </div>

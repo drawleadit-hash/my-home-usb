@@ -11,8 +11,12 @@ estimate → proposal → quotation → follow-up → won or lost.
 
 ## Sign-up, plans and trial
 
-1. `/pre-sale/signup` (or `/login/signup`, from the ERP's login page): name, phone number, business name and password. The company and its own database are made at
-   once and the owner is signed in. They sign in again with that phone number (any form: `+91 98765 43210` works).
+Pre-Sales takes no new companies: `/pre-sale/signup` opens `/login/signup`, where a company gets the whole ERP
+([COMPANIES.md](COMPANIES.md)). Companies that already have Pre-Sales keep it. `PRESALE_SIGNUP_OPEN=true` in
+`backend/.env` lets the API open Pre-Sales companies again. For the companies that signed up before:
+
+1. They signed up with name, phone number, business name and password, and sign in at `/pre-sale/login` with that phone
+   number (any form: `+91 98765 43210` works).
 2. `/pre-sale/plans`: Starter, Growth or Business, each with "Try 30 days free". Choosing starts the trial.
 3. The company's own address opens: `/pre-sale/<business-name>`, for example `/pre-sale/sri-ram-builders`. The sign-in
    page there shows the business name. A second company with the same name gets `-2`.
@@ -26,7 +30,7 @@ SaaS Super Admin.
 
 ## SaaS Super Admin (`/saas-admin`)
 
-Drawlead's page for all ten SaaS products; today only Pre-Sales is live. It shows every Pre-Sales company with its owner, phone number,
+Drawlead's page for all its SaaS products: the ERP companies ([COMPANIES.md](COMPANIES.md)) and Pre-Sales. It shows every Pre-Sales company with its owner, phone number,
 plan, trial days left, logins and number of leads. There you can change the plan, add days to a trial or set its end
 date, mark a company as paid, switch it off or on, and make a new password for its owner. Every change is listed
 under "Recent changes".

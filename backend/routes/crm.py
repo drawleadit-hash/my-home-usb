@@ -19,6 +19,7 @@ import os
 import json
 import re
 
+from core.companies import stamp
 from core.database import db, fs
 from core.roles import holding, roles_of
 from bson import ObjectId as _ObjectId
@@ -3075,7 +3076,8 @@ async def get_custom_fields(user: User = Depends(get_current_user)):
     fields = await db.custom_fields.find({"is_active": True}, {"_id": 0}).sort("order", 1).to_list(100)
     
     if not fields:
-        fields = await get_default_custom_fields()
+        await get_default_custom_fields()  # a new company: saves the standard fields
+        fields = await db.custom_fields.find({"is_active": True}, {"_id": 0}).sort("order", 1).to_list(100)
     
     return fields
 
@@ -4961,6 +4963,7 @@ async def sheets_oauth_login(request: Request, force: bool = False, user: User =
     # generic "Something went wrong" page (accounts.google.com/info/unknownerror).
     # Also add `select_account` so the user can pick the right Google account.
     url, state = flow.authorization_url(
+        state=stamp(secrets.token_urlsafe(24)),  # Google sends it back, and it says which company this is
         access_type='offline',
         prompt='consent select_account',
     )

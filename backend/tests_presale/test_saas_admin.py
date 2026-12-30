@@ -91,14 +91,15 @@ def test_products_show_pre_sales_with_its_companies(world, admin, acme):
     world.signup(plan=None)
     products = admin.ok("GET", "/products")
     assert [p["key"] for p in products] == [
-        "pre-sale", "sale", "hr", "projects", "procurement", "finance", "inventory",
+        "erp", "pre-sale", "cre", "sale", "hr", "projects", "procurement", "finance", "inventory",
         "vendor-management", "customer-portal", "site-operations",
     ]
-    assert products[0]["name"] == "Pre-Sales" and products[0]["live"] and all(p["steps"] for p in products)
+    pre_sales = products[1]
+    assert pre_sales["name"] == "Pre-Sales" and all(p["live"] for p in products[:3]) and all(p["steps"] for p in products)
     # Planned products stay visible without implying that sign-up or company data is available.
     assert all(not p["live"] and p["counts"] is None and p["signup"] is None and p["plans"] == []
-               for p in products[1:])
-    counts = products[0]["counts"]
+               for p in products[3:])
+    counts = pre_sales["counts"]
     assert counts["companies"] == world.pdb.companies.count_documents({}) and counts["choose"] >= 1 and counts["trial"] >= 1
     row = find(admin, acme.record["name"])
     assert row["owner"] == {"name": "Olivia Owner", "phone": acme.owner.user["phone"], "email": None}

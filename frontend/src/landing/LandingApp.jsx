@@ -1,7 +1,6 @@
 /**
  * The public site at construction.drawlead.com/landingpage.
- * It has no login of its own: plan-specific trial buttons open the Sales product with
- * the chosen plan, while general trial links jump to pricing on this page.
+ * It has no login of its own: plan-specific trial buttons open the sign-up page of the ERP, while general trial links jump to pricing on this page.
  */
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
@@ -15,7 +14,7 @@ import { AppMark } from '@/components/BrandMark';
 import { useBranding } from '@/hooks/useBranding';
 import { cn } from '@/lib/utils';
 import {
-  BENEFITS, FAQ, FEATURES, HOW_TO, LOGIN_URL, PLAN_FEATURES, PLANS, POPULAR, POSTS, STEPS, signupUrl,
+  BENEFITS, FAQ, FEATURES, HOW_TO, LOGIN_URL, PLAN_FEATURES, PLANS, POPULAR, POSTS, SIGNUP_URL, STEPS,
 } from './content';
 import './landing.css';
 
@@ -266,7 +265,7 @@ function PlanCards() {
                 <li key={f} className="flex gap-2.5"><Check className={cn('mt-0.5 h-4 w-4 shrink-0', popular ? 'text-brand-300' : 'text-primary-strong')} aria-hidden="true" />{f}</li>
               ))}
             </ul>
-            <a href={`${LOGIN_URL}?plan=${encodeURIComponent(plan.key)}`} className={cn(BRICK_BTN, 'mt-7 w-full', !popular && 'bg-ink-950 shadow-none hover:bg-ink-800')} data-testid={`landing-try-${plan.key}`}>
+            <a href={SIGNUP_URL} className={cn(BRICK_BTN, 'mt-7 w-full', !popular && 'bg-ink-950 shadow-none hover:bg-ink-800')} data-testid={`landing-try-${plan.key}`}>
               Start {days}-day free trial <ArrowRight className="h-4 w-4" />
             </a>
           </section>

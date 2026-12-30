@@ -21,6 +21,7 @@ import USBLookupBar from './USBLookupBar';
 import AttendanceClock from './AttendanceClock';
 import { AppMark } from './BrandMark';
 import { useBranding } from '../hooks/useBranding';
+import { TrialChip } from './CompanyTrial';
 import { useUnreadNotifications } from '../hooks/useUnreadNotifications';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -745,6 +746,7 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
 
             {/* Right: lookup · page actions · theme · notifications · profile */}
             <div className="flex shrink-0 items-center gap-0.5 min-[375px]:gap-1 sm:gap-2">
+              <TrialChip user={effectiveUser} />
               {role === 'super_admin' && <USBLookupBar />}
               {headerActions}
               {(headerActions || role === 'super_admin') && <div className="mx-1 hidden h-6 w-px bg-border sm:block" />}

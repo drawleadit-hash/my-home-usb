@@ -16,16 +16,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 
+from core.companies import stamp
+from core.database import db
 from core.deps import get_current_user
 from core.models import User, UserRole
 
-MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ["DB_NAME"]
-client = AsyncIOMotorClient(MONGO_URL)
-db = client[DB_NAME]
 
 router = APIRouter(tags=["quote-links"])
 
@@ -82,7 +79,7 @@ async def generate_quote_link(lead_id: str, data: GenerateQuoteLinkRequest, user
         {"$set": {"is_revoked": True, "revoked_at": now.isoformat(), "revoked_by": user.user_id}}
     )
 
-    quote_id = f"q_{secrets.token_hex(10)}"
+    quote_id = stamp(f"q_{secrets.token_hex(10)}")
     token = _make_token(quote_id)
     expires_at = now + timedelta(days=QUOTE_TTL_DAYS)
     sales_id = lead.get("assigned_to") or lead.get("created_by") or user.user_id

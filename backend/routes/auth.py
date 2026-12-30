@@ -11,14 +11,18 @@ import uuid
 import hashlib
 import secrets
 import os
+import html
 import httpx
 import asyncio
 import resend
 import logging
 
+from email_validator import EmailNotValidError, validate_email
 from passlib.context import CryptContext
 
-from core.database import db
+from core.companies import (LOCKED, company_of, company_state, find_login, open_company, phone_login, signup_open,
+                            stamp, use_company)
+from core.database import current_company, db, main_db
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import UserRole, User, UserSession
 from core.roles import check_extra_roles
@@ -67,9 +71,10 @@ class InitialSetupRequest(BaseModel):
 @router.get("/auth/setup-status")
 async def get_setup_status():
     """Check if the application has been set up (any super_admin exists)"""
-    admin_count = await db.users.count_documents({"role": "super_admin"})
-    settings = await db.app_settings.find_one({"setting_key": "company_info"}, {"_id": 0})
+    admin_count = await main_db.users.count_documents({"role": "super_admin"})
+    settings = await main_db.app_settings.find_one({"setting_key": "company_info"}, {"_id": 0})
     return {
+        "signup_open": signup_open(),
         "setup_needed": admin_count == 0,
         "setup_complete": admin_count > 0,
         "company_name": settings.get("company_name", "") if settings else "",
@@ -81,7 +86,7 @@ async def _create_session_and_respond(user_doc: dict, request: Request, response
     """Shared session creation logic for all login methods"""
     client_ip = request.client.host if request.client else "unknown"
 
-    session_token = SessionManager.generate_session_token()
+    session_token = stamp(SessionManager.generate_session_token())
     expires_at = SessionManager.get_session_expiry()
 
     session = UserSession(
@@ -126,6 +131,7 @@ async def _create_session_and_respond(user_doc: dict, request: Request, response
 @router.post("/auth/initial-setup")
 async def initial_setup(data: InitialSetupRequest, request: Request, response: Response):
     """Setup to create a Super Admin and company settings. One-time only."""
+    use_company(None)
     # Block if any super admin already exists
     admin_count = await db.users.count_documents({"role": "super_admin"})
     if admin_count > 0:
@@ -170,6 +176,41 @@ async def initial_setup(data: InitialSetupRequest, request: Request, response: R
 
     admin_user.pop("_id", None)
     return await _create_session_and_respond(admin_user, request, response, "initial_setup")
+
+
+# ==================== A NEW COMPANY ====================
+
+class CompanySignup(BaseModel):
+    name: str = Field(..., max_length=100)
+    phone: str = Field(..., max_length=20)
+    email: str = Field(..., max_length=100)
+    business_name: str = Field(..., max_length=100)
+    password: str = Field(..., max_length=72)
+
+
+@router.post("/auth/signup")
+async def sign_up_company(data: CompanySignup, request: Request, response: Response):
+    """Opens a company with a database of its own, starts its free trial, and signs its Super Admin in."""
+    if not signup_open():
+        raise HTTPException(status_code=403, detail="New companies cannot sign up here.")
+    if not rate_limiter.check_rate_limit(f"company-signup:{_real_client_ip(request)}", 10, 3600):
+        raise HTTPException(status_code=429, detail="Too many tries. Please wait a while.")
+    name, business = " ".join(data.name.split()), " ".join(data.business_name.split())
+    if len(name) < 2 or len(business) < 2:
+        raise HTTPException(status_code=400, detail="Enter your name and your business name")
+    if not phone_login(data.phone):
+        raise HTTPException(status_code=400, detail="Enter a 10-digit mobile number")
+    try:
+        email = validate_email(data.email.strip(), check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        raise HTTPException(status_code=400, detail="Enter a valid email address")
+    if len(data.password) < 8 or not any(c.isalpha() for c in data.password) or not any(c.isdigit() for c in data.password):
+        raise HTTPException(status_code=400, detail="Use 8 or more characters in the password, with letters and numbers.")
+    opened = await open_company(business, {"name": name, "email": email, "phone": data.phone.strip(),
+                                           "password_hash": await asyncio.to_thread(hash_password, data.password)})
+    logger.info(f"New company {opened['company']['company_id']} signed up")
+    user = await _create_session_and_respond(opened["user"], request, response, "signup")
+    return {**user, "company": company_state(opened["company"])}
 
 
 # ==================== SECURITY STATUS ====================
@@ -243,7 +284,7 @@ async def get_audit_logs(
 # ==================== REAL PASSWORD LOGIN ====================
 
 class LoginRequest(BaseModel):
-    email: str
+    email: str  # or the phone number
     password: str
     totp_code: Optional[str] = None
 
@@ -280,13 +321,29 @@ async def login(login_request: LoginRequest, request: Request, response: Respons
         await db.audit_logs.insert_one(audit_entry)
         raise HTTPException(status_code=429, detail="Too many login attempts. Please wait a minute.")
 
-    try:
-        email = InputValidator.validate_email(login_request.email)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    # Which company this person belongs to; the rest of the sign-in happens in its database.
+    company, user_id = await find_login(login_request.email)
+    use_company(company)
+    if company and company_state(company)["status"] == "off":
+        raise HTTPException(status_code=403, detail=LOCKED["off"])
 
-    if not InputValidator.check_nosql_injection(email):
-        raise HTTPException(status_code=400, detail="Invalid input detected")
+    if user_id:
+        email = email_key
+    elif "@" not in login_request.email and phone_login(login_request.email):
+        # The ERP's own users keep a phone number too. It signs in only when it is one person's.
+        same = [u async for u in db.users.find({"phone": {"$type": "string"}, "is_active": {"$ne": False}},
+                                               {"_id": 0, "user_id": 1, "phone": 1, "email": 1})
+                if phone_login(u["phone"]) == phone_login(login_request.email)]
+        user_id = same[0]["user_id"] if len(same) == 1 else "nobody"
+        email = (same[0].get("email") or "") if len(same) == 1 else ""
+    else:
+        try:
+            email = InputValidator.validate_email(login_request.email)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+        if not InputValidator.check_nosql_injection(email):
+            raise HTTPException(status_code=400, detail="Invalid input detected")
 
     # The seeded demo accounts share a known password, so on a demo deployment
     # they must not be a way around the Demo Access gate.
@@ -294,7 +351,7 @@ async def login(login_request: LoginRequest, request: Request, response: Respons
         from routes.demo_gate import require_gate_session
         await require_gate_session(request)
 
-    user_doc = await db.users.find_one({"email": email}, {"_id": 0})
+    user_doc = await db.users.find_one({"user_id": user_id} if user_id else {"email": email}, {"_id": 0})
 
     if not user_doc:
         audit_entry = AuditLogger.create_audit_entry(
@@ -303,7 +360,7 @@ async def login(login_request: LoginRequest, request: Request, response: Respons
             ip_address=client_ip, success=False
         )
         await db.audit_logs.insert_one(audit_entry)
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+        raise HTTPException(status_code=401, detail="The email, phone number or password is not correct")
 
     if not user_doc.get("is_active", True):
         raise HTTPException(status_code=403, detail="Account is deactivated. Contact administrator.")
@@ -320,7 +377,7 @@ async def login(login_request: LoginRequest, request: Request, response: Respons
             ip_address=client_ip, success=False
         )
         await db.audit_logs.insert_one(audit_entry)
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+        raise HTTPException(status_code=401, detail="The email, phone number or password is not correct")
 
     # Check 2FA
     if user_doc.get("two_factor_enabled") and user_doc.get("totp_secret"):
@@ -363,6 +420,7 @@ async def demo_login(login_request: DemoLoginRequest, request: Request, response
     if not DEMO_MODE:
         raise HTTPException(status_code=403, detail="Demo login is disabled in production.")
 
+    use_company(None)
     # Demo Access sits behind its own username + password (see routes/demo_gate.py).
     from routes.demo_gate import require_gate_session
     await require_gate_session(request)
@@ -439,6 +497,7 @@ class SetupPasswordRequest(BaseModel):
 async def forgot_password(req: ForgotPasswordRequest):
     """Send password reset email"""
     email = req.email.lower().strip()
+    use_company((await find_login(email))[0] if "@" in email else None)
 
     user_doc = await db.users.find_one({"email": email}, {"_id": 0})
     # Always return success to prevent email enumeration
@@ -446,7 +505,7 @@ async def forgot_password(req: ForgotPasswordRequest):
         return {"message": "If an account exists with this email, a reset link has been sent."}
 
     # Generate reset token
-    reset_token = secrets.token_urlsafe(48)
+    reset_token = stamp(secrets.token_urlsafe(48))
     expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
 
     await db.password_resets.delete_many({"email": email})
@@ -504,6 +563,7 @@ async def reset_password(req: ResetPasswordRequest):
     if len(req.new_password) < 8:
         raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
 
+    use_company(await company_of(req.token))  # the link may be opened in any browser
     token_hash = hashlib.sha256(req.token.encode()).hexdigest()
 
     reset_doc = await db.password_resets.find_one({"token_hash": token_hash}, {"_id": 0})
@@ -547,7 +607,7 @@ class UserInvitation(BaseModel):
     invited_by: str
     invited_by_name: Optional[str] = None
     status: UserInvitationStatus = UserInvitationStatus.PENDING
-    invitation_token: str = Field(default_factory=lambda: secrets.token_urlsafe(48))
+    invitation_token: str = Field(default_factory=lambda: stamp(secrets.token_urlsafe(48)))
     expires_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc) + timedelta(days=7))
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -641,7 +701,7 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
                     <div style="padding: 30px; background: #ffffff; border: 1px solid #E5E7EB;">
                         <h2 style="color: #1F2937;">You've been invited!</h2>
                         <p style="color: #4B5563;">
-                            <strong>{user.name}</strong> has invited you to join ConstructionOS as a <strong>{invite.role.value.replace('_', ' ').title()}</strong>.
+                            <strong>{html.escape(user.name)}</strong> has invited you to join ConstructionOS as a <strong>{invite.role.value.replace('_', ' ').title()}</strong>.
                         </p>
                         <p style="color: #4B5563;">Click below to set up your password and get started:</p>
                         <div style="text-align: center; margin: 30px 0;">
@@ -700,6 +760,7 @@ async def setup_password(req: SetupPasswordRequest):
     if len(req.password) < 8:
         raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
 
+    use_company(await company_of(req.token))
     invitation = await db.user_invitations.find_one({
         "invitation_token": req.token,
         "status": "pending"
@@ -774,7 +835,7 @@ async def resend_invitation(email: str, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Pending invitation not found for this email")
 
     # Generate new token
-    new_token = secrets.token_urlsafe(48)
+    new_token = stamp(secrets.token_urlsafe(48))
     await db.user_invitations.update_one(
         {"email": email, "status": "pending"},
         {"$set": {
@@ -825,7 +886,8 @@ async def resend_invitation(email: str, user: User = Depends(get_current_user)):
 
 @router.get("/auth/me")
 async def get_me(user: User = Depends(get_current_user)):
-    return user
+    company = current_company.get()
+    return {**user.model_dump(), "company": company_state(company)} if company else user
 
 
 @router.post("/auth/logout")

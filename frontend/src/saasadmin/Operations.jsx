@@ -10,7 +10,7 @@ import { SearchBox } from '@/presale/kit';
 import { api, dateText, errorText, Frame, money, plural, Stat, useData, useLoad, useTitle } from './shared';
 import { methodName, RecordPayment } from './Module';
 
-const companyLink = (name) => `/modules/pre-sale?q=${encodeURIComponent(name)}`;
+const companyLink = (name, product = 'pre-sale') => `/modules/${product}?q=${encodeURIComponent(name)}`;
 
 // ==================== Subscriptions ====================
 
@@ -52,7 +52,7 @@ export function Subscriptions() {
                       {rows.map((r) => (
                         <li key={r.company_id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
                           <div className="min-w-0 flex-1">
-                            <Link to={companyLink(r.name)} className="font-medium underline-offset-4 hover:underline">{r.name}</Link>
+                            <Link to={companyLink(r.name, r.product)} className="font-medium underline-offset-4 hover:underline">{r.name}</Link>
                             <p className="text-xs text-muted-foreground">{r.plan || 'No plan'}</p>
                           </div>
                           {badge(r)}
@@ -120,8 +120,9 @@ export function Payments() {
   useEffect(() => { const t = setTimeout(() => setQuery(search), 300); return () => clearTimeout(t); }, [search]);
   const list = useLoad('/payments', { search: query, ...(kind !== 'all' && { kind }), ...(method && { method }) });
   const companies = useLoad('/products/pre-sale/companies');
-  const choices = (companies.data?.rows || []).filter((r) => r.plan.key)
-    .map((r) => ({ company_id: r.company_id, name: r.name, plan: r.plan.name, price: r.plan.price }));
+  const erpCompanies = useLoad('/products/erp/companies');
+  const choices = [...(erpCompanies.data?.rows || []), ...(companies.data?.rows || [])].filter((r) => r.plan.key)
+    .map((r) => ({ product: r.product, company_id: r.company_id, name: r.name, plan: r.plan.name, price: r.plan.price }));
   const cash = overview.data?.cash;
   const done = () => { list.reload(); reloadAll(); };
   return (
@@ -160,7 +161,7 @@ export function Payments() {
                 {list.data.rows.map((p) => (
                   <tr key={p.payment_id} className={p.voided ? 'text-muted-foreground' : ''} data-testid="payment-row">
                     <td className="whitespace-nowrap">{dateText(p.paid_on)}</td>
-                    <td><Link to={companyLink(p.company_name)} className="font-medium underline-offset-4 hover:underline">{p.company_name}</Link></td>
+                    <td><Link to={companyLink(p.company_name, p.product)} className="font-medium underline-offset-4 hover:underline">{p.company_name}</Link></td>
                     <td>{p.voided ? <Pill tone="quiet" title={p.void_reason}>Voided</Pill> : p.kind === 'new' ? <Pill tone="good">New sale</Pill> : <Pill tone="info">Renewal</Pill>}</td>
                     <td>{methodName(p.method)}</td>
                     <td className="max-w-[12rem] truncate" title={p.note}>{p.reference || '–'}</td>

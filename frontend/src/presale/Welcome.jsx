@@ -8,7 +8,7 @@ import { AppMark } from '@/components/BrandMark';
 import { useBranding } from '@/hooks/useBranding';
 import { cn } from '@/lib/utils';
 import { Field, Loading, Notice, PasswordInput } from './ui';
-import { ROOT, SLUG, api, chosenPlan, dayOnly, errorText, forgetPlan, openCompany, rememberPlan, rupees, showError, startTrial, useAction, useLoad } from './lib';
+import { NEW_COMPANY, SLUG, api, chosenPlan, dayOnly, errorText, forgetPlan, openCompany, rememberPlan, rupees, showError, startTrial, useAction, useLoad } from './lib';
 import { BusyButton } from './kit';
 import { useSession } from './session';
 
@@ -93,7 +93,6 @@ const submit = (work) => (e) => { e.preventDefault(); work(); };
 
 export function SignIn() {
   const { refresh } = useSession();
-  const context = useLoad('/context');
   const company = useLoad(SLUG ? `/company/${SLUG}` : null);
   const [params] = useSearchParams();
   useKeepPlan();
@@ -116,7 +115,7 @@ export function SignIn() {
     <Frame
       title={name ? `Sign in to ${name}` : 'Sign in'}
       about="Use your phone number or email, and your password."
-      foot={context.data?.signup_open && <>New here? <Link to="/signup" className={LINK}>Open a company account</Link></>}
+      foot={<>New here? <a href={NEW_COMPANY} className={LINK}>Open a company account</a></>}
     >
       <form onSubmit={submit(go)} className="space-y-4">
         {company.error && <Notice tone="wait">No company has the address <b>{SLUG}</b>. You can still sign in here.</Notice>}
@@ -130,29 +129,10 @@ export function SignIn() {
   );
 }
 
+/** Old links to the sign-up page. */
 export function SignUp() {
-  const { refresh } = useSession();
-  const [form, setForm] = useState({ name: '', phone: '', business_name: '', password: '' });
-  const [run, busy] = useAction();
-  useKeepPlan();
-  const [params] = useSearchParams();
-  const plan = PLAN_NAMES[params.get('plan')] || PLAN_NAMES[chosenPlan()];
-  const box = (name, props) => ({ id: name, value: form[name], onChange: (e) => setForm({ ...form, [name]: e.target.value }), ...props });
-  // A full address: at /login/signup, "/login" would be the login page of the ERP.
-  const back = <>Already have an account? <a href={`${ROOT}/login`} className={LINK}>Sign in</a></>;
-  // The company is opened at once and its owner is signed in: next they choose a plan.
-  const go = () => run(async () => { await api.post('/signup', form); await refresh(); });
-  return (
-    <Frame title="Open a company account" badge={plan ? `${plan} plan · free trial` : 'Free trial'} about="Free for 30 days. You become the Business Owner and can add your team." foot={back}>
-      <form onSubmit={submit(go)} className="space-y-4">
-        <Field label="Your name" htmlFor="name" required><Input {...box('name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'name' })} data-testid="sign-up-name" /></Field>
-        <Field label="Phone number" htmlFor="phone" required hint="You sign in with this number."><Input {...box('phone', { required: true, type: 'tel', inputMode: 'tel', minLength: 10, maxLength: 20, autoComplete: 'tel', placeholder: '98765 43210' })} data-testid="sign-up-phone" /></Field>
-        <Field label="Business name" htmlFor="business_name" required hint="Shown in your Pre-Sales and on your quotations."><Input {...box('business_name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'organization' })} data-testid="sign-up-business" /></Field>
-        <Field label="Password" htmlFor="password" required hint="8 or more characters, with letters and numbers."><PasswordInput {...box('password', { required: true, minLength: 8, maxLength: 72, autoComplete: 'new-password' })} data-testid="sign-up-password" /></Field>
-        <BusyButton type="submit" size="lg" className="w-full" busy={busy} data-testid="sign-up">Continue</BusyButton>
-      </form>
-    </Frame>
-  );
+  useEffect(() => { window.location.replace(NEW_COMPANY); }, []);
+  return null;
 }
 
 const PLAN_NAMES = { starter: 'Starter', growth: 'Growth', business: 'Business' };

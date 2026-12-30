@@ -10,19 +10,29 @@ from presale.accounts import easy_password, hashed
 from presale.plans import PLANS, TRIAL_DAYS, plan_state, public_plans
 from presale.store import IST, company_db, platform
 from cre.store import company_db as cre_company_db, platform as cre_platform
+from core.companies import platform as erp_platform
+from saas_admin import erp
 from saas_admin.auth import current_admin
 from saas_admin.store import audit, db, now
 
 router = APIRouter()
 
 PRODUCTS = [
-    {"key": "pre-sale", "name": "Pre-Sales", "live": True, "address": "/pre-sale", "signup": "/pre-sale/signup", "unit": "Leads",
+    {"key": "erp", "name": "Construction ERP", "live": True, "address": "/login", "signup": "/login/signup", "unit": "Projects",
+     "about": "The whole ERP for a construction company: CRM, projects, planning, procurement, accounts, HR and site work.",
+     "steps": [
+         "The owner opens the sign-up page, /login/signup.",
+         "They enter their name, mobile number, email, business name and a password.",
+         f"The company opens at once, with its own database, and the {TRIAL_DAYS}-day free trial starts. There is no plan to choose.",
+         "The owner is signed in as the company's Super Admin and adds their team under Users.",
+         "Everyone signs in at /login with their email or phone number. One email or phone number belongs to one company.",
+         "When they pay, Drawlead marks the company as paid here, under Manage.",
+     ]},
+    {"key": "pre-sale", "name": "Pre-Sales", "live": True, "address": "/pre-sale", "signup": None, "unit": "Leads",
      "about": "Enquiry to signed deal for construction companies: leads, site visits, BOQ, proposals and quotations.",
      "steps": [
-         "The owner opens the sign-up page, /pre-sale/signup.",
-         "They enter their name, a 10-digit mobile number, the business name and a password. One account per mobile number.",
-         "The company opens at once, with its own database, and the owner is signed in as its Business Owner.",
-         f"The owner chooses a plan: Starter, Growth or Business. That starts the {TRIAL_DAYS}-day free trial.",
+         "Sign-up is closed: new companies open a Construction ERP account instead.",
+         "Companies that already signed up keep working at /pre-sale, with their own database and plan.",
          "The owner adds their team under Users. The plan sets how many logins the company can have.",
          "When they pay, Drawlead marks the company as paid here, under Manage.",
      ]},
@@ -105,7 +115,7 @@ PRODUCTS = [
      ]},
 ]
 STATUSES = ("choose", "trial", "trial_over", "paid", "none")
-LIVE = Literal["pre-sale", "cre"]
+LIVE = Literal["erp", "pre-sale", "cre"]
 
 
 class Place:
@@ -117,19 +127,28 @@ class Place:
 
 
 PLACES = {
+    "erp": Place("erp", erp_platform, None, "/login", "projects", "projects"),
     "pre-sale": Place("pre-sale", platform, company_db, "/pre-sale", "leads", "leads"),
     "cre": Place("cre", cre_platform, cre_company_db, "/client-relations", "projects", "projects"),
 }
 
 
+def _plan(company: dict) -> dict:
+    return erp.plan(company) if erp.is_erp(company) else plan_state(company)
+
+
 def _state(company: dict) -> str:
-    return "off" if company.get("status") != "active" else plan_state(company)["status"]
+    return "off" if company.get("status") != "active" else _plan(company)["status"]
+
+
+def _plans(place: Place) -> list:
+    return [] if place.key == "erp" else public_plans()
 
 
 async def _counts(place: Place) -> dict:
     counts = {s: 0 for s in (*STATUSES, "off")}
-    async for company in place.platform.companies.find({}, {"_id": 0, "status": 1, "plan": 1, "plan_status": 1,
-                                                            "trial_ends_at": 1, "source": 1}):
+    async for company in place.platform.companies.find({}, {"_id": 0, "name": 1, "status": 1, "plan": 1, "plan_status": 1,
+                                                            "trial_ends_at": 1, "source": 1, "db_name": 1}):
         counts[_state(company)] += 1
     return {"companies": sum(counts.values()), **counts}
 
@@ -140,7 +159,7 @@ async def products(admin: dict = Depends(current_admin)):
     out = []
     for p in PRODUCTS:
         place = PLACES.get(p["key"]) if p["live"] else None
-        live = {"counts": await _counts(place), "plans": public_plans()} if place else {"counts": None, "plans": []}
+        live = {"counts": await _counts(place), "plans": _plans(place)} if place else {"counts": None, "plans": []}
         out.append({**p, **live, "trial_days": TRIAL_DAYS})
     return out
 
@@ -148,6 +167,8 @@ async def products(admin: dict = Depends(current_admin)):
 # ==================== The companies of a live product ====================
 
 async def _row(company: dict, place: Place = PLACES["pre-sale"]) -> dict:
+    if place.key == "erp":
+        return await erp.row(company)
     users = await place.platform.users.find({"company_id": company["company_id"]},
                                             {"_id": 0, "name": 1, "email": 1, "phone": 1, "role": 1, "is_active": 1,
                                              "last_login_at": 1, "created_at": 1}).to_list(1000)
@@ -174,6 +195,9 @@ async def product_companies(key: LIVE, search: Annotated[str, Query(max_length=8
     place = PLACES[key]
     query = {}
     text = search.strip()
+    if key == "erp":
+        rows = [await erp.row(c) for c in await erp.find(text)]
+        return {"rows": [r for r in rows if not state or r["state"] == state], "plans": []}
     if text:
         pattern = {"$regex": re.escape(text), "$options": "i"}
         owners = await place.platform.users.distinct("company_id", {"$or": [{"name": pattern}, {"phone": pattern}, {"email": pattern}]})
@@ -205,7 +229,9 @@ async def change_company(key: LIVE, company_id: str, body: Change, admin: dict =
     place = PLACES[key]
     company = await _company(company_id, place)
     change, words = {}, []
-    plan = body.plan or company.get("plan")
+    if key == "erp" and body.plan:
+        raise HTTPException(status_code=400, detail="The ERP has no plans. Mark the company as paid.")
+    plan = body.plan or company.get("plan") or (key == "erp" and "erp")
     if body.plan and body.plan != company.get("plan"):
         change["plan"] = body.plan
         words.append(f"plan is now {PLANS[body.plan]['name']}")
@@ -237,7 +263,9 @@ async def change_company(key: LIVE, company_id: str, body: Change, admin: dict =
     if not change:
         return await _row(company, place)
     await place.platform.companies.update_one({"company_id": company_id}, {"$set": change})
-    if change.get("status") == "off":
+    if change.get("status") == "off" and key == "erp":
+        await erp.sign_everyone_out(company)
+    elif change.get("status") == "off":
         ids = await place.platform.users.distinct("user_id", {"company_id": company_id})
         await place.platform.sessions.delete_many({"user_id": {"$in": ids}})
     await audit(admin, "company.changed", key, company_id, f"{company['name']}: " + ", ".join(words),
@@ -251,6 +279,10 @@ async def owner_password(key: LIVE, company_id: str, admin: dict = Depends(curre
     """A new first password for the Business Owner, shown once. They choose their own at the next sign-in."""
     place = PLACES[key]
     company = await _company(company_id, place)
+    if key == "erp":
+        made = await erp.owner_password(company)
+        await audit(admin, "owner.password", key, company_id, f"{company['name']}: new password for {made['name']}")
+        return made
     owner = await place.platform.users.find_one({"company_id": company_id, "role": "business_owner", "is_active": True},
                                                 sort=[("created_at", 1)])
     if not owner:

@@ -36,7 +36,7 @@ export function RecordPayment({ company, choices, onClose, onSaved }) {
     e.preventDefault();
     setBusy(true);
     try {
-      const { data } = await api.post(`/products/pre-sale/companies/${target.company_id}/payments`, {
+      const { data } = await api.post(`/products/${target.product || 'pre-sale'}/companies/${target.company_id}/payments`, {
         ...form, amount: Number(form.amount), months: Number(form.months),
       });
       toast.success(`Saved. ${target.name} is paid until ${dateText(data.paid_until)}.`);
@@ -123,9 +123,9 @@ export function Module() {
           .map(([label, n, tone]) => <Stat key={label} label={label} value={n} tone={tone} />)}
       </div>
       <p className="mt-3 text-sm text-muted-foreground">
-        Plans: {product.plans.map((plan) => `${plan.name} ${money(plan.price)}/month`).join(' · ')} · {product.trial_days}-day free trial
+        {product.plans.length ? `Plans: ${product.plans.map((plan) => `${plan.name} ${money(plan.price)}/month`).join(' · ')} · ` : ''}{product.trial_days}-day free trial
       </p>
-      <Companies />
+      <Companies key={product.key} product={product} />
       <Steps product={product} />
     </Frame>
   );
@@ -143,7 +143,7 @@ function PlanCell({ row }) {
   );
 }
 
-function Companies() {
+function Companies({ product }) {
   const [params] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') || '');
   const [state, setState] = useState('all');
@@ -151,7 +151,7 @@ function Companies() {
   const [open, setOpen] = useState(null);
   const { reloadAll } = useData();
   useEffect(() => { const t = setTimeout(() => setQuery(search), 300); return () => clearTimeout(t); }, [search]);
-  const list = useLoad('/products/pre-sale/companies', { search: query, ...(state !== 'all' && { state }) });
+  const list = useLoad(`/products/${product.key}/companies`, { search: query, ...(state !== 'all' && { state }) });
   const rows = list.data?.rows || [];
   return (
     <section className="mt-8">
@@ -172,7 +172,7 @@ function Companies() {
         {list.error && <Notice tone="bad" className="m-4">{errorText(list.error)}</Notice>}
         {!list.data && !list.error ? <Loading /> : !rows.length ? <Empty title="No companies">No company matches.</Empty> : (
           <Table>
-            <thead><tr><th>Business</th><th>Owner</th><th>Plan</th><th>Logins</th><th>Leads</th><th>Signed up</th><th>Last sign-in</th><th><span className="sr-only">Manage</span></th></tr></thead>
+            <thead><tr><th>Business</th><th>Owner</th><th>Plan</th><th>Logins</th><th>{product.unit}</th><th>Signed up</th><th>Last sign-in</th><th><span className="sr-only">Manage</span></th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.company_id} data-testid="company-row">
@@ -183,7 +183,7 @@ function Companies() {
                   <td><div>{r.owner.name || '–'}</div><div className="text-xs text-muted-foreground">{r.owner.phone || r.owner.email}</div></td>
                   <td><PlanCell row={r} /></td>
                   <td>{r.logins}{r.plan.users ? ` / ${r.plan.users}` : ''}</td>
-                  <td>{r.leads ?? '–'}</td>
+                  <td>{r.items ?? '–'}</td>
                   <td className="whitespace-nowrap">{dateText(r.created_at)}</td>
                   <td className="whitespace-nowrap">{dateText(r.last_login_at) || '–'}</td>
                   <td><Button size="sm" variant="outline" onClick={() => setOpen(r)} data-testid="manage-company">Manage</Button></td>
@@ -193,18 +193,18 @@ function Companies() {
           </Table>
         )}
       </Panel>
-      {open && <Manage row={open} plans={list.data.plans} onClose={() => setOpen(null)} onSaved={(r) => { setOpen(r); list.reload(); reloadAll(); }} />}
+      {open && <Manage product={product} row={open} plans={list.data.plans} onClose={() => setOpen(null)} onSaved={(r) => { setOpen(r); list.reload(); reloadAll(); }} />}
     </section>
   );
 }
 
-function Manage({ row, plans, onClose, onSaved }) {
+function Manage({ product, row, plans, onClose, onSaved }) {
   const [busy, setBusy] = useState('');
   const [days, setDays] = useState(15);
   const [ends, setEnds] = useState('');
   const [ask, setAsk] = useState('');
   const [password, setPassword] = useState(null);
-  const url = `/products/pre-sale/companies/${row.company_id}`;
+  const url = `/products/${product.key}/companies/${row.company_id}`;
   const save = async (change, label) => {
     setBusy(label);
     try {
@@ -231,23 +231,23 @@ function Manage({ row, plans, onClose, onSaved }) {
     }
   };
   const reload = async () => {
-    const { data } = await api.get('/products/pre-sale/companies', { params: { search: row.name } });
+    const { data } = await api.get(`/products/${product.key}/companies`, { params: { search: row.name } });
     onSaved(data.rows.find((r) => r.company_id === row.company_id) || row);
   };
   const hasPlan = !!row.plan.key;
   if (ask === 'pay') {
-    return <RecordPayment company={{ company_id: row.company_id, name: row.name, plan: row.plan.name, price: row.plan.price }} onClose={() => setAsk('')} onSaved={() => { setAsk(''); reload(); }} />;
+    return <RecordPayment company={{ product: product.key, company_id: row.company_id, name: row.name, plan: row.plan.name, price: row.plan.price }} onClose={() => setAsk('')} onSaved={() => { setAsk(''); reload(); }} />;
   }
   return (
-    <Modal open onClose={onClose} title={row.name} about={`Pre-Sales · ${row.address}`} wide>
+    <Modal open onClose={onClose} title={row.name} about={`${product.name} · ${row.address}`} wide>
       <div className="space-y-5">
         <Facts items={[
           ['Owner', row.owner.name], ['Signs in with', row.owner.phone || row.owner.email], ['State', STATES[row.state][0]],
           row.state === 'paid' ? ['Paid until', dateText(row.paid_until) || 'No payment recorded'] : ['Trial ends', dateText(row.plan.trial_ends_at)],
-          ['Logins', `${row.logins}${row.plan.users ? ` of ${row.plan.users}` : ''}`], ['Leads', row.leads],
+          ['Logins', `${row.logins}${row.plan.users ? ` of ${row.plan.users}` : ''}`], [product.unit, row.items],
         ]}
         />
-        <section className="space-y-2">
+        {plans.length > 0 && <section className="space-y-2">
           <h3 className="text-sm font-semibold">Plan</h3>
           <div className="flex flex-wrap gap-2">
             {plans.map((p) => (
@@ -257,7 +257,7 @@ function Manage({ row, plans, onClose, onSaved }) {
             ))}
           </div>
           {!hasPlan && <p className="text-xs text-muted-foreground">Choosing a plan here starts the 30-day trial.</p>}
-        </section>
+        </section>}
         {hasPlan && (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">Trial and payment</h3>
@@ -268,7 +268,7 @@ function Manage({ row, plans, onClose, onSaved }) {
               <BusyButton size="sm" variant="outline" busy={busy === 'ends'} disabled={!!busy || !ends} onClick={() => save({ trial_ends_on: ends }, 'ends')}>Set the date</BusyButton>
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
-              <Button size="sm" disabled={!!busy} onClick={() => setAsk('pay')} data-testid="record-payment-open"><IndianRupee />Record a payment</Button>
+              {product.key !== 'cre' && <Button size="sm" disabled={!!busy} onClick={() => setAsk('pay')} data-testid="record-payment-open"><IndianRupee />Record a payment</Button>}
               {row.plan.status === 'paid'
                 ? <BusyButton size="sm" variant="outline" busy={busy === 'paid'} disabled={!!busy} onClick={() => save({ paid: false }, 'paid')}>Back to the trial</BusyButton>
                 : <BusyButton size="sm" variant="outline" busy={busy === 'paid'} disabled={!!busy} onClick={() => save({ paid: true }, 'paid')} data-testid="mark-paid">Mark as paid without a payment</BusyButton>}
@@ -283,7 +283,7 @@ function Manage({ row, plans, onClose, onSaved }) {
         </section>
         {password && (
           <Notice tone="good" title={`New password for ${password.name}`}>
-            Sign in with <b>{password.login}</b> and <code className="select-all rounded bg-card px-1.5 py-0.5 text-base">{password.password}</code>. Shown once; they choose their own at the next sign-in.
+            Sign in with <b>{password.login}</b> and <code className="select-all rounded bg-card px-1.5 py-0.5 text-base">{password.password}</code>. Shown once{product.key === 'erp' ? '. Ask them to change it under My Profile.' : '; they choose their own at the next sign-in.'}
           </Notice>
         )}
       </div>

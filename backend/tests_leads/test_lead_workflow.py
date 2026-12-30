@@ -110,8 +110,7 @@ def erp():
     app = FastAPI()
     for module in (financial, operations, crm, quote_links, home_packages):
         app.include_router(module.router, prefix="/api")
-    for client in (database.client, quote_links.client, home_packages.client):
-        client._io_loop = None  # made outside the test client's loop
+    database.client._io_loop = None  # made outside the test client's loop
     mongo = pymongo.MongoClient(MONGO)
     try:
         with TestClient(app) as client:

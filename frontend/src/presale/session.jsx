@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { BASE, FROM_LOGIN, ROOT, SLUG, api, applyWorkspace, forgetPlan, onSignInAgain, openCompany } from './lib';
+import { BASE, SLUG, api, applyWorkspace, forgetPlan, onSignInAgain, openCompany } from './lib';
 
 const Session = createContext(null);
 export const useSession = () => useContext(Session);
@@ -18,11 +18,6 @@ export function SessionProvider({ children }) {
       const plan = me.company.plan?.status;
       // A plan chosen on the public site matters only until this company has one.
       if (plan !== 'choose') forgetPlan();
-      // Only signing up happens at /login/signup. This page is under Pre-Sales' own address.
-      if (plan === 'trial_over' && FROM_LOGIN) {
-        window.location.replace(ROOT);
-        return;
-      }
       if (plan === 'choose' || plan === 'trial_over') {
         setState({ status: plan === 'choose' ? 'choose_plan' : 'trial_over', ...me });
         return;
