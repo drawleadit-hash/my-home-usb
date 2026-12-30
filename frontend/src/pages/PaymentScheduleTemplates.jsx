@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Trash2, Edit2, Save, ArrowLeft, FileText, Copy } from 'lucide-react';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -28,8 +29,7 @@ export default function PaymentScheduleTemplates() {
     (async () => {
       try {
         const me = await axios.get(`${API}/auth/me`);
-        const role = me.data?.role;
-        if (!['super_admin', 'planning'].includes(role)) {
+        if (!hasRole(me.data, ['super_admin', 'planning'])) {
           toast.error('You do not have permission'); navigate('/dashboard'); return;
         }
         setUser(me.data);

@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -145,7 +146,7 @@ export default function BOQManagement() {
     return <div className="flex items-center justify-center min-h-screen">Loading...</div>;
   }
 
-  const canEdit = user.role === 'planning' || user.role === 'super_admin';
+  const canEdit = hasRole(user, ['planning', 'super_admin']);
   const totalBudget = boqItems.reduce((sum, item) => sum + (item.total_cost || 0), 0);
   const materialTotal = boqItems.filter(i => i.category === 'material').reduce((sum, i) => sum + (i.total_cost || 0), 0);
   const labourTotal = boqItems.filter(i => i.category === 'labour').reduce((sum, i) => sum + (i.total_cost || 0), 0);

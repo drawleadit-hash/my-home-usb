@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -173,7 +174,7 @@ export default function Procurement() {
     return <div className="flex items-center justify-center min-h-screen">Loading...</div>;
   }
 
-  const canManage = user.role === 'procurement' || user.role === 'super_admin';
+  const canManage = hasRole(user, ['procurement', 'super_admin']);
   const availableUsersForLink = users.filter(u => u.role !== 'vendor' && u.role !== 'super_admin');
 
   return (

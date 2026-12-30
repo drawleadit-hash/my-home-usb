@@ -33,6 +33,7 @@ import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -302,10 +303,10 @@ export default function ExpenseManagement() {
     return <Badge variant={c.variant}>{c.label}</Badge>;
   };
 
-  const canCreateExpense = user?.role === 'site_engineer' || user?.role === 'super_admin' || user?.role === 'project_manager';
-  const canApproveAsPlanning = user?.role === 'planning' || user?.role === 'super_admin';
-  const canApproveAsProcurement = user?.role === 'procurement' || user?.role === 'super_admin';
-  const canApproveAsAccounts = user?.role === 'accountant' || user?.role === 'super_admin';
+  const canCreateExpense = hasRole(user, ['site_engineer', 'super_admin', 'project_manager']);
+  const canApproveAsPlanning = hasRole(user, ['planning', 'super_admin']);
+  const canApproveAsProcurement = hasRole(user, ['procurement', 'super_admin']);
+  const canApproveAsAccounts = hasRole(user, ['accountant', 'super_admin']);
 
   if (loading && !user) {
     return (

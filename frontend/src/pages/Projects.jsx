@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole, limitedTo } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -91,21 +92,21 @@ export default function Projects({ embedded = false }) {
       setUser(response.data);
       
       // Redirect Site Engineers to their dedicated board
-      if (response.data.role === 'site_engineer') {
+      if (limitedTo(response.data, 'site_engineer')) {
         window.location.href = '/site-engineer';
         return;
       }
 
       // Planning Person — All Projects list is hidden; they work entirely from
       // the Planning Board which already lists projects assigned to them.
-      if (response.data.role === 'planning_person') {
+      if (limitedTo(response.data, 'planning_person')) {
         window.location.replace('/planning-board');
         return;
       }
 
       // Super Admin & Planning Head — All Projects page is deprecated in favour
       // of the Planning Board's project list (which has filters + role views).
-      if (response.data.role === 'super_admin' || response.data.role === 'planning') {
+      if (hasRole(response.data, ['super_admin', 'planning'])) {
         window.location.replace('/planning-board');
         return;
       }
@@ -121,7 +122,7 @@ export default function Projects({ embedded = false }) {
       // list and exposes data they shouldn't see. QC always works from the
       // dedicated QC Dashboard (with their own scoped project list +
       // pending-approval queues), so bounce them there.
-      if (response.data.role === 'quality_check' || response.data.role === 'qc') {
+      if (limitedTo(response.data, 'quality_check')) {
         window.location.replace('/qc-dashboard');
         return;
       }
@@ -186,7 +187,7 @@ export default function Projects({ embedded = false }) {
     return <div className="flex items-center justify-center min-h-screen">Loading...</div>;
   }
 
-  const canCreate = user.role === 'super_admin' || user.role === 'project_manager';
+  const canCreate = hasRole(user, ['super_admin', 'project_manager']);
 
   return (
     <div className="min-h-screen bg-gray-50">

@@ -21,6 +21,7 @@ from passlib.context import CryptContext
 from core.database import db
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import UserRole, User, UserSession
+from core.roles import check_extra_roles
 from security import (
     SecurityConfig, rate_limiter, InputValidator, SessionManager,
     AuditAction, AuditLogger, DataMasker
@@ -546,6 +547,7 @@ class UserInvitation(BaseModel):
 class InviteUserRequest(BaseModel):
     email: str
     role: UserRole
+    extra_roles: List[str] = Field(default_factory=list)
     name: Optional[str] = None
 
 
@@ -556,6 +558,7 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
         raise HTTPException(status_code=403, detail="Only Super Admin can invite users")
 
     email = invite.email.lower().strip()
+    extra_roles = check_extra_roles(invite.role, invite.extra_roles)
 
     existing_user = await db.users.find_one({"email": email}, {"_id": 0})
     if existing_user:
@@ -587,6 +590,7 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
         "email": email,
         "name": invite.name or "",
         "role": invite.role,
+        "extra_roles": extra_roles,
         "is_active": True,
         "status": "invited",
         "invited_by": user.user_id,

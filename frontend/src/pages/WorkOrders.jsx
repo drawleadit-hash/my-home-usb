@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -109,7 +110,7 @@ export default function WorkOrders() {
     return <div className="flex items-center justify-center min-h-screen">Loading...</div>;
   }
 
-  const canCreate = user.role === 'project_manager' || user.role === 'super_admin';
+  const canCreate = hasRole(user, ['project_manager', 'super_admin']);
 
   return (
     <div className="min-h-screen bg-gray-50">

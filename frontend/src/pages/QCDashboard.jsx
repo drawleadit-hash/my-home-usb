@@ -10,6 +10,7 @@ import {
   ShieldCheck, FileText, Receipt, ClipboardCheck, Lightbulb, Building2,
   MapPin, User as UserIcon, ChevronRight, Loader2,
 } from 'lucide-react';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -33,7 +34,7 @@ export default function QCDashboard() {
     (async () => {
       try {
         const res = await axios.get(`${API}/auth/me`);
-        if (!['quality_check', 'super_admin'].includes(res.data.role)) {
+        if (!hasRole(res.data, ['quality_check', 'super_admin'])) {
           toast.error('Access denied');
           window.location.href = '/dashboard';
           return;

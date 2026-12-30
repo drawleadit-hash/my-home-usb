@@ -68,6 +68,7 @@ import { CashbookDateFilter } from '../components/CashbookDateFilter';
 import CREPreConstruction from './CREPreConstruction';
 import Income from './Income';
 import DTBoard from './DTBoard';
+import { hasRole, heldRoles } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -135,7 +136,7 @@ export default function CREBoard() {
   // null = still loading → treat as allow-all to avoid flash.
   const [wfMenus, setWfMenus] = useState(null);
   useEffect(() => {
-    axios.get(`${API}/admin/workflow-master/me`)
+    axios.get(`${API}/admin/workflow-master/me?role=cre`)
       .then(r => setWfMenus(r.data?.menus || []))
       .catch(() => setWfMenus([]));
   }, []);
@@ -393,7 +394,7 @@ export default function CREBoard() {
     try {
       if (showLoader) setLoading(true);
       const userRes = await axios.get(`${API}/auth/me`);
-      if (!['cre', 'super_admin'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['cre', 'super_admin'])) {
         toast.error('Access denied. Only CRE can access this page.');
         window.location.href = '/dashboard';
         return;
@@ -1666,7 +1667,7 @@ export default function CREBoard() {
 
           {/* ==================== TAB 6: CHEQUE MANAGEMENT ==================== */}
           <TabsContent value="cheques">
-            <ChequeListView scope="cre" userRole={user?.role} />
+            <ChequeListView scope="cre" userRole={heldRoles(user)} />
           </TabsContent>
 
           {/* ==================== TAB 7: INCOME ==================== */}

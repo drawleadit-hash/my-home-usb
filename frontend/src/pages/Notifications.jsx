@@ -15,6 +15,7 @@ import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { tabChipClass } from '../components/ui/tabs';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -104,7 +105,7 @@ export default function Notifications() {
   const linkFor = (notif) => {
     if (notif.link) return notif.link;
     // Site visit notifications sent before links were stored: open the engineer's Site Visits tab.
-    if (notif.type === 'site_visit_assigned' && ['site_engineer', 'sr_site_engineer', 'super_admin'].includes(user?.role)) {
+    if (notif.type === 'site_visit_assigned' && hasRole(user, ['site_engineer', 'sr_site_engineer', 'super_admin'])) {
       return '/site-engineer?tab=sitevisits';
     }
     // Final Estimate notifications: the GM lands on the approval queue, everyone
@@ -114,13 +115,13 @@ export default function Notifications() {
       return `/projects/${notif.reference_id}?tab=scope`;
     }
     const text = `${notif.title || ''} ${notif.message || ''}`.toLowerCase();
-    if (/petty cash request:/.test(text) && ['project_manager', 'associate_pm', 'super_admin'].includes(user?.role)) {
+    if (/petty cash request:/.test(text) && hasRole(user, ['project_manager', 'associate_pm', 'super_admin'])) {
       return '/pm-dashboard?tab=requests&sub=petty_cash';
     }
-    if (/petty cash approved by/.test(text) && ['accountant', 'super_admin'].includes(user?.role)) {
+    if (/petty cash approved by/.test(text) && hasRole(user, ['accountant', 'super_admin'])) {
       return '/accounts-board?tab=approvals&queue=petty_cash';
     }
-    if (/petrol allowance request:/.test(text) && ['accountant', 'super_admin'].includes(user?.role)) {
+    if (/petrol allowance request:/.test(text) && hasRole(user, ['accountant', 'super_admin'])) {
       return '/accounts-board?tab=approvals&queue=petrol_allowance';
     }
     if (!/addition|deduction/.test(text)) return null;

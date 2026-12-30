@@ -2,11 +2,13 @@
 All Pydantic models and enums for ConstructionOS
 Extracted from server.py monolith for modular architecture
 """
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_serializer, model_validator
 from typing import List, Optional, Dict, Any
 from enum import Enum
 from datetime import datetime, timezone
 import uuid
+
+from core.roles import HeldRoles, clean_extra_roles
 
 class UserRole(str, Enum):
     SUPER_ADMIN = "super_admin"
@@ -402,9 +404,30 @@ class User(BaseModel):
     email: EmailStr
     name: str
     picture: Optional[str] = None
-    role: UserRole
+    role: UserRole  # a HeldRoles when there are extra_roles — see core/roles.py
+    extra_roles: List[str] = Field(default_factory=list)
     phone: Optional[str] = None
     created_at: datetime
+
+    @model_validator(mode="after")
+    def _hold_every_role(self):
+        self.extra_roles = clean_extra_roles(self.role, self.extra_roles)
+        if self.extra_roles:
+            self.role = HeldRoles(self.role, self.extra_roles)
+        return self
+
+    @field_serializer("role")
+    def _main_role(self, role) -> str:
+        return role.value
+
+    def limited_to(self, *roles, wider=None) -> bool:
+        """True when `roles` is all this person has to go on, so the view narrows
+        to what those roles see. `wider`: the other roles this endpoint lets in
+        (their holders see more). Leave it out when the endpoint lets every role in."""
+        if self.role not in roles:
+            return False
+        others = [r for r in [getattr(self.role, "value", self.role), *self.extra_roles] if r not in roles]
+        return not (others if wider is None else [r for r in others if r in wider])
 
 
 class UserSession(BaseModel):

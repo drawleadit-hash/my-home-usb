@@ -29,6 +29,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { SortableList, SortableTableRow, DragHandle } from '../components/SortableList';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -93,7 +94,7 @@ export default function PackageManagement() {
         axios.get(`${API}/packages`),
         axios.get(`${API}/brands`)
       ]);
-      if (![...EDIT_ROLES, ...VIEW_ROLES].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, [...EDIT_ROLES, ...VIEW_ROLES])) {
         toast.error('Access denied'); window.location.href = '/dashboard'; return;
       }
       setUser(userRes.data);
@@ -239,7 +240,7 @@ export default function PackageManagement() {
     if (oldIndex !== -1 && newIndex !== -1) setForm({ ...form, material_items: arrayMove(items, oldIndex, newIndex) });
   };
 
-  const canEdit = EDIT_ROLES.includes(user?.role);
+  const canEdit = hasRole(user, EDIT_ROLES);
   const estTotal = estForm.items.reduce((s, it) => s + ((parseFloat(it.amount) || 0) * (parseFloat(it.qty) || 0)), 0);
 
   if (loading && !user) return <div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div>;

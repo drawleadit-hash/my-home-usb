@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -58,7 +59,7 @@ export default function ArchitectDashboard() {
     try {
       if (showLoader) setLoading(true);
       const userRes = await axios.get(`${API}/auth/me`);
-      if (!['architect', 'super_admin'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['architect', 'super_admin'])) {
         toast.error('Access denied'); window.location.href = '/dashboard'; return;
       }
       setUser(userRes.data);

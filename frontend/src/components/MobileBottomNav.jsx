@@ -41,6 +41,7 @@ import {
 import { useState } from 'react';
 import axios from 'axios';
 import { clientSignInUrl } from '@/lib/clientSignIn';
+import { hasSeveralRoles, heldRoles, roleHomes, uniqueByPath } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -175,6 +176,26 @@ const CLIENT_MORE = [
   { label: 'Documents', icon: FileText, path: '/client-portal?tab=documents' },
 ];
 
+const HOME_ICONS = {
+  '/accounts-board': Landmark, '/pm-dashboard': LayoutDashboard, '/planning-board': Calculator,
+  '/procurement-board-v2': ShoppingCart, '/site-engineer': HardHat, '/cre-board': Headset,
+  '/crm-pre-sales': UserPlus, '/crm-sales': Target, '/architect-dashboard': DraftingCompass,
+  '/hr-portal': Briefcase, '/qc-dashboard': ShieldCheck, '/marketing-projects': TrendingUp,
+};
+
+// Several roles: the bar holds each role's board, More holds the rest of their menus.
+function combinedMobileNav(user) {
+  const homes = roleHomes(user).map((h) => ({ ...h, icon: HOME_ICONS[h.path] || FolderKanban }));
+  const bar = homes.slice(0, 4);
+  const rest = uniqueByPath([
+    ...homes.slice(4),
+    ...heldRoles(user).flatMap((r) => [...(OTHER_ROLES[r] || []), ...(r === 'accountant' ? ACCOUNTANT_MORE : [])]),
+    { label: 'Alerts', icon: Bell, path: '/notifications' },
+    { label: 'Profile', icon: User, path: '/profile' },
+  ].filter((i) => i.path && i.path !== '/dashboard' && !bar.some((b) => b.path === i.path)));
+  return { bar: [...bar, { label: 'More', icon: Menu, action: 'more' }], rest };
+}
+
 export default function MobileBottomNav({ user }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -185,9 +206,10 @@ export default function MobileBottomNav({ user }) {
   const isSuperAdmin = user.role === 'super_admin';
   const isAccountant = user.role === 'accountant';
   const isClient = user.role === 'client';
-  const hasMore = isSuperAdmin || isAccountant || isClient;
-  const navItems = isSuperAdmin ? SA_BOTTOM : (OTHER_ROLES[user.role] || SA_BOTTOM);
-  const moreItems = isSuperAdmin ? SA_MORE_ITEMS : isAccountant ? ACCOUNTANT_MORE : isClient ? CLIENT_MORE : [];
+  const combined = hasSeveralRoles(user) ? combinedMobileNav(user) : null;
+  const hasMore = !!combined || isSuperAdmin || isAccountant || isClient;
+  const navItems = combined ? combined.bar : isSuperAdmin ? SA_BOTTOM : (OTHER_ROLES[user.role] || SA_BOTTOM);
+  const moreItems = combined ? combined.rest : isSuperAdmin ? SA_MORE_ITEMS : isAccountant ? ACCOUNTANT_MORE : isClient ? CLIENT_MORE : [];
   
   const isActive = (path) => {
     // Aug 5 2026 — Sr. Site Engineer's tabs all share the SAME base path

@@ -20,6 +20,7 @@ from bson import ObjectId
 import resend
 
 from core.database import db, fs
+from core.roles import holding
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
 from security import InputValidator
@@ -567,7 +568,7 @@ async def submit_for_accounts(pricing_id: str, user: User = Depends(get_current_
         await db.vendor_price_history.insert_one(history_dict)
     
     # Notify accounts
-    accounts_users = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(100)
+    accounts_users = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(100)
     for au in accounts_users:
         await create_notification(
             au["user_id"],
@@ -639,7 +640,7 @@ async def accounts_action_on_procurement(
     )
     
     # Notify procurement
-    proc_users = await db.users.find({"role": "procurement"}, {"_id": 0, "user_id": 1}).to_list(100)
+    proc_users = await db.users.find(holding("procurement"), {"_id": 0, "user_id": 1}).to_list(100)
     for pu in proc_users:
         status_text = "approved" if action == "approve" else f"rejected: {comment}"
         await create_notification(
@@ -956,7 +957,7 @@ async def select_vendor_v2(request_id: str, data: VendorSelectionInput, user: Us
     
     # Notify accounts if payment required
     if data.payment_type in ["advance", "full"]:
-        accountants = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(50)
+        accountants = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(50)
         for acc in accountants:
             await create_notification(
                 acc["user_id"],
@@ -991,7 +992,7 @@ async def accounts_approval_v2(request_id: str, data: PaymentApprovalInput, user
         )
         
         # Notify procurement
-        proc_users = await db.users.find({"role": "procurement"}, {"_id": 0, "user_id": 1}).to_list(50)
+        proc_users = await db.users.find(holding("procurement"), {"_id": 0, "user_id": 1}).to_list(50)
         for pu in proc_users:
             await create_notification(pu["user_id"], f"Payment approved for {request.get('material_name')}. Ready for PO generation.")
         
@@ -1007,7 +1008,7 @@ async def accounts_approval_v2(request_id: str, data: PaymentApprovalInput, user
             }}
         )
         # Notify procurement to review
-        proc_users = await db.users.find({"role": "procurement"}, {"_id": 0, "user_id": 1}).to_list(50)
+        proc_users = await db.users.find(holding("procurement"), {"_id": 0, "user_id": 1}).to_list(50)
         for pu in proc_users:
             await create_notification(pu["user_id"], f"Payment rejected for {request.get('material_name')}: {data.remarks or 'No reason given'}. Please review and resubmit.")
         return {"message": "Payment rejected", "status": "accounts_rejected"}
@@ -1115,7 +1116,7 @@ async def generate_purchase_order_v2(request_id: str, user: User = Depends(get_c
         await db.credit_ledger.insert_one(credit_entry)
         
         # Notify accountant about upcoming credit payment
-        accountants = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(50)
+        accountants = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(50)
         for acc in accountants:
             await create_notification(
                 acc["user_id"],
@@ -1348,7 +1349,7 @@ async def receive_material(request_id: str, data: ReceiptInput, user: User = Dep
     )
     
     # Notify procurement
-    proc_users = await db.users.find({"role": "procurement"}, {"_id": 0, "user_id": 1}).to_list(50)
+    proc_users = await db.users.find(holding("procurement"), {"_id": 0, "user_id": 1}).to_list(50)
     for pu in proc_users:
         status_msg = f"{'Partial' if is_partial else 'Full'} receipt: {request.get('material_name')} - {data.received_qty}/{requested_qty}"
         await create_notification(pu["user_id"], status_msg)
@@ -1492,7 +1493,7 @@ async def request_credit_payment(entry_id: str, user: User = Depends(get_current
     )
     
     # Notify accountant
-    accountants = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(50)
+    accountants = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(50)
     for acc in accountants:
         await create_notification(
             acc["user_id"],
@@ -1763,7 +1764,7 @@ async def get_transit_orders(user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Access denied")
     
     query = {"status": "in_transit"}
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER, wider=[UserRole.PROCUREMENT, UserRole.ACCOUNTANT]):
         # Site engineers see only their project's transit orders
         assignments = await db.site_engineer_assignments.find(
             {"user_id": user.user_id, "is_active": True}, {"project_id": 1}
@@ -2822,7 +2823,7 @@ async def procurement_simple_assign_vendor(request_id: str, data: dict, user: Us
     if payment_mode == "advance":
         try:
             acc_users = await db.users.find(
-                {"role": {"$in": ["accountant", "super_admin"]}, "is_active": {"$ne": False}},
+                {**holding(["accountant", "super_admin"]), "is_active": {"$ne": False}},
                 {"_id": 0, "user_id": 1},
             ).to_list(50)
             for u in acc_users:
@@ -2885,7 +2886,7 @@ async def procurement_simple_reject(request_id: str, data: dict, user: User = De
         }},
     )
     planning_users = await db.users.find(
-        {"role": {"$in": ["planning", "planning_person", "super_admin"]}, "is_active": {"$ne": False}},
+        {**holding(["planning", "planning_person", "super_admin"]), "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for p in planning_users:
@@ -3414,7 +3415,7 @@ async def procurement_verify_approve(request_id: str, data: dict = None, user: U
     if next_status in ("pending_accounts_approval", "pending_balance_payment"):
         try:
             accs = await db.users.find(
-                {"role": {"$in": ["accountant", "super_admin"]}, "is_active": {"$ne": False}},
+                {**holding(["accountant", "super_admin"]), "is_active": {"$ne": False}},
                 {"_id": 0, "user_id": 1},
             ).to_list(50)
             for a in accs:
@@ -3603,7 +3604,7 @@ async def procurement_simple_planning_initial_approve(request_id: str, data: dic
         update.update(edits)
     await db.material_requests.update_one({"request_id": request_id}, {"$set": update})
     # Notify Procurement
-    procs = await db.users.find({"role": {"$in": ["procurement", "super_admin"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+    procs = await db.users.find({**holding(["procurement", "super_admin"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
     for p in procs:
         try:
             await create_notification(p["user_id"], f"Material approved by Planning — assign vendor: {req.get('material_name')} x {req.get('quantity')}")
@@ -3701,7 +3702,7 @@ async def procurement_simple_planning_approve(request_id: str, data: dict, user:
 
     # Notify next handler
     if new_status == "pending_accounts_approval":
-        accs = await db.users.find({"role": {"$in": ["accountant", "super_admin"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+        accs = await db.users.find({**holding(["accountant", "super_admin"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
         for a in accs:
             try:
                 amt_label = "advance" if next_payment_phase == "advance" else "full"
@@ -3784,7 +3785,7 @@ async def procurement_simple_planning_revision(request_id: str, data: dict, user
 
     # Notify Procurement
     procurement_users = await db.users.find(
-        {"role": {"$in": ["procurement", "super_admin"]}, "is_active": {"$ne": False}},
+        {**holding(["procurement", "super_admin"]), "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for p in procurement_users:
@@ -4146,7 +4147,7 @@ async def procurement_simple_mark_received(request_id: str, data: dict, user: Us
     if payment_mode == "advance":
         update["status"] = "pending_balance_payment"
         update["next_payment_phase"] = "balance"
-        accs = await db.users.find({"role": {"$in": ["accountant", "super_admin"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+        accs = await db.users.find({**holding(["accountant", "super_admin"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
         balance = max(0.0, float(req.get("total_amount") or 0) - float(req.get("paid_amount") or 0))
         for a in accs:
             try: await create_notification(a["user_id"], f"Balance payment due: {req.get('material_name')} ({fmt_money(balance)})")
@@ -4154,7 +4155,7 @@ async def procurement_simple_mark_received(request_id: str, data: dict, user: Us
     elif payment_mode == "post_delivery":
         update["status"] = "pending_accounts_approval"
         update["next_payment_phase"] = "full"
-        accs = await db.users.find({"role": {"$in": ["accountant", "super_admin"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+        accs = await db.users.find({**holding(["accountant", "super_admin"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
         for a in accs:
             try: await create_notification(a["user_id"], f"Post-delivery payment due: {req.get('material_name')} ({fmt_money(req.get('total_amount') or 0)})")
             except Exception: pass
@@ -4248,7 +4249,7 @@ async def procurement_simple_credit_request_settlement(
         }},
     )
     # Notify Planning users
-    planners = await db.users.find({"role": {"$in": ["planning", "super_admin"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+    planners = await db.users.find({**holding(["planning", "super_admin"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
     for p in planners:
         try: await create_notification(p["user_id"], f"Credit settlement awaiting approval: {entry.get('material_name')} — {entry.get('vendor_name')}")
         except Exception: pass
@@ -4282,7 +4283,7 @@ async def planning_credit_approve(
             "planning_notes": notes,
         }},
     )
-    accs = await db.users.find({"role": {"$in": ["accountant", "super_admin"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+    accs = await db.users.find({**holding(["accountant", "super_admin"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
     for a in accs:
         try: await create_notification(a["user_id"], f"Credit settlement ready for payment: {entry.get('material_name')} ({entry.get('amount')})")
         except Exception: pass

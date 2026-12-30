@@ -12,6 +12,7 @@ import { Popover, PopoverTrigger, PopoverContent } from './ui/popover';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from './ui/command';
 import { SummaryCard as SharedSummaryCard } from './SummaryCard';
 import { tabChipClass } from './ui/tabs';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -46,13 +47,13 @@ export default function ChequeListView({ scope = 'cre', projectId = null, userRo
   const [requestDialog, setRequestDialog] = useState({ open: false, cheque: null, remarks: '' });
   const [submitting, setSubmitting] = useState(false);
 
-  const canOpen = ['super_admin', 'cre'].includes(userRole);
-  const canRequestOpen = ['super_admin', 'accountant'].includes(userRole);
-  const canBounce = ['super_admin', 'accountant'].includes(userRole);
-  const canDelete = ['super_admin', 'accountant'].includes(userRole);
-  const canDisable = ['super_admin', 'accountant'].includes(userRole);
-  const canRetrieve = userRole === 'super_admin';
-  const canHardDelete = userRole === 'super_admin';
+  const canOpen = hasRole(userRole, ['super_admin', 'cre']);
+  const canRequestOpen = hasRole(userRole, ['super_admin', 'accountant']);
+  const canBounce = hasRole(userRole, ['super_admin', 'accountant']);
+  const canDelete = hasRole(userRole, ['super_admin', 'accountant']);
+  const canDisable = hasRole(userRole, ['super_admin', 'accountant']);
+  const canRetrieve = hasRole(userRole, 'super_admin');
+  const canHardDelete = hasRole(userRole, 'super_admin');
   const [bounceDialog, setBounceDialog] = useState({ open: false, cheque: null, reason: '', charges: '' });
   const [usageDialog, setUsageDialog] = useState({ open: false, cheque: null, data: null, loading: false });
   const [deleteDialog, setDeleteDialog] = useState({ open: false, cheque: null, password: '' });

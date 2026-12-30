@@ -29,7 +29,7 @@ function getRoleRedirect(role) {
     associate_pm: '/pm-dashboard',
     client: CLIENT_HOME,
     vendor: '/vendor-portal',
-    marketing_head: '/marketing-board',
+    marketing_head: '/user-app',
     drawlead_marketing: '/marketing-projects',
     architect: '/architect-dashboard',
     super_architect: '/workflow-master',

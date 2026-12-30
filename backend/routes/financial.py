@@ -18,6 +18,7 @@ import logging
 from bson import ObjectId
 
 from core.database import db, fs
+from core.roles import check_extra_roles, clean_extra_roles, holding
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
 from security import InputValidator
@@ -2567,7 +2568,7 @@ async def resubmit_income(income_id: str, payload: Dict[str, Any], user: User = 
     )
 
     # Notify all accountants
-    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
+    accountants = await db.users.find({**holding(UserRole.ACCOUNTANT), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for a in accountants:
         try:
             await create_notification(a["user_id"], f"Income ₹{(edits.get('amount') or inc.get('amount', 0)):,.0f} for {inc.get('project_name', 'project')} was edited and resubmitted by {user.name}.")
@@ -2724,7 +2725,7 @@ async def reject_income(income_id: str, reason: str = "", user: User = Depends(g
                     _log.error(f"notify requester failed: {e}", exc_info=True)
 
             # Notify all CRE users so the row reappears in their collect queue.
-            cre_users = await db.users.find({"role": "cre", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+            cre_users = await db.users.find({**holding("cre"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
             for u in cre_users:
                 try:
                     await create_notification(
@@ -2736,7 +2737,7 @@ async def reject_income(income_id: str, reason: str = "", user: User = Depends(g
                     _log.error(f"notify cre {u['user_id']} failed: {e}", exc_info=True)
 
             # Notify all Planning users (besides the original requester).
-            planning_users = await db.users.find({"role": "planning", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
+            planning_users = await db.users.find({**holding("planning"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(50)
             for pu in planning_users:
                 if pu["user_id"] == requester:
                     continue
@@ -4323,6 +4324,15 @@ async def get_expense_by_id(expense_id: str):
 
 # ==================== MATERIAL EXPENSE ENDPOINTS ====================
 
+def _apply_expense_views(query: Dict[str, Any], user: User, views: Dict[UserRole, Dict[str, Any]]) -> None:
+    """Narrow an expense list to what the user's role works on; with several roles, to all of it together."""
+    mine = [view for role, view in views.items() if user.role == role]
+    if len(mine) == 1:
+        query.update(mine[0])
+    elif mine:
+        query["$or"] = mine
+
+
 @router.get("/expenses/material")
 async def get_material_expenses(
     project_id: Optional[str] = None,
@@ -4339,14 +4349,12 @@ async def get_material_expenses(
         query["status"] = status
     
     # Role-based filtering
-    if user.role == UserRole.SITE_ENGINEER:
-        query["requested_by"] = user.user_id
-    elif user.role == UserRole.PLANNING:
-        query["status"] = {"$in": ["requested", "planning_approved", "planning_rejected"]}
-    elif user.role == UserRole.PROCUREMENT:
-        query["status"] = {"$in": ["planning_approved", "procurement_priced"]}
-    elif user.role == UserRole.ACCOUNTANT:
-        query["status"] = {"$in": ["procurement_priced", "accounts_approved", "accounts_rejected"]}
+    _apply_expense_views(query, user, {
+        UserRole.SITE_ENGINEER: {"requested_by": user.user_id},
+        UserRole.PLANNING: {"status": {"$in": ["requested", "planning_approved", "planning_rejected"]}},
+        UserRole.PROCUREMENT: {"status": {"$in": ["planning_approved", "procurement_priced"]}},
+        UserRole.ACCOUNTANT: {"status": {"$in": ["procurement_priced", "accounts_approved", "accounts_rejected"]}},
+    })
     
     expenses = await db.material_expenses.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
     
@@ -4391,7 +4399,7 @@ async def create_material_expense(expense_input: MaterialExpenseCreate, user: Us
     })
     
     # Create notification for Planning
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(100)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(100)
     for pu in planning_users:
         await create_notification(pu["user_id"], f"New material request: {expense.material_name} for review")
     
@@ -4432,7 +4440,7 @@ async def planning_approve_material(expense_id: str, action: ApprovalAction, use
     
     # Notify relevant parties
     if action.action == "approved":
-        procurement_users = await db.users.find({"role": "procurement"}, {"_id": 0, "user_id": 1}).to_list(100)
+        procurement_users = await db.users.find(holding("procurement"), {"_id": 0, "user_id": 1}).to_list(100)
         for pu in procurement_users:
             await create_notification(pu["user_id"], f"Material request approved for pricing: {expense['material_name']}")
     else:
@@ -4497,7 +4505,7 @@ async def procurement_price_material(expense_id: str, quotes: List[VendorQuoteIn
     )
     
     # Notify Accounts
-    accounts_users = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(100)
+    accounts_users = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(100)
     for au in accounts_users:
         await create_notification(au["user_id"], f"Material expense ready for approval: {expense['material_name']} - ₹{final_amount}")
     
@@ -4567,12 +4575,11 @@ async def get_labour_expenses(
         query["status"] = status
     
     # Role-based filtering
-    if user.role == UserRole.SITE_ENGINEER:
-        query["requested_by"] = user.user_id
-    elif user.role == UserRole.PLANNING:
-        query["status"] = {"$in": ["requested", "planning_approved", "planning_rejected"]}
-    elif user.role == UserRole.ACCOUNTANT:
-        query["status"] = {"$in": ["planning_approved", "accounts_approved", "accounts_rejected"]}
+    _apply_expense_views(query, user, {
+        UserRole.SITE_ENGINEER: {"requested_by": user.user_id},
+        UserRole.PLANNING: {"status": {"$in": ["requested", "planning_approved", "planning_rejected"]}},
+        UserRole.ACCOUNTANT: {"status": {"$in": ["planning_approved", "accounts_approved", "accounts_rejected"]}},
+    })
     
     expenses = await db.labour_expenses.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
     
@@ -4621,7 +4628,7 @@ async def create_labour_expense(expense_input: LabourExpenseCreate, user: User =
     })
     
     # Notify Planning
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(100)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(100)
     for pu in planning_users:
         await create_notification(pu["user_id"], f"New labour expense: {expense.labour_type} - ₹{total_amount}")
     
@@ -4658,7 +4665,7 @@ async def planning_approve_labour(expense_id: str, action: ApprovalAction, user:
     )
     
     if action.action == "approved":
-        accounts_users = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(100)
+        accounts_users = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(100)
         for au in accounts_users:
             await create_notification(au["user_id"], f"Labour expense for approval: {expense['labour_type']}")
     
@@ -4720,7 +4727,7 @@ async def get_vendor_service_expenses(
     if status:
         query["status"] = status
     
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER):
         query["requested_by"] = user.user_id
     
     expenses = await db.vendor_service_expenses.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
@@ -4765,7 +4772,7 @@ async def create_vendor_service_expense(expense_input: VendorServiceExpenseCreat
     })
     
     # Notify Planning
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(100)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(100)
     for pu in planning_users:
         await create_notification(pu["user_id"], f"New vendor expense: {expense.vendor_name} - ₹{expense.amount}")
     
@@ -4802,7 +4809,7 @@ async def planning_approve_vendor_service(expense_id: str, action: ApprovalActio
     )
     
     if action.action == "approved":
-        accounts_users = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(100)
+        accounts_users = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(100)
         for au in accounts_users:
             await create_notification(au["user_id"], f"Vendor expense for approval: {expense['vendor_name']}")
     
@@ -5182,8 +5189,7 @@ async def update_workflow_settings(payload: dict, user: User = Depends(get_curre
     already-authenticated session can't flip the whole flow silently. The
     UI surfaces a password dialog before sending the PATCH.
     """
-    role_val = getattr(user.role, 'value', user.role)
-    if role_val not in ("super_admin", "super_architect"):
+    if user.role not in ("super_admin", "super_architect"):
         raise HTTPException(status_code=403, detail="Only Super Admin / Super Architect can change workflow")
     flow = payload.get("wo_stage_flow")
     if flow not in ("se_request", "planning_open"):
@@ -5226,8 +5232,7 @@ async def update_dlr_date_mode(payload: dict, user: User = Depends(get_current_u
     """Persist the DLR Date Module mode. Restricted to Super Admin / Super
     Architect. Password gate prevents accidental flips from an authenticated session.
     """
-    role_val = getattr(user.role, 'value', user.role)
-    if role_val not in ("super_admin", "super_architect"):
+    if user.role not in ("super_admin", "super_architect"):
         raise HTTPException(status_code=403, detail="Only Super Admin / Super Architect can change DLR mode")
     mode = (payload.get("mode") or "").strip()
     if mode not in ("ontime", "custom"):
@@ -5895,6 +5900,7 @@ class UserUpdate(BaseModel):
     role: Optional[str] = None
     department: Optional[str] = None
     is_active: Optional[bool] = None
+    extra_roles: Optional[List[str]] = None
 
 
 @router.get("/users/{user_id}")
@@ -5928,6 +5934,10 @@ async def update_user(
         user_input = UserUpdate(name=user_input.name, phone=user_input.phone)
     
     update_data = {k: v for k, v in user_input.model_dump().items() if v is not None}
+    if "extra_roles" in update_data:
+        update_data["extra_roles"] = check_extra_roles(update_data.get("role") or target_user.get("role"), update_data["extra_roles"])
+    elif "role" in update_data:
+        update_data["extra_roles"] = clean_extra_roles(update_data["role"], target_user.get("extra_roles"))
     if update_data:
         update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
         await db.users.update_one({"user_id": user_id}, {"$set": update_data})
@@ -5964,7 +5974,7 @@ async def get_users_by_role(role: str, current_user: User = Depends(get_current_
     if current_user.role not in [UserRole.SUPER_ADMIN, UserRole.PLANNING, UserRole.PLANNING_PERSON, UserRole.PROJECT_MANAGER]:
         raise HTTPException(status_code=403, detail="Permission denied")
     
-    users = await db.users.find({"role": role, "is_active": {"$ne": False}}, {"_id": 0, "password_hash": 0}).to_list(1000)
+    users = await db.users.find({**holding(role), "is_active": {"$ne": False}}, {"_id": 0, "password_hash": 0}).to_list(1000)
     return users
 
 
@@ -8149,7 +8159,7 @@ async def reject_material_expense(expense_id: str, payload: LegacyRejectPayload 
             )
             parent_synced = upd.modified_count > 0
             proc_users = await db.users.find(
-                {"role": {"$in": ["procurement", "super_admin"]}, "is_active": {"$ne": False}},
+                {**holding(["procurement", "super_admin"]), "is_active": {"$ne": False}},
                 {"_id": 0, "user_id": 1},
             ).to_list(50)
             verb = "re-assignment (New Request)" if pre_verification else "re-verification"
@@ -8237,7 +8247,7 @@ async def reopen_material_expense_to_procurement(expense_id: str, user: User = D
     # source_request_id and rewrites it to pending_accounts_approval once
     # Procurement re-forwards, same as any other re-verification.
     proc_users = await db.users.find(
-        {"role": {"$in": ["procurement", "super_admin"]}, "is_active": {"$ne": False}},
+        {**holding(["procurement", "super_admin"]), "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for p in proc_users:

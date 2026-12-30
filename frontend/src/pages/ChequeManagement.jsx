@@ -34,6 +34,7 @@ import {
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -100,7 +101,7 @@ export default function ChequeManagement() {
         axios.get(`${API}/projects`)
       ]);
       
-      if (!['accountant', 'super_admin'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['accountant', 'super_admin'])) {
         toast.error('Access denied.');
         window.location.href = '/dashboard';
         return;

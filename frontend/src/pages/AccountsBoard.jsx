@@ -82,6 +82,7 @@ import AccountantCreditSettlements from '../components/AccountantCreditSettlemen
 import IssueCashDialog from '../components/IssueCashDialog';
 import DailyClosingDialog from '../components/DailyClosingDialog';
 import { MODE_DOT, accountLabel, addedAccounts, addedModeFor, usePaymentModes } from '../lib/paymentModes';
+import { hasRole, heldRoles } from '@/lib/roles';
 // Feb 20 2026 — `LabourAdvanceQueue` card removed from the Accountant
 // approvals Labour tab; import dropped.
 
@@ -1445,11 +1446,11 @@ function IndirectExpenseSection({ userRole }) {
   };
 
   const getCategoryLabel = (v) => categories.find(c => c.value === v)?.label || v;
-  const canCreate = ['accountant', 'super_admin'].includes(userRole);
-  const canApprove = ['super_admin', 'general_manager'].includes(userRole);
-  const canConfirm = ['accountant', 'super_admin'].includes(userRole);
-  const canDelete = ['accountant', 'super_admin'].includes(userRole);
-  const canEditPct = userRole === 'super_admin';
+  const canCreate = hasRole(userRole, ['accountant', 'super_admin']);
+  const canApprove = hasRole(userRole, ['super_admin', 'general_manager']);
+  const canConfirm = hasRole(userRole, ['accountant', 'super_admin']);
+  const canDelete = hasRole(userRole, ['accountant', 'super_admin']);
+  const canEditPct = hasRole(userRole, 'super_admin');
 
   const handleSavePct = async () => {
     const val = parseFloat(pctInput);
@@ -2247,7 +2248,7 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
     return <PettyCashManagement onBack={() => setDrilldown(null)} />;
   }
   if (drilldown?.type === 'category') {
-    const allowAcctActions = userRole === 'accountant' || userRole === 'super_admin';
+    const allowAcctActions = hasRole(userRole, ['accountant', 'super_admin']);
     // Income drilldown (Overall Income card) renders with green styling and
     // calls the income deletion handler so the same DrilldownView component
     // is reused for both income & expense rows.
@@ -2269,7 +2270,7 @@ function CashbookTab({ overview, projects, userRole, onRefresh }) {
     />;
   }
   if (drilldown?.type === 'mode') {
-    const allowAcctActions = userRole === 'accountant' || userRole === 'super_admin';
+    const allowAcctActions = hasRole(userRole, ['accountant', 'super_admin']);
     return (
       <ModeDrilldownView
         label={drilldown.label}
@@ -6403,7 +6404,7 @@ export default function AccountsBoard() {
         axios.get(`${API}/accountant/overview`),
         axios.get(`${API}/projects`).catch(() => ({ data: [] })),
       ]);
-      if (!['accountant', 'super_admin'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['accountant', 'super_admin'])) {
         toast.error('Access denied - Accountant only');
         window.location.href = '/dashboard';
         return;
@@ -6478,7 +6479,7 @@ export default function AccountsBoard() {
       <main className="max-w-[1400px] mx-auto px-3 md:px-6 pt-3 pb-4">
         <Tabs value={mainTab} onValueChange={setMainTab}>
           <TabsContent value="cashbook">
-            <CashbookTab overview={overview} projects={projects} userRole={user?.role} onRefresh={() => fetchAll(false)} />
+            <CashbookTab overview={overview} projects={projects} userRole={heldRoles(user)} onRefresh={() => fetchAll(false)} />
           </TabsContent>
 
           <TabsContent value="approvals">

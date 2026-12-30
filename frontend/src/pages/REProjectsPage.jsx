@@ -23,6 +23,7 @@ import { SortableList, SortableTableRow, DragHandle } from '../components/Sortab
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
 import { UnitSelect } from '../components/UnitSelect';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -344,7 +345,7 @@ export default function REProjectsPage({ embedded = false }) {
   // Feb 28 2026 — planning_person role must also be able to Edit /
   // Start Work / Submit / Delete REs. Without this, the Planning Person
   // logged in via /planning-board sees the cards but no action buttons.
-  const canEdit = ['planning', 'planning_person', 'super_admin', 'general_manager'].includes(user?.role);
+  const canEdit = hasRole(user, ['planning', 'planning_person', 'super_admin', 'general_manager']);
   const canApprove = ['general_manager', 'super_admin'].includes(user?.role);
   const canDelete = canEdit; // Same roles can delete
   const [changeLogs, setChangeLogs] = useState([]);

@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Pencil, Eye, ShieldCheck, RefreshCw, X } from 'lucide-react';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -54,7 +55,7 @@ export default function ProjectModulePanel() {
     const q = search.trim().toLowerCase();
     return users.filter(u => {
       const matchesQ = !q || (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q);
-      const matchesRole = roleFilter === 'all' || u.role === roleFilter;
+      const matchesRole = roleFilter === 'all' || hasRole(u, roleFilter);
       return matchesQ && matchesRole;
     });
   }, [users, search, roleFilter]);

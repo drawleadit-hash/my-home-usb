@@ -19,6 +19,7 @@ import secrets
 from bson import ObjectId
 
 from core.database import db, fs
+from core.roles import clean_extra_roles, holding
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
 from core.lead_rules import check_cheque_details, check_payment_dates, deal_block_reason
@@ -726,7 +727,7 @@ async def accountant_verify_advance(project_id: str, data: AccountantVerifyInput
     # Notify Planning Head + Planning Persons about the newly arrived project
     try:
         planning_recipients = await db.users.find(
-            {"role": {"$in": ["planning", "planning_person", "super_admin"]}, "is_active": {"$ne": False}},
+            {**holding(["planning", "planning_person", "super_admin"]), "is_active": {"$ne": False}},
             {"_id": 0, "user_id": 1},
         ).to_list(100)
         for pu in planning_recipients:
@@ -802,7 +803,7 @@ async def send_project_to_planning(project_id: str, user: User = Depends(get_cur
 
     # Notify planning users about the newly arrived project
     try:
-        planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(100)
+        planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(100)
         for pu in planning_users:
             await create_notification(pu["user_id"], f"New project from CRE: {project.get('name')}")
     except Exception:
@@ -995,7 +996,7 @@ async def cro_create_project(project_input: CREProjectCreateInput, user: User = 
         await db.project_materials.insert_one(project_material)
     
     # Notify planning department
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(100)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(100)
     for pu in planning_users:
         await create_notification(pu["user_id"], f"New project created by CRO: {project.name}")
     
@@ -1031,7 +1032,7 @@ async def cro_submit_project(project_id: str, user: User = Depends(get_current_u
     )
     
     # Notify accountants
-    accountants = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(100)
+    accountants = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(100)
     for acc in accountants:
         await create_notification(acc["user_id"], f"New payment to verify: {project.get('name')} - ₹{project.get('advance_amount', 0):,.0f}")
     
@@ -1060,7 +1061,7 @@ async def cro_submit_to_planning(project_id: str, user: User = Depends(get_curre
     )
     
     # Notify planning
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(100)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(100)
     for pu in planning_users:
         await create_notification(pu["user_id"], f"New project for review: {project.get('name')}")
     
@@ -1150,7 +1151,7 @@ async def collect_payment(project_id: str, milestone_id: str, payment_details: d
     )
     
     # Notify accountant for approval
-    accountants = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(10)
+    accountants = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(10)
     for acc in accountants:
         await create_notification(acc["user_id"], f"Payment collected for {project.get('name')} - needs approval")
     
@@ -1351,7 +1352,7 @@ async def create_project_request_re(project_input: dict, user: User = Depends(ge
     await db.projects.insert_one(project)
     
     # Notify planning team
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(10)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(10)
     for pu in planning_users:
         await create_notification(
             pu["user_id"],
@@ -1571,7 +1572,7 @@ async def get_planning_projects_filtered(
         query[date_field] = {"$gte": f"{year}-01-01T00:00:00", "$lt": f"{year + 1}-01-01T00:00:00"}
 
     # Planning Person scoping & filter
-    if user.role == UserRole.PLANNING_PERSON:
+    if user.limited_to(UserRole.PLANNING_PERSON, wider=[UserRole.PLANNING, UserRole.DRAWLEAD_MARKETING]):
         # Hard scope — Planning Person only sees their own assigned projects
         query["assigned_planning_person_id"] = user.user_id
     elif planning_person_id:
@@ -2534,7 +2535,7 @@ async def request_payment_for_schedule_entry(entry_id: str, user: User = Depends
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Payment stage not found")
     
-    cre_users = await db.users.find({"role": "cre"}, {"_id": 0}).to_list(50)
+    cre_users = await db.users.find(holding("cre"), {"_id": 0}).to_list(50)
     project = await db.projects.find_one({"project_id": entry["project_id"]}, {"_id": 0, "name": 1})
     pname = project.get("name", "Unknown") if project else "Unknown"
     for c in cre_users:
@@ -2641,7 +2642,7 @@ async def final_approve_project(project_id: str, user: User = Depends(get_curren
     )
     
     # Notify Planning and CRO (in-app)
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(10)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(10)
     for u in planning_users:
         await create_notification(u["user_id"], f"Project approved for execution: {project.get('name')}")
     
@@ -2681,7 +2682,7 @@ async def reject_project(project_id: str, reason: str, user: User = Depends(get_
     )
     
     # Notify Planning
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(10)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(10)
     for u in planning_users:
         await create_notification(u["user_id"], f"Project rejected: {project.get('name')} - Reason: {reason}")
     
@@ -3152,7 +3153,7 @@ async def get_work_orders(
     query = {}
     
     # Site engineers only see their assigned work orders
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER, wider=[UserRole.PLANNING, UserRole.PLANNING_PERSON]):
         query["assigned_to"] = user.user_id
     elif assigned_to:
         query["assigned_to"] = assigned_to
@@ -3370,7 +3371,7 @@ async def assign_work_order(work_order_id: str, site_engineer_id: str, user: Use
         raise HTTPException(status_code=403, detail="Only Planning can assign work orders")
     
     # Get site engineer details
-    engineer = await db.users.find_one({"user_id": site_engineer_id, "role": "site_engineer"}, {"_id": 0})
+    engineer = await db.users.find_one({"user_id": site_engineer_id, **holding("site_engineer")}, {"_id": 0})
     if not engineer:
         raise HTTPException(status_code=404, detail="Site engineer not found")
     
@@ -3470,7 +3471,7 @@ async def request_stage_payment(work_order_id: str, stage_id: str, remarks: Opti
     )
     
     # Notify Planning
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(10)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(10)
     for pu in planning_users:
         await create_notification(
             pu["user_id"],
@@ -3507,7 +3508,7 @@ async def approve_stage_payment(work_order_id: str, stage_id: str, user: User = 
     )
     
     # Notify Accountant
-    accountants = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(10)
+    accountants = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(10)
     for acc in accountants:
         await create_notification(
             acc["user_id"],
@@ -4907,7 +4908,7 @@ async def get_all_users_for_hr(role: Optional[str] = None, user: User = Depends(
 
     query: Dict[str, Any] = {}
     if role:
-        query["role"] = role
+        query.update(holding(role))
     users = await db.users.find(query, {"_id": 0, "password_hash": 0}).sort("name", 1).to_list(500)
     
     # Batch fetch all staff records with linked_user_id in one query
@@ -4938,7 +4939,7 @@ async def update_user_role(user_id: str, updates: dict, user: User = Depends(get
         raise HTTPException(status_code=403, detail="Only Super Admin or HR can edit users")
 
     # Look up target user once for HR guard rails
-    target = await db.users.find_one({"user_id": user_id}, {"_id": 0, "role": 1})
+    target = await db.users.find_one({"user_id": user_id}, {"_id": 0, "role": 1, "extra_roles": 1})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -4952,6 +4953,7 @@ async def update_user_role(user_id: str, updates: dict, user: User = Depends(get
     allowed = {}
     if "role" in updates:
         allowed["role"] = updates["role"]
+        allowed["extra_roles"] = clean_extra_roles(updates["role"], target.get("extra_roles"))
     if "is_active" in updates:
         allowed["is_active"] = updates["is_active"]
     if "name" in updates:

@@ -84,6 +84,7 @@ import LabourContractorPaymentSummary from '../components/LabourContractorPaymen
 
 import { UnitSelect } from '../components/UnitSelect';
 import { PaymentStageDetailDialog } from '../components/PaymentStageDetailDialog';
+import { hasRole, limitedTo } from '@/lib/roles';
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
@@ -442,7 +443,7 @@ export default function PlanningBoard({ embedded = false }) {
     try {
       if (showLoader) setLoading(true);
       const userRes = await axios.get(`${API}/auth/me`);
-      if (!['planning', 'planning_person', 'super_admin', 'general_manager'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['planning', 'planning_person', 'super_admin', 'general_manager'])) {
         toast.error('Access denied'); window.location.href = '/dashboard'; return;
       }
       setUser(userRes.data);
@@ -465,7 +466,7 @@ export default function PlanningBoard({ embedded = false }) {
       if (newCRERes.status === 'fulfilled') setNewProjectsFromCRE(newCRERes.value.data || []);
       if (ppRes.status === 'fulfilled') {
         const list = Array.isArray(ppRes.value.data) ? ppRes.value.data : (ppRes.value.data?.users || []);
-        setPlanningPersons(list.filter(u => u.is_active !== false && u.role === 'planning_person'));
+        setPlanningPersons(list.filter(u => u.is_active !== false && hasRole(u, 'planning_person')));
       }
       if (teamRes.status === 'fulfilled') {
         setAllTeamUsers(Array.isArray(teamRes.value.data) ? teamRes.value.data : []);
@@ -1091,7 +1092,7 @@ export default function PlanningBoard({ embedded = false }) {
   // Only Planning, Planning Head and Super Admin can edit the locked price.
   // Everyone else (incl. CRE, Sales, Site Engineer) sees a read-only price
   // with a lock icon — matching the "Price locked by Planning Department" rule.
-  const canEditPackagePrice = ['planning', 'planning_head', 'planning_person', 'super_admin'].includes(user?.role);
+  const canEditPackagePrice = hasRole(user, ['planning', 'planning_head', 'planning_person', 'super_admin']);
 
   const removePackageMaterialItem = (idx) => {
     setPackageForm(f => ({ ...f, material_items: f.material_items.filter((_, i) => i !== idx) }));
@@ -1336,7 +1337,7 @@ export default function PlanningBoard({ embedded = false }) {
                 { key: 'rough_estimates', label: 'Rough Estimates', badge: reNewCount },
                 { key: 'payment_schedule', label: 'Payment Schedule' },
                 { key: 'dlr_dpr', label: 'DLR & DPR' },
-              ].filter(tab => !tab.gated || tab.gated.includes(user?.role)).map(tab => (
+              ].filter(tab => !tab.gated || hasRole(user, tab.gated)).map(tab => (
                 <button
                   key={tab.key}
                   onClick={() => handleDashSubTabChange(tab.key)}
@@ -1437,7 +1438,7 @@ export default function PlanningBoard({ embedded = false }) {
 
                   <div className="ml-auto flex items-center gap-2 flex-wrap">
                     {/* Planning Team filter — keeps Planning Head's existing team-wise slicing */}
-                    {user?.role !== 'planning_person' && (
+                    {!limitedTo(user, 'planning_person', ['planning']) && (
                       <>
                         <Select value={planningPersonFilter} onValueChange={setPlanningPersonFilter}>
                           <SelectTrigger className="h-8 w-44 text-xs" data-testid="planning-person-filter">
@@ -1671,7 +1672,7 @@ export default function PlanningBoard({ embedded = false }) {
                               </td>
                               {projectSubTab !== 'archived' && (
                                 <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                                  {user?.role === 'planning_person' ? (
+                                  {limitedTo(user, 'planning_person', ['planning']) ? (
                                     <span className="text-xs font-medium text-gray-700">{p.assigned_planning_person_name || '—'}</span>
                                   ) : (
                                     <Select
@@ -1768,7 +1769,7 @@ export default function PlanningBoard({ embedded = false }) {
                                       >
                                         ↩ Restore
                                       </Button>
-                                      {(user?.role === 'planning' || user?.role === 'super_admin') && (
+                                      {(hasRole(user, ['planning', 'super_admin'])) && (
                                         <Button
                                           size="sm"
                                           variant="ghost"
@@ -1799,7 +1800,7 @@ export default function PlanningBoard({ embedded = false }) {
             )}
 
             {/* ---- Dashboard > Approvals (Internal | Client) ---- */}
-            {dashSubTab === 'approvals' && ['planning', 'super_admin'].includes(user?.role) && (
+            {dashSubTab === 'approvals' && hasRole(user, ['planning', 'super_admin']) && (
               <PlanningApprovalsTabs onCountChange={setFeApprovalsCount} />
             )}
 
@@ -2117,7 +2118,7 @@ export default function PlanningBoard({ embedded = false }) {
                     <CardHeader className="pb-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <CardTitle className="text-base">DLR & DPR — {user?.role === 'planning_person' ? 'My Projects' : 'All Projects'}</CardTitle>
+                          <CardTitle className="text-base">DLR & DPR — {limitedTo(user, 'planning_person', ['planning']) ? 'My Projects' : 'All Projects'}</CardTitle>
                           <p className="text-xs text-gray-500 mt-0.5">One line per DLR — works count, amount, and stage for the selected date range.</p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -2249,7 +2250,7 @@ export default function PlanningBoard({ embedded = false }) {
                     <CardHeader className="pb-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <CardTitle className="text-base flex items-center gap-2"><Package className="h-5 w-5 text-primary" /> Inventory — {user?.role === 'planning_person' ? 'My Projects' : 'All Projects'}</CardTitle>
+                          <CardTitle className="text-base flex items-center gap-2"><Package className="h-5 w-5 text-primary" /> Inventory — {limitedTo(user, 'planning_person', ['planning']) ? 'My Projects' : 'All Projects'}</CardTitle>
                           <p className="text-xs text-gray-500 mt-0.5">Project-wise current stock, unit rate, plus stock-in and stock-out for the selected date range.</p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

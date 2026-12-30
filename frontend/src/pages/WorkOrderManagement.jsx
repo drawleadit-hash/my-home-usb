@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -95,7 +96,7 @@ export default function WorkOrderManagement() {
         axios.get(`${API}/materials`).catch(() => ({ data: [] }))
       ]);
       
-      if (!['planning', 'super_admin'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['planning', 'super_admin'])) {
         toast.error('Access denied');
         window.location.href = '/dashboard';
         return;

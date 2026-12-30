@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import axios from 'axios';
+import { hasRole, heldRoles } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -93,7 +94,7 @@ export default function WorkOrderTab({ projectId, quickAttPopup, onQuickAttClose
     (async () => {
       try {
         const me = await axios.get(`${API}/auth/me`);
-        setCurrentUserRole(me.data?.role || '');
+        setCurrentUserRole(heldRoles(me.data));
       } catch { setCurrentUserRole(''); }
     })();
   }, []);
@@ -460,7 +461,7 @@ export default function WorkOrderTab({ projectId, quickAttPopup, onQuickAttClose
                                 {/* Actions */}
                                 <div className="flex gap-2 flex-wrap">
                                   {/* Planning: Request Advance (Planning → PM → GM → Accountant) */}
-                                  {currentUserRole === 'planning' || currentUserRole === 'super_admin' ? (
+                                  {hasRole(currentUserRole, ['planning', 'super_admin']) ? (
                                     <Button
                                       size="sm"
                                       variant="outline"

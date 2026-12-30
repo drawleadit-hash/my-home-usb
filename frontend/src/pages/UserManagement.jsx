@@ -9,10 +9,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
+import { MAX_EXTRA_ROLES, SINGLE_ROLES, hasRole, heldRoles } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -23,12 +25,25 @@ const ROLES = [
   { value: 'cre', label: 'CRE', color: 'bg-pink-100 text-pink-800', description: 'Client relations & payments' },
   { value: 'accountant', label: 'Accountant', color: 'bg-amber-50 text-amber-800', description: 'Approvals & expenses' },
   { value: 'project_manager', label: 'Project Manager', color: 'bg-green-100 text-green-800', description: 'Projects & work orders' },
-  { value: 'planning', label: 'Planning', color: 'bg-yellow-100 text-yellow-800', description: 'BOQ & planning' },
+  { value: 'associate_pm', label: 'Associate PM', color: 'bg-green-50 text-green-700', description: 'Petty cash approvals' },
+  { value: 'planning', label: 'Planning Head', color: 'bg-yellow-100 text-yellow-800', description: 'BOQ & planning, all projects' },
+  { value: 'planning_person', label: 'Planning Person', color: 'bg-yellow-50 text-yellow-700', description: 'Planning for assigned projects' },
   { value: 'procurement', label: 'Procurement', color: 'bg-purple-100 text-purple-800', description: 'Vendors & POs' },
+  { value: 'sr_site_engineer', label: 'Sr. Site Engineer', color: 'bg-orange-50 text-orange-700', description: 'Supervises site work' },
   { value: 'site_engineer', label: 'Site Engineer', color: 'bg-orange-100 text-orange-800', description: 'Site receipts' },
+  { value: 'quality_check', label: 'Quality Check', color: 'bg-lime-100 text-lime-800', description: 'Stage quality checks' },
+  { value: 'pre_sales', label: 'Pre-Sales', color: 'bg-sky-50 text-sky-700', description: 'New leads' },
+  { value: 'sales', label: 'Sales', color: 'bg-sky-100 text-sky-800', description: 'Sales leads & deals' },
+  { value: 'marketing_head', label: 'Marketing Head', color: 'bg-fuchsia-100 text-fuchsia-800', description: 'User App content & packages' },
+  { value: 'drawlead_marketing', label: 'Drawlead Marketing', color: 'bg-fuchsia-50 text-fuchsia-700', description: 'Project photos, read-only' },
+  { value: 'architect', label: 'Architect', color: 'bg-cyan-100 text-cyan-800', description: 'Drawings & design' },
+  { value: 'super_architect', label: 'Super Architect', color: 'bg-cyan-50 text-cyan-700', description: 'Workflow setup' },
+  { value: 'hr', label: 'HR', color: 'bg-rose-100 text-rose-800', description: 'Staff, attendance & payroll' },
   { value: 'vendor', label: 'Vendor', color: 'bg-gray-100 text-gray-800', description: 'Vendor portal' },
   { value: 'client', label: 'Client', color: 'bg-teal-100 text-teal-800', description: 'Read-only portal' }
 ];
+
+const EXTRA_ROLE_OPTIONS = ROLES.filter(r => !SINGLE_ROLES.includes(r.value));
 
 const DEPARTMENTS = [
   'Administration',
@@ -56,6 +71,7 @@ export default function UserManagement() {
     email: '',
     name: '',
     role: 'client',
+    extra_roles: [],
     phone: '',
     department: ''
   });
@@ -97,6 +113,7 @@ export default function UserManagement() {
         email: userToEdit.email,
         name: userToEdit.name,
         role: userToEdit.role,
+        extra_roles: userToEdit.extra_roles || [],
         phone: userToEdit.phone || '',
         department: userToEdit.department || ''
       });
@@ -106,6 +123,7 @@ export default function UserManagement() {
         email: '',
         name: '',
         role: 'client',
+        extra_roles: [],
         phone: '',
         department: ''
       });
@@ -122,6 +140,7 @@ export default function UserManagement() {
           name: formData.name,
           phone: formData.phone || null,
           role: formData.role,
+          extra_roles: formData.extra_roles,
           department: formData.department || null
         });
         toast.success('User updated successfully');
@@ -130,7 +149,8 @@ export default function UserManagement() {
         const res = await axios.post(`${API}/auth/invite-user`, {
           email: formData.email.toLowerCase(),
           name: formData.name || null,
-          role: formData.role
+          role: formData.role,
+          extra_roles: formData.extra_roles
         });
         if (res.data.email_sent) {
           toast.success('Invitation email sent successfully!');
@@ -155,6 +175,22 @@ export default function UserManagement() {
     }
   };
 
+  // The main role is never also an extra one, and some roles stand alone.
+  const handleMainRoleChange = (role) => {
+    setFormData(prev => ({
+      ...prev,
+      role,
+      extra_roles: SINGLE_ROLES.includes(role) ? [] : prev.extra_roles.filter(r => r !== role),
+    }));
+  };
+
+  const toggleExtraRole = (role, checked) => {
+    setFormData(prev => ({
+      ...prev,
+      extra_roles: checked ? [...prev.extra_roles, role] : prev.extra_roles.filter(r => r !== role),
+    }));
+  };
+
   const getRoleInfo = (role) => {
     return ROLES.find(r => r.value === role) || { label: role, color: 'bg-gray-100 text-gray-800' };
   };
@@ -162,7 +198,7 @@ export default function UserManagement() {
   const filteredUsers = users.filter(u => {
     const matchesSearch = u.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           u.email?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesRole = filterRole === 'all' || u.role === filterRole;
+    const matchesRole = filterRole === 'all' || hasRole(u, filterRole);
     let matchesCategory = true;
     if (categoryFilter === 'admin') matchesCategory = u.role === 'super_admin';
     else if (categoryFilter === 'staff') matchesCategory = !['client', 'vendor', 'super_admin'].includes(u.role);
@@ -180,6 +216,8 @@ export default function UserManagement() {
   }
 
   const canManageUsers = user.role === 'super_admin';
+  const canHaveExtraRoles = !SINGLE_ROLES.includes(formData.role);
+  const extraRolesFull = formData.extra_roles.length >= MAX_EXTRA_ROLES;
 
   // Stats
   const adminCount = users.filter(u => u.role === 'super_admin').length;
@@ -204,7 +242,7 @@ export default function UserManagement() {
                   <Plus className="h-4 w-4" />Add User
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-md">
+              <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle className="text-base sm:text-lg">{editingUser ? 'Edit User' : 'Add New User'}</DialogTitle>
                   <DialogDescription className="text-xs sm:text-sm">
@@ -238,13 +276,13 @@ export default function UserManagement() {
                     />
                   </div>
                   <div>
-                    <Label>Role *</Label>
+                    <Label>Main Role *</Label>
                     <Select
                       value={formData.role}
-                      onValueChange={(v) => setFormData({...formData, role: v})}
+                      onValueChange={handleMainRoleChange}
                     >
                       <SelectTrigger data-testid="user-role-select">
-                        <SelectValue />
+                        <SelectValue>{getRoleInfo(formData.role).label}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {ROLES.map(role => (
@@ -257,6 +295,42 @@ export default function UserManagement() {
                         ))}
                       </SelectContent>
                     </Select>
+                  </div>
+                  <div data-testid="extra-roles">
+                    <div className="flex items-center justify-between">
+                      <Label>Extra Roles</Label>
+                      {canHaveExtraRoles && (
+                        <span className="text-xs text-gray-500" data-testid="extra-roles-count">{formData.extra_roles.length} of {MAX_EXTRA_ROLES} selected</span>
+                      )}
+                    </div>
+                    {canHaveExtraRoles ? (
+                      <>
+                        <div className="mt-1 grid max-h-44 grid-cols-2 gap-x-3 overflow-y-auto rounded-xl border border-input px-3 py-2">
+                          {EXTRA_ROLE_OPTIONS.filter(r => r.value !== formData.role).map(role => {
+                            const checked = formData.extra_roles.includes(role.value);
+                            const disabled = !checked && extraRolesFull;
+                            return (
+                              <label
+                                key={role.value}
+                                title={role.description}
+                                className={`flex items-center gap-2 py-1.5 text-sm ${disabled ? 'cursor-not-allowed text-gray-400' : 'cursor-pointer'}`}
+                              >
+                                <Checkbox
+                                  data-testid={`extra-role-${role.value}`}
+                                  checked={checked}
+                                  disabled={disabled}
+                                  onCheckedChange={(on) => toggleExtraRole(role.value, on === true)}
+                                />
+                                {role.label}
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <p className="text-xs text-gray-500 mt-1">They get the menus and permissions of every role together. The main role decides their home page.</p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-gray-500 mt-1">{getRoleInfo(formData.role).label} cannot be combined with other roles.</p>
+                    )}
                   </div>
                   <div>
                     <Label>Department</Label>
@@ -341,7 +415,6 @@ export default function UserManagement() {
                 <div className="px-4 py-8 text-center text-gray-500 text-sm">No users found</div>
               ) : (
                 filteredUsers.map((u) => {
-                  const roleInfo = getRoleInfo(u.role);
                   return (
                     <div key={u.user_id} data-testid={`user-card-mobile-${u.user_id}`} className="p-4">
                       <div className="flex items-start justify-between mb-2">
@@ -387,10 +460,12 @@ export default function UserManagement() {
                           </div>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 mt-2">
-                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${roleInfo.color}`}>
-                          {roleInfo.label}
-                        </span>
+                      <div className="flex flex-wrap items-center gap-2 mt-2">
+                        {heldRoles(u).map(getRoleInfo).map(info => (
+                          <span key={info.label} className={`px-2 py-0.5 rounded-full text-xs font-medium ${info.color}`}>
+                            {info.label}
+                          </span>
+                        ))}
                         {u.department && <span className="text-xs text-gray-500">{u.department}</span>}
                       </div>
                     </div>
@@ -424,7 +499,6 @@ export default function UserManagement() {
                     </tr>
                   ) : (
                     filteredUsers.map((u) => {
-                      const roleInfo = getRoleInfo(u.role);
                       return (
                         <tr key={u.user_id} data-testid={`user-row-${u.user_id}`} className="hover:bg-gray-50">
                           <td className="px-6 py-4">
@@ -439,9 +513,13 @@ export default function UserManagement() {
                           </td>
                           <td className="px-6 py-4 text-gray-600">{u.email}</td>
                           <td className="px-6 py-4">
-                            <span className={`px-3 py-1 rounded-full text-xs font-medium ${roleInfo.color}`}>
-                              {roleInfo.label}
-                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {heldRoles(u).map(getRoleInfo).map(info => (
+                                <span key={info.label} className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap ${info.color}`}>
+                                  {info.label}
+                                </span>
+                              ))}
+                            </div>
                           </td>
                           <td className="px-6 py-4 text-gray-600">{u.department || '-'}</td>
                           <td className="px-6 py-4 text-gray-600">{u.phone || '-'}</td>

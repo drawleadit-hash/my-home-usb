@@ -20,6 +20,7 @@ import json
 import re
 
 from core.database import db, fs
+from core.roles import holding, roles_of
 from bson import ObjectId as _ObjectId
 from core.deps import get_current_user, create_notification, create_audit_log
 from core.models import UserRole, User
@@ -573,7 +574,8 @@ async def get_pre_sales_dashboard(user: User = Depends(get_current_user)):
     
     # Build query - filter by assigned_to for Pre-Sales users (not for Super Admin)
     base_query = {"stage_type": "pre_sales"}
-    if user.role == "pre_sales":
+    own_leads_only = user.limited_to("pre_sales", wider=[UserRole.CRE])
+    if own_leads_only:
         base_query["assigned_to"] = user.user_id
     
     # Get lead counts per stage
@@ -598,8 +600,8 @@ async def get_pre_sales_dashboard(user: User = Depends(get_current_user)):
         "total_leads": total_leads,
         "recent_leads": recent_leads,
         "source_breakdown": {s["_id"]: s["count"] for s in source_counts},
-        "is_filtered": user.role == "pre_sales",
-        "user_name": user.name if user.role == "pre_sales" else None
+        "is_filtered": own_leads_only,
+        "user_name": user.name if own_leads_only else None
     }
 
 
@@ -643,7 +645,7 @@ async def get_pre_sales_leads(
             if not pre_sales_team:
                 # Fallback: get all pre_sales users
                 ps_users = await db.users.find(
-                    {"role": "pre_sales", "is_active": {"$ne": False}},
+                    {**holding("pre_sales"), "is_active": {"$ne": False}},
                     {"_id": 0, "user_id": 1}
                 ).to_list(50)
                 pre_sales_team = [u["user_id"] for u in ps_users]
@@ -697,7 +699,7 @@ async def get_pre_sales_leads(
                 }
             }
         }
-        if user.role == "pre_sales":
+        if user.limited_to("pre_sales", wider=[UserRole.CRE]):
             followup_query["assigned_to"] = user.user_id
         
         due_leads = await db.leads.find(followup_query, {"_id": 0, "lead_id": 1, "current_stage_id": 1}).to_list(500)
@@ -728,7 +730,7 @@ async def get_pre_sales_leads(
     query = {"stage_type": "pre_sales"}
     
     # Filter by assigned_to for Pre-Sales users — show ONLY their own leads
-    if user.role == "pre_sales":
+    if user.limited_to("pre_sales", wider=[UserRole.CRE]):
         query["assigned_to"] = user.user_id
     
     if stage_id:
@@ -1786,7 +1788,7 @@ async def resubmit_lead_advance(lead_id: str, data: ResubmitAdvanceRequest, user
     )
 
     # 3. Notify accountants.
-    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
+    accountants = await db.users.find({**holding(UserRole.ACCOUNTANT), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for a in accountants:
         try:
             await db.notifications.insert_one({
@@ -2081,7 +2083,7 @@ class AssignSiteVisitInput(BaseModel):
 async def get_sr_site_engineers(user: User = Depends(get_current_user)):
     """Get list of Senior Site Engineers for assignment"""
     engineers = await db.users.find(
-        {"role": "sr_site_engineer", "is_active": {"$ne": False}},
+        {**holding("sr_site_engineer"), "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1, "name": 1, "email": 1, "phone": 1, "region": 1}
     ).to_list(100)
     return engineers
@@ -2090,7 +2092,7 @@ async def get_sr_site_engineers(user: User = Depends(get_current_user)):
 async def get_all_site_engineers(user: User = Depends(get_current_user)):
     """Get list of all Site Engineers (Sr + Jr)"""
     engineers = await db.users.find(
-        {"role": {"$in": ["sr_site_engineer", "site_engineer"]}, "is_active": {"$ne": False}},
+        {**holding(["sr_site_engineer", "site_engineer"]), "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1, "name": 1, "email": 1, "phone": 1, "role": 1, "region": 1}
     ).to_list(100)
     return engineers
@@ -2152,14 +2154,14 @@ async def _project_site_engineers(project_ids: List[str]) -> Dict[str, Optional[
         u["user_id"]: u
         for u in await db.users.find(
             {"user_id": {"$in": list(user_ids)}},
-            {"_id": 0, "user_id": 1, "name": 1, "phone": 1, "email": 1, "role": 1},
+            {"_id": 0, "user_id": 1, "name": 1, "phone": 1, "email": 1, "role": 1, "extra_roles": 1},
         ).to_list(len(user_ids) or 1)
     }
 
     assigned_se: Dict[str, str] = {}
     for a in assignments:  # newest first, so the first Site Engineer seen wins
         uid = a.get("user_id")
-        if users.get(uid, {}).get("role") == "site_engineer":
+        if roles_of(users.get(uid)) == "site_engineer":
             assigned_se.setdefault(a["project_id"], uid)
 
     result: Dict[str, Optional[dict]] = {}
@@ -2293,7 +2295,7 @@ async def assign_jr_engineer(lead_id: str, jr_engineer_id: str = None, user: Use
         "type": "site_visit_assigned",
         "reference_id": lead_id,
         # Only site engineers have the Site Visits tab; Planning users get the message alone.
-        "link": "/site-engineer?tab=sitevisits" if (eng or {}).get("role") == "site_engineer" else None,
+        "link": "/site-engineer?tab=sitevisits" if roles_of(eng) == "site_engineer" else None,
         "is_read": False,
         "created_at": now
     })
@@ -2306,7 +2308,7 @@ async def get_jr_engineers(user: User = Depends(get_current_user)):
     if user.role not in [UserRole.SR_SITE_ENGINEER, UserRole.SUPER_ADMIN]:
         raise HTTPException(status_code=403, detail="Permission denied")
     engineers = await db.users.find(
-        {"role": {"$in": ["site_engineer", "planning"]}, "is_active": {"$ne": False}},
+        {**holding(["site_engineer", "planning"]), "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1, "name": 1, "phone": 1, "email": 1, "role": 1}
     ).to_list(100)
     return engineers
@@ -2528,8 +2530,7 @@ async def reassign_lead(lead_id: str, data: LeadReassignInput, user: User = Depe
         raise HTTPException(status_code=404, detail="Lead not found")
     
     # Role gate: super_admin, CRE, sales/pre_sales (peer-to-peer) or current owner
-    role_str = user.role if isinstance(user.role, str) else getattr(user.role, "value", str(user.role))
-    if role_str not in ("super_admin", "cre", "sales", "pre_sales") and lead.get("assigned_to") != user.user_id:
+    if user.role not in ("super_admin", "cre", "sales", "pre_sales") and lead.get("assigned_to") != user.user_id:
         raise HTTPException(status_code=403, detail="Not permitted to reassign this lead")
     
     new_owner = await db.users.find_one({"user_id": data.new_owner_user_id}, {"_id": 0})
@@ -2540,7 +2541,7 @@ async def reassign_lead(lead_id: str, data: LeadReassignInput, user: User = Depe
     
     # Stage-type vs role check: pre_sales lead → must go to pre_sales/super_admin/cre,
     # sales lead → must go to sales/super_admin/cre
-    new_owner_role = new_owner.get("role")
+    new_owner_role = roles_of(new_owner)
     if lead.get("stage_type") == "pre_sales" and new_owner_role not in ("pre_sales", "super_admin", "cre"):
         raise HTTPException(status_code=400, detail=f"Target user role '{new_owner_role}' cannot own pre-sales leads")
     if lead.get("stage_type") == "sales" and new_owner_role not in ("sales", "super_admin", "cre"):
@@ -2596,13 +2597,12 @@ async def get_reassign_targets(stage_type: str = "sales", user: User = Depends(g
     so frontends can populate the Reassign dropdown without needing the
     SUPER_ADMIN-only /api/users endpoint.
     """
-    role_str = user.role if isinstance(user.role, str) else getattr(user.role, "value", str(user.role))
-    if role_str not in ("super_admin", "cre", "sales", "pre_sales"):
+    if user.role not in ("super_admin", "cre", "sales", "pre_sales"):
         raise HTTPException(status_code=403, detail="Permission denied")
     
     allowed_roles = ["pre_sales", "super_admin", "cre"] if stage_type == "pre_sales" else ["sales", "super_admin", "cre"]
     users = await db.users.find(
-        {"role": {"$in": allowed_roles}, "is_active": {"$ne": False}},
+        {**holding(allowed_roles), "is_active": {"$ne": False}},
         {"_id": 0, "password_hash": 0}
     ).sort("name", 1).to_list(500)
     # Slim payload — just what the dropdown needs
@@ -2773,7 +2773,8 @@ async def get_sales_dashboard(user: User = Depends(get_current_user)):
 
     # Build query - filter by assigned_to for Sales users (not for Super Admin)
     base_query = {"stage_type": "sales"}
-    if user.role == "sales":
+    own_leads_only = user.limited_to("sales", wider=[UserRole.CRE, UserRole.ACCOUNTANT])
+    if own_leads_only:
         base_query["assigned_to"] = user.user_id
 
     pipeline = [
@@ -2808,8 +2809,8 @@ async def get_sales_dashboard(user: User = Depends(get_current_user)):
         "total_leads": total_leads,
         "recent_leads": recent_leads,
         "re_stats": re_stats,
-        "is_filtered": user.role == "sales",
-        "user_name": user.name if user.role == "sales" else None
+        "is_filtered": own_leads_only,
+        "user_name": user.name if own_leads_only else None
     }
 
 
@@ -2848,7 +2849,8 @@ async def get_sales_leads(
             }
         }
     }
-    if user.role == "sales":
+    own_leads_only = user.limited_to("sales", wider=[UserRole.CRE, UserRole.ACCOUNTANT])
+    if own_leads_only:
         followup_query["assigned_to"] = user.user_id
 
     # Throttle the auto-move scan: run at most once every 60 seconds per user.
@@ -2891,7 +2893,7 @@ async def get_sales_leads(
     query = {"stage_type": "sales"}
     
     # Filter by assigned_to for Sales users — show ONLY their own leads
-    if user.role == "sales":
+    if own_leads_only:
         query["assigned_to"] = user.user_id
     
     if stage_id:
@@ -3535,7 +3537,7 @@ async def update_re_project(re_project_id: str, data: REProjectUpdate, user: Use
             "re_project_id": re_project_id,
             "user_id": user.user_id,
             "user_name": user_doc.get("name", "Unknown") if user_doc else "Unknown",
-            "user_role": user.role,
+            "user_role": user.role.value,
             "changes": changes,
             "timestamp": datetime.now(timezone.utc).isoformat()
         }
@@ -4096,8 +4098,8 @@ async def get_distribution_settings():
     settings = await db.lead_distribution_settings.find_one({}, {"_id": 0})
     if not settings:
         # Initialize with existing pre_sales and sales users
-        pre_sales_users = await db.users.find({"role": "pre_sales"}, {"_id": 0, "user_id": 1}).to_list(100)
-        sales_users = await db.users.find({"role": "sales"}, {"_id": 0, "user_id": 1}).to_list(100)
+        pre_sales_users = await db.users.find(holding("pre_sales"), {"_id": 0, "user_id": 1}).to_list(100)
+        sales_users = await db.users.find(holding("sales"), {"_id": 0, "user_id": 1}).to_list(100)
         
         settings = LeadDistributionSettings(
             pre_sales_team=[u["user_id"] for u in pre_sales_users],
@@ -4132,7 +4134,7 @@ async def assign_lead_to_next_user(stage_type: str) -> Optional[str]:
     # Validate team members actually exist and are active in the DB
     if team:
         valid_users = await db.users.find(
-            {"user_id": {"$in": team}, "role": role_name, "is_active": {"$ne": False}},
+            {"user_id": {"$in": team}, **holding(role_name), "is_active": {"$ne": False}},
             {"_id": 0, "user_id": 1}
         ).to_list(100)
         valid_ids = [u["user_id"] for u in valid_users]
@@ -4142,7 +4144,7 @@ async def assign_lead_to_next_user(stage_type: str) -> Optional[str]:
     
     # Auto-detect team members from users collection if team is empty or all stale
     if not team:
-        users = await db.users.find({"role": role_name, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+        users = await db.users.find({**holding(role_name), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
         team = [u["user_id"] for u in users]
         logger.info(f"Round-robin {role_name}: auto-detected {len(team)} team members from users collection")
     
@@ -4239,8 +4241,8 @@ async def refresh_distribution_teams(user: User = Depends(get_current_user)):
     if user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="Super Admin access required")
     
-    pre_sales_users = await db.users.find({"role": "pre_sales", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "name": 1}).to_list(100)
-    sales_users = await db.users.find({"role": "sales", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "name": 1}).to_list(100)
+    pre_sales_users = await db.users.find({**holding("pre_sales"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "name": 1}).to_list(100)
+    sales_users = await db.users.find({**holding("sales"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "name": 1}).to_list(100)
     
     pre_sales_team = [u["user_id"] for u in pre_sales_users]
     sales_team = [u["user_id"] for u in sales_users]
@@ -4338,8 +4340,8 @@ async def get_marketing_dashboard(user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Super Admin access required")
     
     # Auto-refresh distribution settings to ensure team lists are up-to-date
-    pre_sales_users_all = await db.users.find({"role": "pre_sales", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
-    sales_users_all = await db.users.find({"role": "sales", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    pre_sales_users_all = await db.users.find({**holding("pre_sales"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    sales_users_all = await db.users.find({**holding("sales"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     current_settings = await get_distribution_settings()
     saved_ps = set(current_settings.get("pre_sales_team", []))
     saved_sales = set(current_settings.get("sales_team", []))
@@ -4358,8 +4360,8 @@ async def get_marketing_dashboard(user: User = Depends(get_current_user)):
         logger.info(f"Marketing dashboard: auto-refreshed distribution teams (PS: {len(actual_ps)}, Sales: {len(actual_sales)})")
     
     # Get all pre-sales and sales team members
-    pre_sales_users = await db.users.find({"role": "pre_sales"}, {"_id": 0}).to_list(100)
-    sales_users = await db.users.find({"role": "sales"}, {"_id": 0}).to_list(100)
+    pre_sales_users = await db.users.find(holding("pre_sales"), {"_id": 0}).to_list(100)
+    sales_users = await db.users.find(holding("sales"), {"_id": 0}).to_list(100)
     
     # Get lead counts per user
     pre_sales_stats = []
@@ -4447,8 +4449,8 @@ async def get_team_members(user: User = Depends(get_current_user)):
     if user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="Super Admin access required")
     
-    pre_sales = await db.users.find({"role": "pre_sales"}, {"_id": 0, "password": 0}).to_list(100)
-    sales = await db.users.find({"role": "sales"}, {"_id": 0, "password": 0}).to_list(100)
+    pre_sales = await db.users.find(holding("pre_sales"), {"_id": 0, "password": 0}).to_list(100)
+    sales = await db.users.find(holding("sales"), {"_id": 0, "password": 0}).to_list(100)
     
     return {
         "pre_sales_team": pre_sales,

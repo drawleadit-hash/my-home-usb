@@ -20,6 +20,7 @@ import resend
 from bson import ObjectId
 
 from core.database import db, fs
+from core.roles import clean_extra_roles, holding, roles_of
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from security import InputValidator
 from core.models import *
@@ -250,6 +251,11 @@ async def admin_lookup_by_number(prefix: str, number: str, user: User = Depends(
 
 
 
+SITE_TEAM_ROLES = (UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM)
+# Roles that only open the projects they are assigned to; other staff open every project.
+OWN_PROJECT_ROLES = (*SITE_TEAM_ROLES, UserRole.CRE, UserRole.PLANNING_PERSON)
+
+
 @router.get("/projects")
 async def get_projects(include_deleted: bool = False, planning_person_id: Optional[str] = None, user: User = Depends(get_current_user)):
     # IDOR Fix: Role-based project filtering
@@ -262,34 +268,19 @@ async def get_projects(include_deleted: bool = False, planning_person_id: Option
                      {"$or": [{"is_deleted": {"$exists": False}}, {"is_deleted": False}]}
     if user.role == UserRole.CLIENT:
         projects = await db.projects.find({"client_user_id": user.user_id, **deleted_filter}, {"_id": 0}).to_list(1000)
-    elif user.role in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
-        projects = await db.projects.find(
-            {"$and": [
-                {"$or": [{"assigned_to": user.user_id}, {"team_members": user.user_id}]},
-                deleted_filter,
-            ]},
-            {"_id": 0}
-        ).to_list(1000)
-    elif user.role == UserRole.CRE:
-        # CRE only sees projects where they're explicitly on the team (assigned by
-        # the Project Head via Project → Team tab as `team.cre`), OR projects they
-        # originally created. Legacy strict mode: no orphan-pool visibility.
-        projects = await db.projects.find(
-            {"$and": [
-                {"$or": [
-                    {"team.cre": user.user_id},
-                    {"created_by": user.user_id},
-                ]},
-                deleted_filter,
-            ]},
-            {"_id": 0}
-        ).to_list(1000)
-    elif user.role == UserRole.PLANNING_PERSON:
-        # Planning Person only sees projects assigned to them by the Planning Head
-        projects = await db.projects.find(
-            {"$and": [{"assigned_planning_person_id": user.user_id}, deleted_filter]},
-            {"_id": 0}
-        ).to_list(1000)
+    elif user.limited_to(*OWN_PROJECT_ROLES):
+        mine = []
+        if user.role in SITE_TEAM_ROLES:
+            mine += [{"assigned_to": user.user_id}, {"team_members": user.user_id}]
+        if user.role == UserRole.CRE:
+            # CRE only sees projects where they're explicitly on the team (assigned by
+            # the Project Head via Project → Team tab as `team.cre`), OR projects they
+            # originally created. Legacy strict mode: no orphan-pool visibility.
+            mine += [{"team.cre": user.user_id}, {"created_by": user.user_id}]
+        if user.role == UserRole.PLANNING_PERSON:
+            # Planning Person only sees projects assigned to them by the Planning Head
+            mine += [{"assigned_planning_person_id": user.user_id}]
+        projects = await db.projects.find({"$and": [{"$or": mine}, deleted_filter]}, {"_id": 0}).to_list(1000)
     elif user.role in full_access_roles:
         # Planning Head & full-access roles can additionally narrow by planning_person_id query param
         base_filter = dict(deleted_filter)
@@ -419,8 +410,8 @@ async def get_team_project_map(user: User = Depends(get_current_user)):
     # users grouped by role (4 roles asked: planning + site_engineer + project_manager + sr_site_engineer)
     role_keys = ["planning", "planning_person", "site_engineer", "project_manager", "sr_site_engineer"]
     users = await db.users.find(
-        {"role": {"$in": role_keys}, "is_active": {"$ne": False}},
-        {"_id": 0, "user_id": 1, "name": 1, "role": 1},
+        {**holding(role_keys), "is_active": {"$ne": False}},
+        {"_id": 0, "user_id": 1, "name": 1, "role": 1, "extra_roles": 1},
     ).sort("name", 1).to_list(2000)
 
     # Project-level direct fields → planning_person, site_engineer
@@ -461,8 +452,11 @@ async def get_team_project_map(user: User = Depends(get_current_user)):
         "project_manager": [],
         "sr_site_engineer": [],
     }
-    for u in users:
-        norm = _normalise_role(u.get("role"))
+    # One entry per role the person holds (planning + planning_person count once)
+    held = [(u, norm) for u in users for norm in dict.fromkeys(
+        _normalise_role(r) for r in [u.get("role"), *(u.get("extra_roles") or [])]
+    )]
+    for u, norm in held:
         if norm not in out:
             continue
         pids: List[str] = []
@@ -572,26 +566,26 @@ async def _assert_can_view_project(project_doc: Dict[str, Any], user: User) -> N
             }, {"_id": 0})
         if not po_match and not assignment:
             raise HTTPException(status_code=403, detail="Permission denied")
+    # The roles below open only their own projects; being let in by one is enough.
+    if not user.limited_to(*OWN_PROJECT_ROLES):
+        return
     # SITE_ENGINEER / SR_SITE_ENGINEER / ASSOCIATE_PM — only assigned/team-member projects
-    if user.role in (UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM):
-        if (
-            project_doc.get("assigned_to") != user.user_id
-            and user.user_id not in (project_doc.get("team_members") or [])
-        ):
-            assigned = await db.site_engineer_assignments.find_one({
-                "project_id": project_doc.get("project_id"), "user_id": user.user_id
-            }, {"_id": 0, "assignment_id": 1})
-            if not assigned:
-                raise HTTPException(status_code=403, detail="Permission denied")
+    if user.role in SITE_TEAM_ROLES:
+        if project_doc.get("assigned_to") == user.user_id or user.user_id in (project_doc.get("team_members") or []):
+            return
+        if await db.site_engineer_assignments.find_one({
+            "project_id": project_doc.get("project_id"), "user_id": user.user_id
+        }, {"_id": 0, "assignment_id": 1}):
+            return
     # PLANNING_PERSON — only projects assigned to them by Planning Head
-    if user.role == UserRole.PLANNING_PERSON:
-        if project_doc.get("assigned_planning_person_id") != user.user_id:
-            raise HTTPException(status_code=403, detail="Permission denied — project not assigned to you")
+    if user.role == UserRole.PLANNING_PERSON and project_doc.get("assigned_planning_person_id") == user.user_id:
+        return
     # CRE — only projects where they're assigned in team.cre OR they created it
     if user.role == UserRole.CRE:
         team_cre = (project_doc.get("team") or {}).get("cre")
-        if team_cre != user.user_id and project_doc.get("created_by") != user.user_id:
-            raise HTTPException(status_code=403, detail="Permission denied — project not assigned to you")
+        if team_cre == user.user_id or project_doc.get("created_by") == user.user_id:
+            return
+    raise HTTPException(status_code=403, detail="Permission denied — project not assigned to you")
 
 
 @router.get("/projects/{project_id}")
@@ -640,7 +634,7 @@ async def assign_planning_person(
         await create_audit_log(user.user_id, "unassign_planning_person", "project", project_id, {"project_name": project.get("name")})
         return {"message": "Planning Person unassigned", "assigned_planning_person_id": None}
 
-    pp_user = await db.users.find_one({"user_id": pp_id, "role": UserRole.PLANNING_PERSON.value, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "name": 1})
+    pp_user = await db.users.find_one({"user_id": pp_id, **holding(UserRole.PLANNING_PERSON.value), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1, "name": 1})
     if not pp_user:
         raise HTTPException(status_code=404, detail="Planning Person not found or inactive")
 
@@ -782,14 +776,13 @@ async def create_boq_item(boq_item: BOQItem, user: User = Depends(get_current_us
 
 @router.get("/work-orders")
 async def get_work_orders(user: User = Depends(get_current_user)):
-    if user.role == UserRole.ACCOUNTANT:
-        work_orders = await db.work_orders.find({"status": WorkOrderStatus.SUBMITTED}, {"_id": 0}).to_list(1000)
-    elif user.role == UserRole.PROJECT_MANAGER:
-        work_orders = await db.work_orders.find({"created_by_user_id": user.user_id}, {"_id": 0}).to_list(1000)
-    elif user.role == UserRole.PROCUREMENT:
-        work_orders = await db.work_orders.find({"status": WorkOrderStatus.APPROVED}, {"_id": 0}).to_list(1000)
-    else:
-        work_orders = await db.work_orders.find({}, {"_id": 0}).to_list(1000)
+    views = {
+        UserRole.ACCOUNTANT: {"status": WorkOrderStatus.SUBMITTED},
+        UserRole.PROJECT_MANAGER: {"created_by_user_id": user.user_id},
+        UserRole.PROCUREMENT: {"status": WorkOrderStatus.APPROVED},
+    }
+    query = {"$or": [view for role, view in views.items() if user.role == role]} if user.limited_to(*views) else {}
+    work_orders = await db.work_orders.find(query, {"_id": 0}).to_list(1000)
     
     for wo in work_orders:
         if isinstance(wo.get("created_at"), str):
@@ -851,7 +844,7 @@ async def submit_work_order(work_order_id: str, user: User = Depends(get_current
     
     await create_audit_log(user.user_id, "submit", "work_order", work_order_id, {"status": "submitted"})
     
-    accountants = await db.users.find({"role": UserRole.ACCOUNTANT}, {"_id": 0}).to_list(100)
+    accountants = await db.users.find(holding(UserRole.ACCOUNTANT), {"_id": 0}).to_list(100)
     for acc in accountants:
         notif = Notification(
             user_id=acc["user_id"],
@@ -1538,7 +1531,7 @@ async def client_approve_fe(project_id: str, user: User = Depends(get_current_us
 
     # Notify CRE and Planning
     try:
-        cres = await db.users.find({"role": {"$in": ["cre", "planning"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+        cres = await db.users.find({**holding(["cre", "planning"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
         for c in cres:
             notif = Notification(
                 user_id=c.get("user_id"),
@@ -1605,7 +1598,7 @@ async def client_reject_fe(project_id: str, body: dict, user: User = Depends(get
                 recipient_ids.add(full_proj["assigned_planning_person_id"])
         # Add all Planning Heads + CREs as broad fallback
         broader = await db.users.find(
-            {"role": {"$in": ["planning", "planning_person", "cre", "super_admin"]}, "is_active": {"$ne": False}},
+            {**holding(["planning", "planning_person", "cre", "super_admin"]), "is_active": {"$ne": False}},
             {"_id": 0, "user_id": 1},
         ).to_list(100)
         for u in broader:
@@ -1833,7 +1826,8 @@ async def update_user_role(user_id: str, role: UserRole, current_user: User = De
     if current_user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="Only Super Admin can update roles")
     
-    await db.users.update_one({"user_id": user_id}, {"$set": {"role": role}})
+    target = await db.users.find_one({"user_id": user_id}, {"_id": 0, "extra_roles": 1}) or {}
+    await db.users.update_one({"user_id": user_id}, {"$set": {"role": role, "extra_roles": clean_extra_roles(role, target.get("extra_roles"))}})
     return {"message": "Role updated"}
 
 
@@ -1919,7 +1913,7 @@ async def get_work_order_assignments(project_id: str, user: User = Depends(get_c
 
 @router.get("/work-order-assignments")
 async def get_all_work_order_assignments(user: User = Depends(get_current_user)):
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER):
         assignments = await db.work_order_assignments.find({"assigned_to_user_id": user.user_id}, {"_id": 0}).to_list(1000)
     else:
         assignments = await db.work_order_assignments.find({}, {"_id": 0}).to_list(1000)
@@ -2622,7 +2616,7 @@ async def delete_project(project_id: str, hard: bool = False, user: User = Depen
         await db.additional_costs.delete_many({"project_id": project_id})
         await db.deductions.delete_many({"project_id": project_id})
         await db.projects.delete_one({"project_id": project_id})
-        await create_audit_log(user.user_id, "hard_delete", "project", project_id, {"deleted_by_role": user.role})
+        await create_audit_log(user.user_id, "hard_delete", "project", project_id, {"deleted_by_role": user.role.value})
         return {"message": "Project permanently deleted (no financial records existed)", "hard_deleted": True}
 
     # ----- SOFT DELETE path (default) -----
@@ -2639,7 +2633,7 @@ async def delete_project(project_id: str, hard: bool = False, user: User = Depen
             "deleted_by_name": user.name,
         }},
     )
-    await create_audit_log(user.user_id, "soft_delete", "project", project_id, {"deleted_by_role": user.role})
+    await create_audit_log(user.user_id, "soft_delete", "project", project_id, {"deleted_by_role": user.role.value})
     return {
         "message": "Project hidden. All income/expense/payment records preserved for accounting.",
         "soft_deleted": True,
@@ -2778,7 +2772,7 @@ async def archive_project(project_id: str, data: dict = Body(default={}), user: 
     )
     # OTP single-use
     await db.archive_otps.delete_many({"user_id": user.user_id, "project_id": project_id})
-    await create_audit_log(user.user_id, "archive", "project", project_id, {"archived_by_role": user.role})
+    await create_audit_log(user.user_id, "archive", "project", project_id, {"archived_by_role": user.role.value})
     return {"message": "Project archived", "archived": True}
 
 
@@ -3062,7 +3056,7 @@ async def vendor_dispatch_order(po_id: str, vehicle_number: str, user: User = De
     )
     
     # Notify procurement
-    procurement_users = await db.users.find({"role": UserRole.PROCUREMENT}, {"_id": 0}).to_list(100)
+    procurement_users = await db.users.find(holding(UserRole.PROCUREMENT), {"_id": 0}).to_list(100)
     for proc_user in procurement_users:
         notif = Notification(
             user_id=proc_user["user_id"],
@@ -3334,7 +3328,7 @@ async def get_payment_stage_detail(stage_id: str, user: User = Depends(get_curre
       • advance  : if the stage is an advance / linked to client advance income
       • timeline : ordered list of lifecycle events (created → requested → cre actions → accountant actions → collected → cleared)
     """
-    if user.role in (UserRole.CLIENT, UserRole.VENDOR, UserRole.PROJECT_MANAGER):
+    if user.limited_to(UserRole.CLIENT, UserRole.VENDOR, UserRole.PROJECT_MANAGER):
         raise HTTPException(status_code=403, detail="Permission denied")
 
     stage = await db.payment_stages.find_one({"stage_id": stage_id}, {"_id": 0})
@@ -3981,7 +3975,7 @@ async def request_payment(stage_id: str, body: Optional[PaymentRequestBody] = No
             pass
     
     # Notify all CRE users about the payment request
-    cre_users = await db.users.find({"role": "cre"}, {"_id": 0, "user_id": 1}).to_list(10)
+    cre_users = await db.users.find(holding("cre"), {"_id": 0, "user_id": 1}).to_list(10)
     balance = stage.get("amount", 0) - stage.get("amount_received", 0)
     for cre in cre_users:
         await create_notification(
@@ -4092,7 +4086,7 @@ async def submit_payment_schedule(project_id: str, user: User = Depends(get_curr
     await create_audit_log(user.user_id, "submit_schedule", "payment_schedule", project_id, {"count": result.modified_count})
     
     # Notify CRE users about new payment requests
-    cre_users = await db.users.find({"role": "cre"}, {"_id": 0, "user_id": 1, "name": 1}).to_list(50)
+    cre_users = await db.users.find(holding("cre"), {"_id": 0, "user_id": 1, "name": 1}).to_list(50)
     for cre in cre_users:
         await create_notification(
             cre["user_id"], 
@@ -4241,7 +4235,7 @@ async def collect_stage_payment(stage_id: str, collection: PaymentCollectionInpu
                         await db.cheques.insert_one(cheque_record)
     
     # Notify Planning team
-    planning_users = await db.users.find({"role": "planning"}, {"_id": 0, "user_id": 1}).to_list(10)
+    planning_users = await db.users.find(holding("planning"), {"_id": 0, "user_id": 1}).to_list(10)
     for pu in planning_users:
         await create_notification(
             pu["user_id"], 
@@ -4501,7 +4495,7 @@ async def collect_payment_bulk(
 
     # Notify Planning team
     planning_users = await db.users.find(
-        {"role": {"$in": ["planning", "planning_person"]}}, {"_id": 0, "user_id": 1}
+        holding(["planning", "planning_person"]), {"_id": 0, "user_id": 1}
     ).to_list(20)
     summary_line = ", ".join([f"{r['stage_name']} ₹{r['collected']:,.0f}" for r in result_lines])
     for pu in planning_users:
@@ -4749,7 +4743,7 @@ async def cre_reject_payment_request(stage_id: str, data: CRERejectStageInput, u
             pass
     # Also notify all Planning users so the team sees the rejection on the
     # collective board (the original requester might be on leave).
-    planning_users = await db.users.find({"role": {"$in": [UserRole.PLANNING, UserRole.PLANNING_PERSON]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
+    planning_users = await db.users.find({**holding([UserRole.PLANNING, UserRole.PLANNING_PERSON]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for pu in planning_users:
         if pu["user_id"] == stage.get("requested_by"):
             continue
@@ -4818,7 +4812,7 @@ async def planning_resubmit_payment_request(stage_id: str, data: PlanningResubmi
     )
 
     # Notify CRE users that the corrected request is back in their queue.
-    cre_users = await db.users.find({"role": UserRole.CRE, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
+    cre_users = await db.users.find({**holding(UserRole.CRE), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     project = await db.projects.find_one({"project_id": stage.get("project_id")}, {"_id": 0, "name": 1})
     project_name = project.get("name") if project else "Project"
     stage_name = stage.get("stage_name") or stage.get("stage_label") or "stage"
@@ -5395,7 +5389,7 @@ async def bulk_delete_additional_costs(project_id: str, body: dict, user: User =
 async def _notify_cre_for_project(project_id: str, message: str):
     """Best-effort: ping every active CRE about a client-approval event."""
     cre_users = await db.users.find(
-        {"role": "cre", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}
+        {**holding("cre"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}
     ).to_list(100)
     for u in cre_users:
         try:
@@ -6038,7 +6032,7 @@ async def request_additional_payment(cost_id: str, request: Request, user: User 
             pass
     
     # Notify CRE users
-    cre_users = await db.users.find({"role": "cre"}, {"_id": 0, "user_id": 1}).to_list(10)
+    cre_users = await db.users.find(holding("cre"), {"_id": 0, "user_id": 1}).to_list(10)
     for cre in cre_users:
         await create_notification(
             cre["user_id"],
@@ -6275,7 +6269,7 @@ async def request_addition_section_payment(project_id: str, section_id: str, req
             pass
 
     # Notify CRE — single notification per section
-    cre_users = await db.users.find({"role": "cre"}, {"_id": 0, "user_id": 1}).to_list(50)
+    cre_users = await db.users.find(holding("cre"), {"_id": 0, "user_id": 1}).to_list(50)
     for cre in cre_users:
         await create_notification(
             cre["user_id"],
@@ -6356,7 +6350,7 @@ async def cancel_addition_section_payment(project_id: str, section_id: str, user
 
 async def _notify_cre_for_collection(cost: dict, project: dict, balance: float):
     """Send CRE users a notification that an additional cost is approved and ready to collect."""
-    cre_users = await db.users.find({"role": "cre"}, {"_id": 0, "user_id": 1}).to_list(50)
+    cre_users = await db.users.find(holding("cre"), {"_id": 0, "user_id": 1}).to_list(50)
     for cre in cre_users:
         await create_notification(
             cre["user_id"],
@@ -6463,7 +6457,7 @@ async def client_approve_additional_cost(cost_id: str, user: User = Depends(get_
     
     # Notify CRE users so they can do their approval step
     balance = (cost.get("estimated_amount", 0) or cost.get("actual_amount", 0)) - (cost.get("income_received", 0) or 0)
-    cre_users = await db.users.find({"role": "cre"}, {"_id": 0, "user_id": 1}).to_list(50)
+    cre_users = await db.users.find(holding("cre"), {"_id": 0, "user_id": 1}).to_list(50)
     for cre in cre_users:
         await create_notification(
             cre["user_id"],
@@ -6516,7 +6510,7 @@ async def client_reject_additional_cost(cost_id: str, request: Request, user: Us
         )
     
     # Notify Planning + CRE
-    planning_users = await db.users.find({"role": {"$in": ["planning", "cre"]}}, {"_id": 0, "user_id": 1}).to_list(50)
+    planning_users = await db.users.find(holding(["planning", "cre"]), {"_id": 0, "user_id": 1}).to_list(50)
     for u in planning_users:
         await create_notification(
             u["user_id"],
@@ -6558,7 +6552,7 @@ async def client_request_review_additional_cost(cost_id: str, request: Request, 
             "client_approval_status": "pending_client",
         }},
     )
-    planning_users = await db.users.find({"role": {"$in": ["planning", "planning_person", "cre"]}}, {"_id": 0, "user_id": 1}).to_list(50)
+    planning_users = await db.users.find(holding(["planning", "planning_person", "cre"]), {"_id": 0, "user_id": 1}).to_list(50)
     for u in planning_users:
         await create_notification(
             u["user_id"],
@@ -6603,7 +6597,7 @@ async def cre_approve_additional_cost(cost_id: str, user: User = Depends(get_cur
         )
     
     # Notify Accountant
-    accountants = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(50)
+    accountants = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(50)
     project = await db.projects.find_one({"project_id": cost["project_id"]}, {"_id": 0}) or {}
     balance = (cost.get("estimated_amount", 0) or cost.get("actual_amount", 0)) - (cost.get("income_received", 0) or 0)
     for a in accountants:
@@ -6666,7 +6660,7 @@ async def _notify_role(role_or_roles, message: str, link: str = None, *, kind: s
             link = link or f"/projects/{project_id}?tab={'additions' if kind == 'addition' else 'deductions'}"
     # `$ne: False` (not `True`): login treats a user without the field as active,
     # so older accounts must still be notified.
-    users = await db.users.find({"role": {"$in": roles}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    users = await db.users.find({**holding(roles), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     now = datetime.now(timezone.utc).isoformat()
     for u in users:
         await db.notifications.insert_one({
@@ -7093,7 +7087,7 @@ async def _assert_fe_editable_for_planning_person(project_id: str, user: User, r
                  "pending_client_review", "feedback_received", "approved"}
     PH_LOCKED = {"pending_cre_review", "pending_client_review", "feedback_received", "approved"}
     
-    if user.role == UserRole.PLANNING_PERSON and fe_status in PP_LOCKED:
+    if user.limited_to(UserRole.PLANNING_PERSON, wider=[UserRole.PLANNING]) and fe_status in PP_LOCKED:
         raise HTTPException(status_code=423, detail="Final Estimate is locked. Wait for Planning Head review.")
     if user.role == UserRole.PLANNING and fe_status in PH_LOCKED:
         if fe_status == "approved":
@@ -8506,7 +8500,7 @@ async def update_project_team(project_id: str, request: Request, user: User = De
         old_pp_id = existing_team.get("planning_person") or project.get("assigned_planning_person_id")
         if new_pp_id:
             pp_user = await db.users.find_one(
-                {"user_id": new_pp_id, "role": UserRole.PLANNING_PERSON.value, "is_active": {"$ne": False}},
+                {"user_id": new_pp_id, **holding(UserRole.PLANNING_PERSON.value), "is_active": {"$ne": False}},
                 {"_id": 0, "user_id": 1, "name": 1},
             )
             if pp_user:
@@ -8553,7 +8547,7 @@ async def update_project_team(project_id: str, request: Request, user: User = De
 
         # 2) Ensure an active assignment exists for the new user (idempotent — also backfills legacy)
         if new_user_id:
-            target_user = await db.users.find_one({"user_id": new_user_id}, {"_id": 0, "user_id": 1, "name": 1, "role": 1})
+            target_user = await db.users.find_one({"user_id": new_user_id}, {"_id": 0, "user_id": 1, "name": 1, "role": 1, "extra_roles": 1})
             if not target_user:
                 continue
             existing_assignment = await db.site_engineer_assignments.find_one({
@@ -8566,7 +8560,7 @@ async def update_project_team(project_id: str, request: Request, user: User = De
                     "assignment_id": f"sea_{uuid.uuid4().hex[:12]}",
                     "user_id": new_user_id,
                     "user_name": target_user.get("name", ""),
-                    "user_role": target_user.get("role", role),
+                    "user_role": role if roles_of(target_user) == role else target_user.get("role", role),
                     "project_id": project_id,
                     "project_name": project_name,
                     "assigned_by": user.user_id,
@@ -8597,10 +8591,14 @@ async def update_project_team(project_id: str, request: Request, user: User = De
     return {"message": "Team updated"}
 
 
+COST_VIEW_ROLES = (UserRole.ACCOUNTANT, UserRole.PLANNING, UserRole.PLANNING_PERSON, UserRole.PROCUREMENT, UserRole.CRE)
+
+
 @router.get("/projects/{project_id}/materials-summary")
 async def get_project_materials(project_id: str, user: User = Depends(get_current_user)):
     """Get all material requests for a project with summary stats"""
-    is_pm = user.role in ["project_manager", "associate_pm"]
+    # PMs do not see costs, unless another role they hold does
+    is_pm = user.limited_to("project_manager", "associate_pm", wider=COST_VIEW_ROLES)
 
     materials = await db.material_requests.find(
         {"project_id": project_id}, {"_id": 0}
@@ -8658,7 +8656,8 @@ async def get_project_materials(project_id: str, user: User = Depends(get_curren
 @router.get("/projects/{project_id}/labours-summary")
 async def get_project_labours(project_id: str, user: User = Depends(get_current_user)):
     """Get all labour requests for a project with summary stats"""
-    is_pm = user.role in ["project_manager", "associate_pm"]
+    # PMs do not see costs, unless another role they hold does
+    is_pm = user.limited_to("project_manager", "associate_pm", wider=COST_VIEW_ROLES)
 
     labours = await db.labour_expenses.find(
         {"project_id": project_id}, {"_id": 0}
@@ -9396,7 +9395,7 @@ async def wo_request_stage_payment(project_id: str, work_order_id: str, stage_id
     
     # Notify PM team (first step in chain: SE → PM → QC → Planning → Accountant)
     project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "team": 1, "name": 1})
-    pm_users = await db.users.find({"role": {"$in": [UserRole.PROJECT_MANAGER.value, UserRole.SUPER_ADMIN.value]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
+    pm_users = await db.users.find({**holding([UserRole.PROJECT_MANAGER.value, UserRole.SUPER_ADMIN.value]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for pu in pm_users:
         try:
             notif = Notification(
@@ -10201,7 +10200,7 @@ async def create_multi_stage_rab(
     # Notify PM team — single notification for the grouped RAB
     project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "name": 1})
     total_amt = sum(a for _, a in cleaned)
-    pm_users = await db.users.find({"role": {"$in": [UserRole.PROJECT_MANAGER.value, UserRole.SUPER_ADMIN.value]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
+    pm_users = await db.users.find({**holding([UserRole.PROJECT_MANAGER.value, UserRole.SUPER_ADMIN.value]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for pu in pm_users:
         try:
             notif = Notification(
@@ -11024,7 +11023,7 @@ async def _notify_users_by_role(roles: list, title: str, message: str, link: str
     """Push a notification to every active user holding one of the given roles."""
     try:
         users = await db.users.find(
-            {"role": {"$in": roles}, "is_active": {"$ne": False}},
+            {**holding(roles), "is_active": {"$ne": False}},
             {"_id": 0, "user_id": 1}
         ).to_list(50)
         for u in users:
@@ -11708,7 +11707,7 @@ async def get_contractor_suspense(contractor_id: str, user: User = Depends(get_c
         raise HTTPException(status_code=403, detail="Permission denied")
     balance = await _get_contractor_suspense_balance(contractor_id)
     # SE only gets the balance, not the ledger
-    if user.role in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER]:
+    if user.limited_to(UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, wider=[UserRole.ACCOUNTANT, UserRole.PLANNING, UserRole.PLANNING_PERSON]):
         return {"contractor_id": contractor_id, "balance": balance, "ledger": []}
     ledger = await db.contractor_suspense_ledger.find(
         {"contractor_id": contractor_id}, {"_id": 0}
@@ -13066,7 +13065,7 @@ async def wo_request_stage_open(project_id: str, work_order_id: str, stage_id: s
     # Notify Planning team
     project = await db.projects.find_one({"project_id": project_id}, {"_id": 0, "name": 1})
     planning_users = await db.users.find(
-        {"role": {"$in": [UserRole.PLANNING.value, UserRole.SUPER_ADMIN.value]}, "is_active": {"$ne": False}},
+        {**holding([UserRole.PLANNING.value, UserRole.SUPER_ADMIN.value]), "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1}
     ).to_list(20)
     for pu in planning_users:
@@ -13154,9 +13153,9 @@ async def wo_approve_stage(project_id: str, work_order_id: str, stage_id: str, d
                         UserRole.PLANNING: "pm_approved",
                         UserRole.ACCOUNTANT: "planning_approved",
                     }
-                    target_status = status_map.get(user.role)
-                    if target_status:
-                        target_pr = next((pr for pr in stage["payment_requests"] if pr.get("status") == target_status), None)
+                    target_statuses = [status for role, status in status_map.items() if user.role == role]
+                    if target_statuses:
+                        target_pr = next((pr for pr in stage["payment_requests"] if pr.get("status") in target_statuses), None)
                     elif user.role == UserRole.SUPER_ADMIN:
                         target_pr = next((pr for pr in stage["payment_requests"] if pr.get("status") not in ["approved", "rejected"]), None)
                 
@@ -14091,7 +14090,7 @@ async def list_project_module_users(user: User = Depends(get_current_user)):
 
     users = await db.users.find(
         {"is_active": {"$ne": False}},
-        {"_id": 0, "user_id": 1, "name": 1, "email": 1, "role": 1, "designation": 1, "project_tab_permissions": 1, "created_at": 1},
+        {"_id": 0, "user_id": 1, "name": 1, "email": 1, "role": 1, "extra_roles": 1, "designation": 1, "project_tab_permissions": 1, "created_at": 1},
     ).sort("name", 1).to_list(2000)
 
     # Always include every project tab key — defaulting to True when missing so
@@ -14101,7 +14100,7 @@ async def list_project_module_users(user: User = Depends(get_current_user)):
         # Surface a friendly bucket — designation > role fallback.
         u["display_role"] = u.get("designation") or u.get("role")
         # Hide pure-sales roles entirely; this module is for project management.
-        if u.get("role") not in _PROJECT_MODULE_ROLES:
+        if not any(roles_of(u) == r for r in _PROJECT_MODULE_ROLES):
             continue
         perms = u.get("project_tab_permissions") or {}
         u["project_tab_permissions"] = {k: bool(perms.get(k, True)) for k in PROJECT_TAB_KEYS}
@@ -14334,9 +14333,10 @@ async def workflow_master_list_roles(user: User = Depends(get_current_user)):
 
 
 @router.get("/admin/workflow-master/me")
-async def workflow_master_my_menus(user: User = Depends(get_current_user)):
-    """Effective menu list for the calling user's role."""
-    cfg = await _merged_role_config(user.role)
+async def workflow_master_my_menus(role: Optional[str] = None, user: User = Depends(get_current_user)):
+    """Effective menu list for the calling user's main role, or for `role` when
+    they hold it (a board asks for its own role's menus)."""
+    cfg = await _merged_role_config(role if role and user.role == role else user.role.value)
     if not cfg:
         return {"menus": []}
     return {"role": cfg["role"], "menus": cfg["menus"]}

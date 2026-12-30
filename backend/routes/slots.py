@@ -44,6 +44,7 @@ import uuid
 
 from core.deps import get_current_user
 from core.models import User, UserRole
+from core.roles import holding, roles_of
 
 MONGO_URL = os.environ["MONGO_URL"]
 DB_NAME = os.environ["DB_NAME"]
@@ -188,7 +189,7 @@ async def assign_user_to_slot(slot_id: str, data: SlotAssignReq, user: User = De
     new_user = await db.users.find_one({"user_id": data.user_id}, {"_id": 0, "password": 0})
     if not new_user:
         raise HTTPException(status_code=404, detail="User not found")
-    if new_user.get("role") != slot["role"]:
+    if roles_of(new_user) != slot["role"]:
         raise HTTPException(
             status_code=400,
             detail=f"User role ({new_user.get('role')}) does not match slot role ({slot['role']})",
@@ -264,7 +265,7 @@ async def migrate_existing_users_to_slots(user: User = Depends(get_current_user)
         # count existing slots for role so we keep numbering sequential
         existing_slots = await db.slots.count_documents({"role": role_value})
         users_in_role = await db.users.find(
-            {"role": role_value, "is_active": {"$ne": False}},
+            {**holding(role_value), "is_active": {"$ne": False}},
             {"_id": 0, "password": 0},
         ).to_list(200)
 

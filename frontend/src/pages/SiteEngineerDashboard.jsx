@@ -62,6 +62,7 @@ import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { accountLabel } from '../lib/paymentModes';
+import { hasRole, hasSeveralRoles } from '@/lib/roles';
 
 // Fix leaflet default marker icon
 const defaultIcon = L.icon({
@@ -1180,7 +1181,7 @@ export default function SiteEngineerDashboard() {
     );
   }
 
-  if (!user || !['site_engineer', 'sr_site_engineer', 'super_admin'].includes(user.role)) {
+  if (!user || !hasRole(user, ['site_engineer', 'sr_site_engineer', 'super_admin'])) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50 p-4">
         <Card className="w-full max-w-sm">
@@ -1216,7 +1217,7 @@ export default function SiteEngineerDashboard() {
             exact complement — and keep it for lg+ screens, which have no
             bottom nav at all. */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-4">
-          <TabsList className={`${user?.role === 'super_admin' ? 'flex justify-start overflow-x-auto' : 'hidden'} lg:grid ${user?.role === 'sr_site_engineer' || user?.role === 'super_admin' ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} w-full`} data-testid="se-dashboard-tabs">
+          <TabsList className={`${user?.role === 'super_admin' || hasSeveralRoles(user) ? 'flex justify-start overflow-x-auto' : 'hidden'} lg:grid ${hasRole(user, ['sr_site_engineer', 'super_admin']) ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} w-full`} data-testid="se-dashboard-tabs">
             <TabsTrigger
               value="projects"
               className="gap-2 text-base sm:text-lg"
@@ -1231,7 +1232,7 @@ export default function SiteEngineerDashboard() {
             >
               <FileText className="h-5 w-5" /> DLR & DPR
             </TabsTrigger>
-            {(user?.role === 'sr_site_engineer' || user?.role === 'super_admin') && (
+            {(hasRole(user, ['sr_site_engineer', 'super_admin'])) && (
               <TabsTrigger
                 value="requests"
                 className="gap-2 text-base sm:text-lg"
@@ -1269,7 +1270,7 @@ export default function SiteEngineerDashboard() {
           </TabsList>
 
           {/* Sr. SE — Read-only Requests tab (Material / Labour Payments / Petty Cash) */}
-          {(user?.role === 'sr_site_engineer' || user?.role === 'super_admin') && (
+          {(hasRole(user, ['sr_site_engineer', 'super_admin'])) && (
             <TabsContent value="requests" className="mt-4">
               <SrSERequestsTab />
             </TabsContent>
@@ -1643,7 +1644,7 @@ export default function SiteEngineerDashboard() {
                   </p>
                 </CardContent>
               </Card>
-            ) : (user?.role === 'sr_site_engineer' || user?.role === 'super_admin') ? (
+            ) : (hasRole(user, ['sr_site_engineer', 'super_admin'])) ? (
               /* ===== Sr. Site Engineer / Super Admin — Planning-style table view =====
                  Compact Project | Client | Phase | Date | View table for
                  supervisors who need a quick scan across all assigned sites.
@@ -3693,7 +3694,7 @@ function SiteVisitsSection({ user }) {
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
 
-  const isSr = user?.role === 'sr_site_engineer' || user?.role === 'super_admin';
+  const isSr = hasRole(user, ['sr_site_engineer', 'super_admin']);
   const pendingVisits = visits.filter(v => v.visit_status !== 'completed');
   const completedVisits = visits.filter(v => v.visit_status === 'completed');
 

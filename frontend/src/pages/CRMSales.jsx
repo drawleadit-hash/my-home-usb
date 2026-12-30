@@ -57,6 +57,7 @@ import { DayPicker } from 'react-day-picker';
 import { generateREPDF } from '../utils/pdfGenerator';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { accountLabel } from '../lib/paymentModes';
+import { hasRole, limitedTo } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -1790,7 +1791,7 @@ export default function CRMSales() {
                         {/* Deal Close with no advance yet (e.g. after RE client-approve) — the
                             advance must be entered via the Convert Deal dialog, which creates
                             the income row the Accountant approves. */}
-                        {lead.current_stage_id === 'stg_payment_collect' && user?.role !== 'accountant' && (
+                        {lead.current_stage_id === 'stg_payment_collect' && !limitedTo(user, 'accountant', ['sales', 'cre']) && (
                           <button
                             data-testid={`collect-advance-card-${lead.lead_id}`}
                             className="mt-2 w-full py-1.5 rounded bg-green-600 hover:bg-green-700 text-white text-xs font-medium transition flex items-center justify-center gap-1"
@@ -1810,7 +1811,7 @@ export default function CRMSales() {
                                 <Badge className="bg-orange-100 text-orange-700 text-xs">Pending Verification</Badge>
                               )}
                             </div>
-                            {lead.current_stage_id === 'stg_accountant_approval' && ['accountant', 'super_admin'].includes(user?.role) && !lead.advance_payment.verified_at && (
+                            {lead.current_stage_id === 'stg_accountant_approval' && hasRole(user, ['accountant', 'super_admin']) && !lead.advance_payment.verified_at && (
                               <div className="grid grid-cols-2 gap-1 mt-2">
                                 <button
                                   data-testid={`verify-payment-${lead.lead_id}`}
@@ -2285,7 +2286,7 @@ export default function CRMSales() {
                       )}
                       <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-700">
                         {selectedLead.current_stage_id === 'stg_payment_collect' && 'Deal Closed — collect the advance to send this lead to the Accountant for approval. It moves to Project Onboarded automatically once the Accountant verifies it.'}
-                        {selectedLead.current_stage_id === 'stg_payment_collect' && user?.role !== 'accountant' && (
+                        {selectedLead.current_stage_id === 'stg_payment_collect' && !limitedTo(user, 'accountant', ['sales', 'cre']) && (
                           <Button
                             size="sm"
                             className="mt-2 h-8 bg-green-600 hover:bg-green-700 text-white"

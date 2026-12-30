@@ -16,6 +16,7 @@ import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { UnitSelect } from '../components/UnitSelect';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -155,7 +156,7 @@ export default function MaterialManagement() {
     );
   }
 
-  const canManage = ['super_admin', 'planning', 'procurement'].includes(user.role);
+  const canManage = hasRole(user, ['super_admin', 'planning', 'procurement']);
 
   // Group materials by category
   const materialsByCategory = categories.reduce((acc, cat) => {

@@ -17,6 +17,7 @@ import { ChevronDown, ChevronUp, Loader2, CalendarDays, ArrowLeft } from 'lucide
 import { AppHeader } from '../components/AppHeader';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { accountLabel } from '../lib/paymentModes';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -45,7 +46,7 @@ export default function CloseBooksHistoryPage() {
   useEffect(() => {
     axios.get(`${API}/auth/me`, { withCredentials: true })
       .then(res => {
-        if (!ALLOWED_ROLES.includes(res.data?.role)) {
+        if (!hasRole(res.data, ALLOWED_ROLES)) {
           window.location.href = '/dashboard';
           return;
         }

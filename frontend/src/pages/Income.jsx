@@ -29,6 +29,7 @@ import MobileBottomNav from '../components/MobileBottomNav';
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -198,7 +199,7 @@ export default function Income({ embedded = false }) {
     }
   };
 
-  const canManage = user?.role === 'super_admin' || user?.role === 'accountant' || user?.role === 'project_manager';
+  const canManage = hasRole(user, ['super_admin', 'accountant', 'project_manager']);
 
   if (loading && !user) {
     return (

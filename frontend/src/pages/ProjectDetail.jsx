@@ -84,6 +84,7 @@ import DLRPanel from '../components/DLRPanel';
 import ProjectAttendanceDLR from '../components/ProjectAttendanceDLR';
 import { RABDetailDialog } from '../components/RABDetailDialog';
 import WORABTab from '../components/WORABTab';
+import { MONEY_ROLES, hasRole, heldRoles, limitedTo } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -706,8 +707,8 @@ function PaymentSummarySection({ user, projectId, paymentSummary, formatCurrency
   const [loadingFinance, setLoadingFinance] = useState(true);
   const [financeTab, setFinanceTab] = useState('income');
 
-  const canSeeTotals = ['super_admin', 'accountant'].includes(user?.role);
-  const canSeePaymentDetails = ['super_admin', 'accountant', 'general_manager', 'planning'].includes(user?.role);
+  const canSeeTotals = hasRole(user, ['super_admin', 'accountant']);
+  const canSeePaymentDetails = hasRole(user, ['super_admin', 'accountant', 'general_manager', 'planning']);
 
   useEffect(() => {
     if (canSeePaymentDetails) {
@@ -1226,12 +1227,12 @@ export default function ProjectDetail() {
         .catch(() => setTabPermissions({})); // fall back to "all visible" on error
 
       // QC users only see Project Stages — lock the activeTab.
-      if (userRes.data.role === 'quality_check') {
+      if (limitedTo(userRes.data, 'quality_check')) {
         setActiveTab('project-stages');
       }
       
       // Redirect Site Engineers to their dedicated board
-      if (userRes.data.role === 'site_engineer') {
+      if (limitedTo(userRes.data, 'site_engineer')) {
         window.location.href = `/site-engineer/project/${projectId}`;
         return;
       }
@@ -2048,12 +2049,11 @@ export default function ProjectDetail() {
 
   const canApproveStage = (stage) => {
     if (!user) return false;
-    const role = user.role;
     const status = stage.status;
-    if (role === 'super_admin') return ['requested', 'pm_approved', 'planning_approved'].includes(status);
-    if (role === 'project_manager' && status === 'requested') return true;
-    if (role === 'planning' && status === 'pm_approved') return true;
-    if (role === 'accountant' && status === 'planning_approved') return true;
+    if (user.role === 'super_admin') return ['requested', 'pm_approved', 'planning_approved'].includes(status);
+    if (hasRole(user, 'project_manager') && status === 'requested') return true;
+    if (hasRole(user, 'planning') && status === 'pm_approved') return true;
+    if (hasRole(user, 'accountant') && status === 'planning_approved') return true;
     return false;
   };
 
@@ -2144,7 +2144,7 @@ export default function ProjectDetail() {
 
 
   // Inline Phase edit allowed for Planning Head, Super Admin, GM only.
-  const canEditStageStatus = ['planning', 'super_admin', 'general_manager'].includes(user?.role);
+  const canEditStageStatus = hasRole(user, ['planning', 'super_admin', 'general_manager']);
 
   const startHeaderEdit = () => {
     if (!projectData?.project) return;
@@ -3610,7 +3610,7 @@ export default function ProjectDetail() {
     if (eligible.length === 0) { toast.info('Nothing to submit — all rows are already in the approval chain.'); return; }
     // Planning Head / Super Admin go straight to GM (same as Final Estimate's
     // "Submit to GM"); a Planning Person's rows go to the Planning Head first.
-    const toGM = ['planning', 'planning_head', 'super_admin'].includes(user?.role);
+    const toGM = hasRole(user, ['planning', 'planning_head', 'super_admin']);
     if (!window.confirm(`Submit ${eligible.length} addition${eligible.length === 1 ? '' : 's'} in "${section.title || 'Ungrouped'}" to ${toGM ? 'GM' : 'Planning Head'}?`)) return;
     try {
       if (section.section_id) {
@@ -3767,14 +3767,14 @@ export default function ProjectDetail() {
                   <span className="text-[11px] px-2 py-1 rounded-full bg-rose-100 text-rose-700 font-medium" title={d.rejection_reason || ''} data-testid={`ded-rejected-${d.deduction_id}`}>
                     Rejected{d.rejected_at_step ? ` at ${d.rejected_at_step === 'general_manager' ? 'GM' : d.rejected_at_step === 'planning_head' ? 'PH' : 'Client'}` : ''}{d.rejection_reason ? `: ${d.rejection_reason.length > 18 ? d.rejection_reason.slice(0, 18) + '…' : d.rejection_reason}` : ''}
                   </span>
-                  {(user?.role === 'planning_person' || user?.role === 'planning' || user?.role === 'super_admin') && (
+                  {(hasRole(user, ['planning_person', 'planning', 'super_admin'])) && (
                     <Button variant="outline" size="sm" className="h-7 gap-1 border-brand-300 text-primary-strong hover:bg-brand-50 text-xs" onClick={() => submitDeductionForReview(d)} data-testid={`ded-resubmit-${d.deduction_id}`}>
                       <Send className="h-3 w-3" /> Resubmit
                     </Button>
                   )}
                 </>
               ) : (
-                (user?.role === 'planning_person' || user?.role === 'planning' || user?.role === 'super_admin') && (
+                (hasRole(user, ['planning_person', 'planning', 'super_admin'])) && (
                   <Button variant="outline" size="sm" className="h-7 gap-1 border-brand-300 text-primary-strong hover:bg-brand-50 text-xs" onClick={() => submitDeductionForReview(d)} data-testid={`ded-submit-review-${d.deduction_id}`}>
                     <Send className="h-3 w-3" /> Submit for Review
                   </Button>
@@ -3784,7 +3784,7 @@ export default function ProjectDetail() {
             {d.approval_status === 'ph_review' && (
               <>
                 <span className="text-[11px] px-2 py-1 rounded-full bg-amber-100 text-amber-700 font-medium" data-testid={`ded-ph-review-${d.deduction_id}`}>Pending Planning Head</span>
-                {(user?.role === 'planning' || user?.role === 'super_admin') && (
+                {(hasRole(user, ['planning', 'super_admin'])) && (
                   <>
                     <Button variant="outline" size="sm" className="h-7 gap-1 border-emerald-500 text-emerald-700 hover:bg-emerald-50 text-xs" onClick={() => phApproveDeduction(d)} data-testid={`ded-ph-approve-${d.deduction_id}`}>
                       <CheckCircle2 className="h-3 w-3" /> PH Approve
@@ -4100,7 +4100,7 @@ export default function ProjectDetail() {
   };
 
   const canDeleteProject = user?.role === 'super_admin' || 
-    (user?.role === 'planning' && (
+    (hasRole(user, 'planning') && (
       ['in_planning', 'draft', 'pending', 'planning'].includes(projectData?.project?.status?.toLowerCase()) ||
       ['in_planning', 'draft', 'pending', 'planning'].includes(projectData?.project?.project_stage?.toLowerCase())
     ));
@@ -4110,19 +4110,20 @@ export default function ProjectDetail() {
     return `₹${Number(amount || 0).toLocaleString('en-IN')}`;
   };
 
-  const canManageBase = user?.role === 'super_admin' || user?.role === 'project_manager' || user?.role === 'accountant' || user?.role === 'planning' || user?.role === 'planning_person' || user?.role === 'planning_head' || user?.role === 'general_manager';
+  const canManageBase = hasRole(user, ['super_admin', 'project_manager', 'accountant', 'planning', 'planning_person', 'planning_head', 'general_manager']);
   // FE / scope edit lock is enforced by the backend per item (returns 423 when
   // a Planning Person tries to edit a scope item that's in PH/GM/Client review).
   // The frontend used to also pre-lock the entire UI, but that hid Send-to-Client,
   // Delete All, edit icons, etc. for Additional Work + Deductions which have their
   // own approval chain. So we no longer pre-gate here — the backend has the say.
-  const isPlanningPerson = user?.role === 'planning_person';  const LOCKED_FE_STATUSES = ['pending_planning_head_review', 'pending_gm_review', 'pending_cre_review', 'pending_client_review', 'feedback_received', 'approved'];
+  const LOCKED_FE_STATUSES = ['pending_planning_head_review', 'pending_gm_review', 'pending_cre_review', 'pending_client_review', 'feedback_received', 'approved'];
   const isFeLocked = LOCKED_FE_STATUSES.includes(projectData?.project?.fe?.status);
   const canManage = canManageBase;
   const canManageAdditionsDeductions = canManageBase;
   const isSuperAdmin = user?.role === 'super_admin';
-  const isPM = user?.role === 'project_manager';
-  const isQC = user?.role === 'quality_check';
+  // PM and QC do not see money, unless another role they hold does.
+  const isPM = limitedTo(user, 'project_manager', MONEY_ROLES);
+  const isQC = limitedTo(user, 'quality_check', MONEY_ROLES);
   // QC sees only the Project Stages tab (no financials, value calc, or income/expense).
   const canSeeFinancials = !isPM && !isQC;
   // Super-admin-controlled per-tab access (Settings → Project Management Module).
@@ -4174,7 +4175,7 @@ export default function ProjectDetail() {
   // Process Image folders only — no financial cards, no other tabs. Kept as
   // a self-contained early return so it can't be affected by (or affect)
   // the full project view below.
-  if (user?.role === 'drawlead_marketing') {
+  if (limitedTo(user, 'drawlead_marketing')) {
     return (
       <div className="min-h-screen bg-gray-50">
         <AppHeader user={user} />
@@ -4252,7 +4253,7 @@ export default function ProjectDetail() {
   // Planning-role users get the Planning module's tabbed header so navigation
   // is consistent across PlanningBoard and ProjectDetail. Other roles keep
   // the default AppHeader.
-  const isPlanning = user?.role === 'planning';
+  const isPlanning = hasRole(user, 'planning');
   const planningNav = isPlanning ? [
     { label: 'Dashboard', value: 'dashboard', icon: 'Building2' },
     { label: 'Packages', value: 'packages', icon: 'Package' },
@@ -4271,7 +4272,7 @@ export default function ProjectDetail() {
   // Pass `current` to highlight which sub-tab is active.
   const renderFeTopSection = (current) => {
     const fe = project?.fe || {};
-    const canSendToClient = (user?.role === 'cre' || user?.role === 'super_admin');
+    const canSendToClient = (hasRole(user, ['cre', 'super_admin']));
     const publicUrl = fe.public_token ? `${window.location.origin}/fe/${fe.public_token}` : '';
     const showLinkCorner = !!fe.public_token || canSendToClient;
 
@@ -4412,10 +4413,10 @@ export default function ProjectDetail() {
                 // Role-aware back: CRE → CRE Board, Planning → Planning Board,
                 // GM → GM Dashboard, QC → QC Dashboard, everyone else → /projects.
                 let dest = '/projects';
-                if (isPlanning) dest = '/planning-board';
+                if (user?.role === 'planning') dest = '/planning-board';
                 else if (user?.role === 'cre') dest = '/cre-board?tab=all_projects';
                 else if (user?.role === 'general_manager') dest = '/gm-dashboard';
-                else if (user?.role === 'quality_check' || user?.role === 'qc') dest = '/qc-dashboard';
+                else if (user?.role === 'quality_check') dest = '/qc-dashboard';
                 else if (user?.role === 'super_admin') dest = '/projects';
                 window.location.href = dest;
               }}
@@ -4558,13 +4559,13 @@ export default function ProjectDetail() {
                         Critical
                       </Badge>
                     )}
-                    {(user?.role === 'super_admin' || user?.role === 'cre' || user?.role === 'planning' || user?.role === 'general_manager') && (
+                    {(hasRole(user, ['super_admin', 'cre', 'planning', 'general_manager'])) && (
                       <Button variant="ghost" size="icon" className="h-7 w-7 text-gray-400 hover:text-primary shrink-0" onClick={startHeaderEdit} data-testid="header-edit-btn">
                         <Edit className="h-3.5 w-3.5" />
                       </Button>
                     )}
                     {/* Mark Critical action — Planning/PM/Super Admin can flag this project as critical with a note. */}
-                    {['super_admin', 'planning', 'planning_person', 'project_manager', 'general_manager'].includes(user?.role) && (
+                    {hasRole(user, ['super_admin', 'planning', 'planning_person', 'project_manager', 'general_manager']) && (
                       <Button
                         size="sm"
                         variant={project.is_critical ? 'destructive' : 'outline'}
@@ -4585,10 +4586,10 @@ export default function ProjectDetail() {
                   <div className="flex items-center gap-2 sm:gap-4 mt-1 flex-wrap text-xs sm:text-sm">
                     {project.project_code && <span className="text-indigo-600 font-semibold" data-testid="project-code">{project.project_code}</span>}
                     <span className="text-gray-600"><strong>Client:</strong> {project.client_name}</span>
-                    {['sales', 'pre_sales', 'cre', 'super_admin'].includes(user?.role) && project.client_phone && (
+                    {hasRole(user, ['sales', 'pre_sales', 'cre', 'super_admin']) && project.client_phone && (
                       <span className="text-gray-600" data-testid="project-client-phone"><strong>Phone:</strong> {project.client_phone}</span>
                     )}
-                    {['sales', 'pre_sales', 'cre', 'super_admin'].includes(user?.role) && project.client_email && (
+                    {hasRole(user, ['sales', 'pre_sales', 'cre', 'super_admin']) && project.client_email && (
                       <span className="text-gray-600 hidden sm:inline" data-testid="project-client-email"><strong>Email:</strong> {project.client_email}</span>
                     )}
                     <span className="text-gray-600 hidden sm:inline"><strong>Location:</strong> {project.location || '-'}</span>
@@ -4601,12 +4602,12 @@ export default function ProjectDetail() {
                     {project.latitude && project.longitude && (
                       <span className="text-green-600 text-[10px] bg-green-50 px-1.5 py-0.5 rounded font-medium">GPS Set</span>
                     )}
-                    {!project.latitude && ['super_admin', 'planning', 'project_manager'].includes(user?.role) && (
+                    {!project.latitude && hasRole(user, ['super_admin', 'planning', 'project_manager']) && (
                       <Button variant="ghost" size="sm" className="h-5 text-[10px] text-orange-600 hover:text-orange-700 p-0 px-1" onClick={() => setShowLocationSetup(true)} data-testid="set-gps-btn">
                         Set GPS
                       </Button>
                     )}
-                    {project.latitude && ['super_admin', 'planning', 'project_manager'].includes(user?.role) && (
+                    {project.latitude && hasRole(user, ['super_admin', 'planning', 'project_manager']) && (
                       <Button variant="ghost" size="sm" className="h-5 text-[10px] text-gray-500 hover:text-gray-700 p-0 px-1" onClick={() => setShowLocationSetup(true)} data-testid="update-gps-btn">
                         Update GPS
                       </Button>
@@ -4624,7 +4625,7 @@ export default function ProjectDetail() {
             <div className="flex items-center gap-2 flex-shrink-0">
               {/* Hand Over Button — moves project from "Current" → "Delivered".
                   Visible only when project is in active planning state and user can manage. */}
-              {(user?.role === 'planning' || user?.role === 'super_admin') && (project?.planning_status === 'active') && (
+              {(hasRole(user, ['planning', 'super_admin'])) && (project?.planning_status === 'active') && (
                 <Button
                   data-testid="hand-over-btn"
                   size="sm"
@@ -4786,7 +4787,7 @@ export default function ProjectDetail() {
         <Card>
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <CardHeader className="border-b p-3 sm:p-6">
-              {user?.role === 'quality_check' ? (
+              {limitedTo(user, 'quality_check') ? (
                 <TabsList className="w-full justify-between overflow-x-auto flex-nowrap" data-testid="qc-restricted-tabs">
                   <TabsTrigger value="project-stages" className="px-4 text-[15px] whitespace-nowrap flex-1" data-testid="tab-project-stages">
                     Stages - Project Stages
@@ -5127,7 +5128,7 @@ export default function ProjectDetail() {
                           <span className="text-[10px] text-gray-400">Last client send: {new Date(project.fe.sent_to_client_at).toLocaleString()}</span>
                         )}
                         {/* Restart FE Approval — for Planning Person / Planning Head / Super Admin */}
-                        {['planning_person', 'planning', 'super_admin'].includes(user?.role) && project.fe.status !== 'draft' && (
+                        {hasRole(user, ['planning_person', 'planning', 'super_admin']) && project.fe.status !== 'draft' && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -5192,7 +5193,7 @@ export default function ProjectDetail() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {/* Planning Person — "Save Estimate" to forward to Planning Head */}
-                  {(user?.role === 'planning_person' || user?.role === 'super_admin') &&
+                  {(hasRole(user, ['planning_person', 'super_admin'])) &&
                     (!project?.fe?.status || ['draft', 'review_pending', 'rejected_by_gm', 'rejected_by_planning_head'].includes(project.fe.status)) && (
                     <Button
                       data-testid="fe-save-to-planning-head-btn"
@@ -5218,7 +5219,7 @@ export default function ProjectDetail() {
                   )}
 
                   {/* Planning Head — Approve / Reject (only when status is pending_planning_head_review) */}
-                  {(user?.role === 'planning' || user?.role === 'super_admin') && project?.fe?.status === 'pending_planning_head_review' && (
+                  {(hasRole(user, ['planning', 'super_admin'])) && project?.fe?.status === 'pending_planning_head_review' && (
                     <>
                       <Button
                         data-testid="fe-planning-head-approve-btn"
@@ -5260,7 +5261,7 @@ export default function ProjectDetail() {
                   )}
 
                   {/* Planning Head / Super-Admin legacy direct submit-to-GM — only when no Planning Person workflow is active */}
-                  {(user?.role === 'planning' || user?.role === 'super_admin') &&
+                  {(hasRole(user, ['planning', 'super_admin'])) &&
                     (!project?.fe?.status || ['draft', 'review_pending', 'rejected_by_gm'].includes(project.fe.status)) && (
                     <Button
                       data-testid="fe-submit-to-gm-btn"
@@ -6334,7 +6335,7 @@ export default function ProjectDetail() {
                 const totalPctAllocated = payment_stages.reduce((sum, s) => sum + (s.percentage || 0), 0);
                 const remainingPct = Math.round((100 - totalPctAllocated) * 100) / 100;
                 const totalAmountAllocated = payment_stages.reduce((sum, s) => sum + (s.amount || 0), 0);
-                const isPM = user?.role === 'project_manager';
+                const isPM = limitedTo(user, 'project_manager', MONEY_ROLES);
 
                 // ---- Real advance data ----
                 // Sales/CRE collect the advance which lands in `project_income`.
@@ -6419,7 +6420,7 @@ export default function ProjectDetail() {
                   <h3 className="text-lg font-bold">Payment Schedule</h3>
                   <p className="text-sm text-gray-500">
                     Milestone payments as % of project value
-                    {user?.role !== 'project_manager' && ` (₹${(summary?.project_value || projectData?.project?.total_value || 0).toLocaleString('en-IN')})`}
+                    {!isPM && ` (₹${(summary?.project_value || projectData?.project?.total_value || 0).toLocaleString('en-IN')})`}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -7103,7 +7104,7 @@ export default function ProjectDetail() {
                       <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">S.No</th>
                       <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Stage</th>
                       <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase">%</th>
-                      {user?.role !== 'project_manager' && (
+                      {!isPM && (
                         <>
                           <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase">Amount</th>
                           <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase">Received</th>
@@ -7197,7 +7198,7 @@ export default function ProjectDetail() {
                         const canDrag = canManage && !psMonthFilter && !isVirtual;
                         // Rows that have received money open their payment details on
                         // click. PMs don't see the money columns, so not for them.
-                        const canOpenDetail = (stage.amount_received || 0) > 0 && user?.role !== 'project_manager';
+                        const canOpenDetail = (stage.amount_received || 0) > 0 && !isPM;
                         const handleRowClick = (e) => {
                           if (!canOpenDetail) return;
                           // Only plain clicks on the row itself — not on its buttons,
@@ -7333,7 +7334,7 @@ export default function ProjectDetail() {
                                 <span>{stage.percentage}%</span>
                               )}
                             </td>
-                            {user?.role !== 'project_manager' && (
+                            {!isPM && (
                               <>
                                 <td className="px-4 py-3 text-right font-semibold">
                                   {isVirtual && canManage ? (
@@ -7513,7 +7514,7 @@ export default function ProjectDetail() {
                         <td className="px-4 py-3 text-right font-bold">
                           {payment_stages.reduce((s, p) => s + (parseFloat(p.percentage) || 0), 0).toFixed(2)}%
                         </td>
-                        {user?.role !== 'project_manager' && (
+                        {!isPM && (
                           <>
                             <td className="px-4 py-3 text-right font-bold">₹{(summary.payment_schedule_total || 0).toLocaleString('en-IN')}</td>
                             <td className="px-4 py-3 text-right font-bold text-green-600">₹{(summary.payment_received || 0).toLocaleString('en-IN')}</td>
@@ -7881,7 +7882,7 @@ export default function ProjectDetail() {
                                     the button stays permanently hidden because the alt fields are
                                     all `null` in production. */}
                                 {(() => {
-                                  if (!['planning_person', 'planning', 'planning_head', 'super_admin'].includes(user?.role)) return null;
+                                  if (!hasRole(user, ['planning_person', 'planning', 'planning_head', 'super_admin'])) return null;
                                   // Feb 12 2026 — once the section is in payment flow,
                                   // suppress Pay Request (section-level Undo takes over).
                                   if (sectionRequested) return null;
@@ -7928,7 +7929,7 @@ export default function ProjectDetail() {
                                     Undo buttons inside the table. Visible only when the
                                     section has an in-flight Pay Request (rows with
                                     payment_requested === true and cre_approved !== true). */}
-                                {sectionRequested && ['planning_person', 'planning', 'planning_head', 'super_admin'].includes(user?.role) && (
+                                {sectionRequested && hasRole(user, ['planning_person', 'planning', 'planning_head', 'super_admin']) && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -7952,8 +7953,8 @@ export default function ProjectDetail() {
                                   // never rendered. The TOP-RIGHT "Pay Request" button above (data-testid
                                   // `section-pay-request-*`) is the replacement and uses the correct
                                   // field names.
-                                  const isPP = ['planning_person', 'planning', 'planning_head', 'super_admin'].includes(user?.role);
-                                  const isPH = ['planning', 'planning_head', 'super_admin'].includes(user?.role);
+                                  const isPP = hasRole(user, ['planning_person', 'planning', 'planning_head', 'super_admin']);
+                                  const isPH = hasRole(user, ['planning', 'planning_head', 'super_admin']);
                                   const isGM = user?.role === 'general_manager' || user?.role === 'super_admin';
                                   return (
                                     <>
@@ -8048,8 +8049,8 @@ export default function ProjectDetail() {
                                   const draftN = items.filter(c => !c.approval_status || ['created','rejected'].includes(c.approval_status)).length;
                                   const phN = items.filter(c => c.approval_status === 'ph_review').length;
                                   const gmN = items.filter(c => c.approval_status === 'gm_review').length;
-                                  const isPP = ['planning_person', 'planning', 'planning_head', 'super_admin'].includes(user?.role);
-                                  const isPH = ['planning', 'planning_head', 'super_admin'].includes(user?.role);
+                                  const isPP = hasRole(user, ['planning_person', 'planning', 'planning_head', 'super_admin']);
+                                  const isPH = hasRole(user, ['planning', 'planning_head', 'super_admin']);
                                   const isGM = user?.role === 'general_manager' || user?.role === 'super_admin';
                                   return (
                                     <>
@@ -8305,7 +8306,7 @@ export default function ProjectDetail() {
                                       // Review" button at the section header, which submits every draft
                                       // / rejected row in one click. We render a tiny "Draft" pill so
                                       // the row's status stays legible even without a button.
-                                      (user?.role === 'planning_person' || user?.role === 'planning' || user?.role === 'super_admin') && (
+                                      (hasRole(user, ['planning_person', 'planning', 'super_admin'])) && (
                                         <span className="text-[11px] px-2 py-1 rounded-full bg-gray-100 text-gray-600 font-medium" data-testid={`add-draft-${cost.cost_id}`}>Draft</span>
                                       )
                                     )
@@ -8331,7 +8332,7 @@ export default function ProjectDetail() {
                                   {cost.client_approved && !cost.cre_approved && balance > 0 && (
                                     <>
                                       <span className="text-xs px-2 py-1 rounded-full bg-emerald-100 text-emerald-700 font-medium">Client Approved</span>
-                                      {(user?.role === 'cre' || user?.role === 'super_admin') && (
+                                      {(hasRole(user, ['cre', 'super_admin'])) && (
                                         <Button
                                           variant="outline"
                                           size="sm"
@@ -8653,8 +8654,8 @@ export default function ProjectDetail() {
                   const draftN = items.filter(d => !d.approval_status || ['created','rejected'].includes(d.approval_status)).length;
                   const phN = items.filter(d => d.approval_status === 'ph_review').length;
                   const gmN = items.filter(d => d.approval_status === 'gm_review').length;
-                  const isPP = user?.role === 'planning_person' || user?.role === 'planning' || user?.role === 'super_admin';
-                  const isPH = user?.role === 'planning' || user?.role === 'super_admin';
+                  const isPP = hasRole(user, ['planning_person', 'planning', 'super_admin']);
+                  const isPH = hasRole(user, ['planning', 'super_admin']);
                   const isGM = user?.role === 'general_manager' || user?.role === 'super_admin';
                   const inlineHere = inlineNewDeduction && (inlineDeductionSectionId || null) === (group.section_id || null);
                   return (
@@ -8847,10 +8848,10 @@ export default function ProjectDetail() {
             </TabsContent>
             {/* ==================== PAYMENT SUMMARY TAB ==================== */}
             <TabsContent value="payment-summary" className="p-3 sm:p-6">
-              {(user?.role === 'planning_person' || user?.role === 'planning') ? (
+              {limitedTo(user, ['planning_person', 'planning'], ['accountant']) ? (
                 /* Planning Head / Planning Person don't see the Cashflow Engine
                    (project-finance internals). They land directly on the Cheques view. */
-                <ChequeListView scope="project" projectId={projectId} userRole={user?.role} />
+                <ChequeListView scope="project" projectId={projectId} userRole={heldRoles(user)} />
               ) : (
                 <Tabs defaultValue="cashflow" className="w-full">
                   <TabsList className="mb-4" data-testid="payment-summary-subtabs">
@@ -8861,7 +8862,7 @@ export default function ProjectDetail() {
                     <ProjectCashflowTab projectId={projectId} isAdmin={['super_admin'].includes(user?.role)} />
                   </TabsContent>
                   <TabsContent value="cheques">
-                    {projectId && <ChequeListView scope="project" projectId={projectId} userRole={user?.role} />}
+                    {projectId && <ChequeListView scope="project" projectId={projectId} userRole={heldRoles(user)} />}
                   </TabsContent>
                 </Tabs>
               )}
@@ -8876,7 +8877,7 @@ export default function ProjectDetail() {
                   <h3 className="text-base font-bold flex items-center gap-2">
                     <Users className="h-5 w-5 text-primary" />Project Team
                   </h3>
-                  {(user?.role === 'super_admin' || user?.role === 'project_manager' || user?.role === 'planning') && (
+                  {(hasRole(user, ['super_admin', 'project_manager', 'planning'])) && (
                     <Button size="sm" onClick={openTeamEditDialog} className="bg-primary hover:bg-primary-hover" data-testid="edit-team-btn">
                       <Edit className="h-3.5 w-3.5 mr-1" />Edit Team
                     </Button>
@@ -9630,7 +9631,7 @@ export default function ProjectDetail() {
                   <h3 className="text-base font-bold flex items-center gap-2">
                     <FileText className="h-5 w-5 text-primary" />Work Orders ({workOrders.length})
                   </h3>
-                  {(user?.role === 'super_admin' || user?.role === 'planning' || user?.role === 'planning_person' || user?.role === 'project_manager' || user?.role === 'cre') && (
+                  {(hasRole(user, ['super_admin', 'planning', 'planning_person', 'project_manager', 'cre'])) && (
                     <Button size="sm" onClick={() => openWoDialog()} className="bg-primary hover:bg-primary-hover" data-testid="create-wo-btn">
                       <Plus className="h-3.5 w-3.5 mr-1" />Create Work Order
                     </Button>
@@ -9666,7 +9667,7 @@ export default function ProjectDetail() {
                                 <p className="text-xl sm:text-2xl font-extrabold text-violet-800 leading-tight">{formatCurrency(wo.total_value)}</p>
                               </div>
                               <div className="flex gap-1">
-                              {wo.status !== 'frozen' && ['planning', 'super_admin'].includes(user?.role) && (
+                              {wo.status !== 'frozen' && hasRole(user, ['planning', 'super_admin']) && (
                                 <Button size="sm" variant="outline" className="border-red-300 text-red-600 hover:bg-red-50" onClick={() => startFreeze(wo.work_order_id)} data-testid="wo-freeze-btn">
                                   <Lock className="h-3 w-3 mr-1" />Freeze
                                 </Button>
@@ -9692,14 +9693,14 @@ export default function ProjectDetail() {
                             </TabsList>
                             <TabsContent value="scope" className="p-3">
                               {(() => {
-                                const canEditScope = ['planning', 'planning_person', 'super_admin'].includes(user?.role);
+                                const canEditScope = hasRole(user, ['planning', 'planning_person', 'super_admin']);
                                 return wo.scope_items?.length > 0 ? (
                                 <table className="w-full text-sm"><thead className="bg-gray-50 border-b"><tr><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">#</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Name</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Unit</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Qty</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Rate</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Total</th>{canEditScope && <th className="px-2 py-2 w-10"></th>}</tr></thead>
                                 <tbody className="divide-y">{(wo.scope_items || []).map((s, i) => (<tr key={i}><td className="px-3 py-2 text-xs text-gray-400">{i+1}</td><td className="px-3 py-2 font-medium">{s.name}</td><td className="px-3 py-2">{s.unit}</td><td className="px-3 py-2 text-right">{s.quantity}</td><td className="px-3 py-2 text-right">{formatCurrency(s.unit_rate)}</td><td className="px-3 py-2 text-right font-medium">{formatCurrency(s.total)}</td>{canEditScope && <td className="px-2 py-2 text-right"><Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => handleDeleteWoScopeItem(wo.work_order_id, i)} data-testid={`wo-scope-del-${i}`}><Trash2 className="h-3.5 w-3.5" /></Button></td>}</tr>))}</tbody>
                                 <tfoot className="border-t"><tr><td colSpan="5" className="px-3 py-2 text-right font-bold text-xs">Scope Total:</td><td className="px-3 py-2 text-right font-bold">{formatCurrency(wo.scope_total)}</td>{canEditScope && <td></td>}</tr></tfoot></table>
                               ) : <p className="text-gray-400 text-center py-4 text-sm">No scope items</p>;
                               })()}
-                              {['planning', 'planning_person', 'super_admin'].includes(user?.role) && (
+                              {hasRole(user, ['planning', 'planning_person', 'super_admin']) && (
                                 <div className="mt-3 flex justify-start">
                                   <Button size="sm" variant="outline" className="h-8 text-xs border-dashed border-brand-300 text-primary-strong hover:bg-brand-50" data-testid={`wo-add-scope-${wo.work_order_id}`} onClick={() => openAddScopeItem(wo)}>
                                     <Plus className="h-3.5 w-3.5 mr-1" /> Add Item
@@ -9766,11 +9767,11 @@ export default function ProjectDetail() {
                                             const showApprove = canApproveStage(st);
                                             const isStageOpen = st.is_open === true;
                                             const isCompleted = stWithFlag._fullyPaid;
-                                            const canManage = ['planning', 'planning_person', 'super_admin'].includes(user?.role);
+                                            const canManage = hasRole(user, ['planning', 'planning_person', 'super_admin']);
                                             const canDelete = canManage && !(st.payment_requests && st.payment_requests.length > 0) && !st.linked_section_id;
                                             const canEdit = canManage && !st.linked_section_id;
                                             const canToggleLock = canManage && !isCompleted;
-                                            const canRequestPayment = st.is_open && st.stage_status !== 'finished' && ['site_engineer', 'sr_site_engineer'].includes(user?.role);
+                                            const canRequestPayment = st.is_open && st.stage_status !== 'finished' && hasRole(user, ['site_engineer', 'sr_site_engineer']);
                                             const hasRowActions = showApprove || canRequestPayment;
                                             const isExpanded = expandedWoStages[st.stage_id];
                                             return (
@@ -9831,7 +9832,7 @@ export default function ProjectDetail() {
                                                       <div className="flex gap-1 flex-wrap">
                                                         {showApprove && (
                                                           <>
-                                                            {user?.role === 'accountant' ? (
+                                                            {hasRole(user, 'accountant') ? (
                                                               <Button size="sm" className="h-7 text-xs bg-primary hover:bg-primary-hover" data-testid={`wo-stage-approve-${st.stage_id}`}
                                                                 onClick={(e) => { e.stopPropagation(); handleWoStageApprove(wo.work_order_id, st.stage_id, 'approve', { approved_amount: st.amount }); }}>
                                                                 Process Payment
@@ -9873,7 +9874,7 @@ export default function ProjectDetail() {
                                 </div>
                                 );
                               })() : <p className="text-gray-400 text-center py-4 text-sm">No stages</p>}
-                              {['planning', 'planning_person', 'super_admin'].includes(user?.role) && (
+                              {hasRole(user, ['planning', 'planning_person', 'super_admin']) && (
                                 <div className="mt-3 flex justify-start">
                                   <Button size="sm" variant="outline" className="h-8 text-xs border-dashed border-brand-300 text-primary-strong hover:bg-brand-50" data-testid={`wo-add-stage-${wo.work_order_id}`} onClick={() => openAddStage(wo)}>
                                     <Plus className="h-3.5 w-3.5 mr-1" /> Add Stage
@@ -9887,8 +9888,8 @@ export default function ProjectDetail() {
                                 const items = all.map((a, idx) => ({ ...a, _idx: idx }));
                                 const claimable = items.filter(a => (a.claim_type || 'claimable') === 'claimable');
                                 const nonClaimable = items.filter(a => a.claim_type === 'non_claimable');
-                                const canEdit = ['planning', 'planning_person', 'project_manager', 'cre', 'super_admin'].includes(user?.role);
-                                const canTogglePlanning = ['planning', 'planning_person', 'super_admin'].includes(user?.role);
+                                const canEdit = hasRole(user, ['planning', 'planning_person', 'project_manager', 'cre', 'super_admin']);
+                                const canTogglePlanning = hasRole(user, ['planning', 'planning_person', 'super_admin']);
                                 const toggleLock = async (idx, currentLocked) => {
                                   try {
                                     await axios.patch(`${API}/projects/${projectId}/work-orders/${wo.work_order_id}/additional/${idx}/lock`, { is_locked: !currentLocked });
@@ -9990,7 +9991,7 @@ export default function ProjectDetail() {
                                 projectId={projectId}
                                 workOrderId={wo.work_order_id}
                                 labourRates={wo.labour_rates}
-                                canRecord={['site_engineer', 'sr_site_engineer', 'super_admin'].includes(user?.role)}
+                                canRecord={hasRole(user, ['site_engineer', 'sr_site_engineer', 'super_admin'])}
                               />
                             </TabsContent>
                             <TabsContent value="rab" className="p-3" data-testid="wo-rab-content">
@@ -10648,7 +10649,7 @@ export default function ProjectDetail() {
                         <DialogTitle>Use a Work Order Template</DialogTitle>
                         <DialogDescription>Pick a template — Scope, Stages, Additional, Deductions and Labour Rates will be loaded into the form. You still pick the contractor.</DialogDescription>
                       </div>
-                      {(user?.role === 'planning' || user?.role === 'planning_person' || user?.role === 'super_admin' || user?.role === 'project_manager') && (
+                      {(hasRole(user, ['planning', 'planning_person', 'super_admin', 'project_manager'])) && (
                         <Button
                           size="sm"
                           className="bg-primary hover:bg-primary-hover h-8 gap-1 shrink-0"
@@ -10933,7 +10934,7 @@ export default function ProjectDetail() {
                   {/* LABOUR REQUESTS SUB-TAB */}
                   <TabsContent value="requests" className="mt-4">
                     <div className="flex items-center justify-end mb-3">
-                      {(user?.role === 'super_admin' || user?.role === 'planning' || user?.role === 'planning_person' || user?.role === 'project_manager' || user?.role === 'cre') && (
+                      {(hasRole(user, ['super_admin', 'planning', 'planning_person', 'project_manager', 'cre'])) && (
                         <Button
                           size="sm"
                           onClick={() => { setLabourSubTab('workorders'); setTimeout(() => openWoDialog(), 0); }}
@@ -11007,7 +11008,7 @@ export default function ProjectDetail() {
                   <TabsContent value="workorders" className="mt-4">
                     <div className="flex justify-between items-center mb-4">
                       <p className="text-sm text-gray-500">{workOrders.length} work orders</p>
-                      {(user?.role === 'super_admin' || user?.role === 'planning' || user?.role === 'planning_person' || user?.role === 'project_manager' || user?.role === 'cre') && (
+                      {(hasRole(user, ['super_admin', 'planning', 'planning_person', 'project_manager', 'cre'])) && (
                         <Button size="sm" onClick={() => openWoDialog()} className="bg-primary hover:bg-primary-hover" data-testid="labour-create-wo-btn">
                           <Plus className="h-3.5 w-3.5 mr-1" />Create Work Order
                         </Button>
@@ -11056,14 +11057,14 @@ export default function ProjectDetail() {
                                 </TabsList>
                                 <TabsContent value="scope" className="p-3">
                                   {(() => {
-                                    const canEditScope = ['planning', 'planning_person', 'super_admin'].includes(user?.role);
+                                    const canEditScope = hasRole(user, ['planning', 'planning_person', 'super_admin']);
                                     return wo.scope_items?.length > 0 ? (
                                     <table className="w-full text-sm"><thead className="bg-gray-50 border-b"><tr><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">#</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Name</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Unit</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Qty</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Rate</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Total</th>{canEditScope && <th className="px-2 py-2 w-10"></th>}</tr></thead>
                                     <tbody className="divide-y">{(wo.scope_items || []).map((s, i) => (<tr key={i}><td className="px-3 py-2 text-xs text-gray-400">{i+1}</td><td className="px-3 py-2 font-medium">{s.name}</td><td className="px-3 py-2">{s.unit}</td><td className="px-3 py-2 text-right">{s.quantity}</td><td className="px-3 py-2 text-right">{formatCurrency(s.unit_rate)}</td><td className="px-3 py-2 text-right font-medium">{formatCurrency(s.total)}</td>{canEditScope && <td className="px-2 py-2 text-right"><Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => handleDeleteWoScopeItem(wo.work_order_id, i)} data-testid={`labour-wo-scope-del-${i}`}><Trash2 className="h-3.5 w-3.5" /></Button></td>}</tr>))}</tbody>
                                     <tfoot className="border-t"><tr><td colSpan="5" className="px-3 py-2 text-right font-bold text-xs">Scope Total:</td><td className="px-3 py-2 text-right font-bold">{formatCurrency(wo.scope_total)}</td>{canEditScope && <td></td>}</tr></tfoot></table>
                                   ) : <p className="text-gray-400 text-center py-4 text-sm">No scope items</p>;
                                   })()}
-                                  {['planning', 'planning_person', 'super_admin'].includes(user?.role) && (
+                                  {hasRole(user, ['planning', 'planning_person', 'super_admin']) && (
                                     <div className="mt-3 flex justify-start">
                                       <Button size="sm" variant="outline" className="h-8 text-xs border-dashed border-brand-300 text-primary-strong hover:bg-brand-50" data-testid={`labour-wo-add-scope-${wo.work_order_id}`} onClick={() => openAddScopeItem(wo)}>
                                         <Plus className="h-3.5 w-3.5 mr-1" /> Add Item
@@ -11130,11 +11131,11 @@ export default function ProjectDetail() {
                                                 const showApprove = canApproveStage(st);
                                                 const isStageOpen = st.is_open === true;
                                                 const isCompleted = stWithFlag._fullyPaid;
-                                                const canManage = ['planning', 'planning_person', 'super_admin'].includes(user?.role);
+                                                const canManage = hasRole(user, ['planning', 'planning_person', 'super_admin']);
                                                 const canDelete = canManage && !(st.payment_requests && st.payment_requests.length > 0) && !st.linked_section_id;
                                                 const canEdit = canManage && !st.linked_section_id;
                                                 const canToggleLock = canManage && !isCompleted;
-                                                const canRequestPayment = st.is_open && st.stage_status !== 'finished' && ['site_engineer', 'sr_site_engineer'].includes(user?.role);
+                                                const canRequestPayment = st.is_open && st.stage_status !== 'finished' && hasRole(user, ['site_engineer', 'sr_site_engineer']);
                                                 const hasRowActions = showApprove || canRequestPayment;
                                                 const isExp = expandedWoStages[`l_${st.stage_id}`];
                                                 return (
@@ -11202,7 +11203,7 @@ export default function ProjectDetail() {
                                                           <div className="flex gap-1 flex-wrap">
                                                             {showApprove && (
                                                               <>
-                                                                {user?.role === 'accountant' ? (
+                                                                {hasRole(user, 'accountant') ? (
                                                                   <Button size="sm" className="h-7 text-xs bg-primary hover:bg-primary-hover" data-testid={`labour-wo-stage-approve-${st.stage_id}`}
                                                                     onClick={(e) => { e.stopPropagation(); handleWoStageApprove(wo.work_order_id, st.stage_id, 'approve', { approved_amount: st.amount }); }}>
                                                                     Process Payment
@@ -11243,7 +11244,7 @@ export default function ProjectDetail() {
                                     </div>
                                     );
                                   })() : <p className="text-gray-400 text-center py-4 text-sm">No stages</p>}
-                                  {['planning', 'planning_person', 'super_admin'].includes(user?.role) && (
+                                  {hasRole(user, ['planning', 'planning_person', 'super_admin']) && (
                                     <div className="mt-3 flex justify-start">
                                       <Button size="sm" variant="outline" className="h-8 text-xs border-dashed border-brand-300 text-primary-strong hover:bg-brand-50" data-testid={`labour-wo-add-stage-${wo.work_order_id}`} onClick={() => openAddStage(wo)}>
                                         <Plus className="h-3.5 w-3.5 mr-1" /> Add Stage
@@ -11257,8 +11258,8 @@ export default function ProjectDetail() {
                                     const items = all.map((a, idx) => ({ ...a, _idx: idx }));
                                     const claimable = items.filter(a => (a.claim_type || 'claimable') === 'claimable');
                                     const nonClaimable = items.filter(a => a.claim_type === 'non_claimable');
-                                    const canEdit = ['planning', 'planning_person', 'project_manager', 'cre', 'super_admin'].includes(user?.role);
-                                    const canTogglePlanning = ['planning', 'planning_person', 'super_admin'].includes(user?.role);
+                                    const canEdit = hasRole(user, ['planning', 'planning_person', 'project_manager', 'cre', 'super_admin']);
+                                    const canTogglePlanning = hasRole(user, ['planning', 'planning_person', 'super_admin']);
                                     const toggleLock = async (idx, currentLocked) => {
                                       try {
                                         await axios.patch(`${API}/projects/${projectId}/work-orders/${wo.work_order_id}/additional/${idx}/lock`, { is_locked: !currentLocked });
@@ -11531,7 +11532,7 @@ export default function ProjectDetail() {
                                     projectId={projectId}
                                     workOrderId={wo.work_order_id}
                                     labourRates={wo.labour_rates}
-                                    canRecord={['site_engineer', 'sr_site_engineer', 'super_admin'].includes(user?.role)}
+                                    canRecord={hasRole(user, ['site_engineer', 'sr_site_engineer', 'super_admin'])}
                                   />
                                 </TabsContent>
                                 <TabsContent value="rab" className="p-3" data-testid="labour-wo-rab-content">
@@ -11759,7 +11760,7 @@ export default function ProjectDetail() {
                       Pre-Construction Stages
                     </h3>
                     <p className="text-xs text-gray-500 mt-1">
-                      {(['cre','super_admin','planning','planning_person','general_manager'].includes(user?.role))
+                      {(hasRole(user, ['cre','super_admin','planning','planning_person','general_manager']))
                         ? 'Update status and scheduled date for each pre-construction milestone.'
                         : 'Captured by the CRE team. Status updates live from the CRE → Pre-Construction board.'}
                     </p>
@@ -11790,7 +11791,7 @@ export default function ProjectDetail() {
                         : { bg: 'bg-gray-50',  border: 'border-gray-200',  text: 'text-gray-600',  badge: 'bg-gray-100 text-gray-600' };
                       const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
                       // Inline editing surfaced to CRE (owner), Planning Head, Planning Person, GM and Super Admin.
-                      const canEditPC = ['cre','super_admin','planning','planning_person','general_manager'].includes(user?.role);
+                      const canEditPC = hasRole(user, ['cre','super_admin','planning','planning_person','general_manager']);
                       return (
                         <Card key={s.key} className={`${tone.bg} border ${tone.border}`} data-testid={`pc-stage-${s.key}`}>
                           <CardContent className="p-3">
@@ -11947,7 +11948,7 @@ export default function ProjectDetail() {
                     const processImages = projectFiles.filter(isProcessImageFile);
                     const finalDrawings = projectFiles.filter(isFinalDrawingFile);
                     const documentFiles = projectFiles.filter(f => !isProcessImageFile(f) && !isFinalDrawingFile(f));
-                    const canManageDocs = user && ['super_admin', 'planning', 'project_manager'].includes(user.role);
+                    const canManageDocs = user && hasRole(user, ['super_admin', 'planning', 'project_manager']);
                     return (
                       <>
                         <div className="flex flex-wrap gap-2 mb-3">

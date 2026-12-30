@@ -7,6 +7,7 @@ import { Building2, Eye, Search, RefreshCw } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
 import MobileBottomNav from '../components/MobileBottomNav';
 import { tabChipClass } from '../components/ui/tabs';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -51,7 +52,7 @@ export default function MarketingProjectsBoard() {
   useEffect(() => {
     axios.get(`${API}/auth/me`, { withCredentials: true })
       .then(res => {
-        if (!ALLOWED_ROLES.includes(res.data?.role)) {
+        if (!hasRole(res.data, ALLOWED_ROLES)) {
           window.location.href = '/dashboard';
           return;
         }

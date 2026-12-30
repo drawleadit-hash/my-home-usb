@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from core.database import db
+from core.roles import holding
 from core.models import User, UserRole
 from routes.cashflow import reverse_allocation, allocate_expense, allocate_income
 
@@ -233,7 +234,7 @@ async def apply_resubmit(
     await db[cfg.collection].update_one({cfg.id_field: entity_id}, {"$set": update})
 
     # Notify all accountants.
-    accountants = await db.users.find({"role": UserRole.ACCOUNTANT, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    accountants = await db.users.find({**holding(UserRole.ACCOUNTANT), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for a in accountants:
         await db.notifications.insert_one({
             "notification_id": f"notif_{datetime.now(timezone.utc).timestamp()}_{a['user_id']}",

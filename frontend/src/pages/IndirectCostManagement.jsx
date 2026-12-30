@@ -19,6 +19,7 @@ import {
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -74,7 +75,7 @@ export default function IndirectCostManagement() {
         axios.get(`${API}/financial/indirect-cost-allocations`).catch(() => ({ data: [] }))
       ]);
       
-      if (!['accountant', 'super_admin', 'general_manager'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['accountant', 'super_admin', 'general_manager'])) {
         toast.error('Access denied.');
         window.location.href = '/dashboard';
         return;
@@ -180,9 +181,9 @@ export default function IndirectCostManagement() {
 
   if (loading && !user) return <div className="min-h-screen flex items-center justify-center bg-gray-50"><RefreshCw className="h-6 w-6 animate-spin text-primary" /></div>;
 
-  const canCreate = ['accountant', 'super_admin'].includes(user?.role);
+  const canCreate = hasRole(user, ['accountant', 'super_admin']);
   const canApprove = ['super_admin', 'general_manager'].includes(user?.role);
-  const canConfirm = ['accountant', 'super_admin'].includes(user?.role);
+  const canConfirm = hasRole(user, ['accountant', 'super_admin']);
   const bo = budgetOverview;
 
   return (

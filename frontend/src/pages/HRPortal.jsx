@@ -23,6 +23,7 @@ import {
 import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { NumericInput } from '../components/NumericInput';
+import { hasRole, heldRoles } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -188,7 +189,7 @@ export default function HRPortal() {
     try {
       if (showLoader) setLoading(true);
       const userRes = await axios.get(`${API}/auth/me`);
-      if (!['super_admin', 'hr'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['super_admin', 'hr'])) {
         toast.error('Access denied');
         window.location.href = '/dashboard';
         return;
@@ -589,7 +590,7 @@ export default function HRPortal() {
   });
   const filteredUsers = allUsers.filter(u => {
     const matchSearch = !userSearch || u.name?.toLowerCase().includes(userSearch.toLowerCase()) || u.email?.toLowerCase().includes(userSearch.toLowerCase());
-    const matchRole = !roleFilter || u.role === roleFilter;
+    const matchRole = !roleFilter || hasRole(u, roleFilter);
     return matchSearch && matchRole;
   }).sort((a, b) => {
     switch (userSortBy) {
@@ -926,14 +927,14 @@ export default function HRPortal() {
                             </div>
                           </td>
                           <td className="px-4 py-3 text-sm text-gray-600">{u.email}</td>
-                          <td className="px-4 py-3"><Badge className="bg-blue-50 text-blue-700 border border-blue-200">{getRoleLabel(u.role)}</Badge></td>
+                          <td className="px-4 py-3"><Badge className="bg-blue-50 text-blue-700 border border-blue-200">{heldRoles(u).map(getRoleLabel).join(' + ')}</Badge></td>
                           <td className="px-4 py-3 text-sm text-gray-500">
                             {u.staff_link ? (<span className="text-green-700 flex items-center gap-1"><UserCheck className="h-3 w-3" />{u.staff_link.employee_code} - {u.staff_link.designation || u.staff_link.department}</span>) : <span className="text-gray-400">Not linked</span>}
                           </td>
                           <td className="px-4 py-3 text-center"><Badge className={u.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}>{u.is_active ? 'Active' : 'Inactive'}</Badge></td>
                           <td className="px-4 py-3 text-center">
                             <div className="flex justify-center gap-1">
-                              {(user?.role === 'super_admin' || user?.role === 'hr') && (<>
+                              {(hasRole(user, ['super_admin', 'hr'])) && (<>
                                 <Button size="sm" variant="ghost" onClick={() => openRoleDialog(u)} data-testid={`edit-user-${u.user_id}`} title="Edit User"><Edit className="h-4 w-4" /></Button>
                                 <Button size="sm" variant="ghost" className="text-amber-600" onClick={() => { setSelectedUser(u); setNewPassword(''); setResetPwdDialog(true); }} data-testid={`reset-pwd-${u.user_id}`} title="Reset Password"><Key className="h-4 w-4" /></Button>
                               </>)}

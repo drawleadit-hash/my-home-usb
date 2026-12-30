@@ -9,6 +9,7 @@ import { Badge } from './ui/badge';
 import { Plus, RefreshCw, Users, Calendar, Briefcase, TrendingUp, Loader2 } from 'lucide-react';
 import MetaDateFilter from './MetaDateFilter';
 import { SummaryCard as SharedSummaryCard } from './SummaryCard';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -67,7 +68,7 @@ export default function ProjectAttendanceDLR({ projectId, user, labourAttendance
           <Button size="sm" variant="outline" className="h-8 gap-1" onClick={fetchSummary} data-testid="dlr-refresh">
             <RefreshCw className="h-3 w-3" /> Refresh
           </Button>
-          {['super_admin', 'planning', 'site_engineer'].includes(user?.role) && (
+          {hasRole(user, ['super_admin', 'planning', 'site_engineer']) && (
             <Button size="sm" className="h-8 gap-1 bg-primary hover:bg-primary-hover" onClick={onAddDailyEntry} data-testid="add-attendance-btn">
               <Plus className="h-3 w-3" /> Daily Entry
             </Button>

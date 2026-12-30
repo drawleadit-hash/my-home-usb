@@ -20,6 +20,7 @@ import { AppHeader } from '../components/AppHeader';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { PMMaterialReadOnlyList, PMLabourReadOnlyList } from '../components/PMReadOnlyLifecycle';
 import PMPettyCashTabs from '../components/PMPettyCashTabs';
+import { hasRole, limitedTo } from '@/lib/roles';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -85,13 +86,13 @@ export default function PMDashboard() {
     try {
       if (showLoader) setLoading(true);
       const userRes = await axios.get(`${API}/auth/me`);
-      if (!['project_manager', 'associate_pm', 'super_admin'].includes(userRes.data.role)) {
+      if (!hasRole(userRes.data, ['project_manager', 'associate_pm', 'super_admin'])) {
         toast.error('Access denied'); window.location.href = '/dashboard'; return;
       }
       setUser(userRes.data);
 
       // Associate PMs only review petty cash here; the other queues are PM-only.
-      if (userRes.data.role === 'associate_pm') {
+      if (limitedTo(userRes.data, 'associate_pm', ['project_manager'])) {
         const [pcRes, expRes] = await Promise.allSettled([
           axios.get(`${API}/pm/petty-cash-requests`),
           axios.get(`${API}/pm/recorded-expenses`)
@@ -345,7 +346,7 @@ export default function PMDashboard() {
 
   if (loading && !user) return <div className="min-h-screen bg-gray-50"><div className="max-w-7xl mx-auto px-4 py-8"><div className="bg-white rounded-lg border p-8 animate-pulse"><div className="h-6 bg-gray-200 rounded w-48" /></div></div></div>;
 
-  if (user?.role === 'associate_pm') return (
+  if (limitedTo(user, 'associate_pm', ['project_manager'])) return (
     <div className="min-h-screen bg-gray-50" data-testid="associate-pm-dashboard">
       <AppHeader user={user} />
       <div className="max-w-7xl mx-auto px-4 py-4 pb-24 sm:px-6">
@@ -984,12 +985,12 @@ export default function PMDashboard() {
               <Select value={selectedSrSE} onValueChange={setSelectedSrSE}>
                 <SelectTrigger className="mt-1" data-testid="select-sr-se"><SelectValue placeholder="Select Sr. Site Engineer" /></SelectTrigger>
                 <SelectContent>
-                  {teamMembers.filter(m => m.role === 'sr_site_engineer' && m.is_active !== false && !(assignProject?.team || []).find(t => t.user_id === m.user_id)).map(m => (
+                  {teamMembers.filter(m => hasRole(m, 'sr_site_engineer') && m.is_active !== false && !(assignProject?.team || []).find(t => t.user_id === m.user_id)).map(m => (
                     <SelectItem key={m.user_id} value={m.user_id}>
                       {m.name} ({m.active_projects || 0} projects)
                     </SelectItem>
                   ))}
-                  {teamMembers.filter(m => m.role === 'sr_site_engineer' && m.is_active !== false && !(assignProject?.team || []).find(t => t.user_id === m.user_id)).length === 0 && (
+                  {teamMembers.filter(m => hasRole(m, 'sr_site_engineer') && m.is_active !== false && !(assignProject?.team || []).find(t => t.user_id === m.user_id)).length === 0 && (
                     <div className="px-2 py-1.5 text-xs text-gray-400">No available Sr. Site Engineers</div>
                   )}
                 </SelectContent>
@@ -1004,12 +1005,12 @@ export default function PMDashboard() {
               <Select value={selectedSE} onValueChange={setSelectedSE}>
                 <SelectTrigger className="mt-1" data-testid="select-se"><SelectValue placeholder="Select Site Engineer" /></SelectTrigger>
                 <SelectContent>
-                  {teamMembers.filter(m => m.role === 'site_engineer' && m.is_active !== false && !(assignProject?.team || []).find(t => t.user_id === m.user_id)).map(m => (
+                  {teamMembers.filter(m => hasRole(m, 'site_engineer') && m.is_active !== false && !(assignProject?.team || []).find(t => t.user_id === m.user_id)).map(m => (
                     <SelectItem key={m.user_id} value={m.user_id}>
                       {m.name} ({m.active_projects || 0} projects)
                     </SelectItem>
                   ))}
-                  {teamMembers.filter(m => m.role === 'site_engineer' && m.is_active !== false && !(assignProject?.team || []).find(t => t.user_id === m.user_id)).length === 0 && (
+                  {teamMembers.filter(m => hasRole(m, 'site_engineer') && m.is_active !== false && !(assignProject?.team || []).find(t => t.user_id === m.user_id)).length === 0 && (
                     <div className="px-2 py-1.5 text-xs text-gray-400">No available Site Engineers</div>
                   )}
                 </SelectContent>

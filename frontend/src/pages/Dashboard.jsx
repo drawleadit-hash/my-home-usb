@@ -81,7 +81,7 @@ export default function Dashboard() {
           general_manager: '/gm-dashboard', accountant: '/accounts-board',
           planning: '/planning-board', planning_person: '/planning-board', procurement: '/procurement-board-v2',
           cre: '/cre-board', project_manager: '/pm-dashboard', associate_pm: '/pm-dashboard',
-          client: '/client-portal', vendor: '/vendor-portal', marketing_head: '/marketing-board',
+          client: '/client-portal', vendor: '/vendor-portal', marketing_head: '/user-app',
           drawlead_marketing: '/marketing-projects',
           super_architect: '/workflow-master',
           hr: '/hr-portal'

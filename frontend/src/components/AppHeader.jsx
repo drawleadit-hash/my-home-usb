@@ -15,6 +15,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { tabChipClass } from '@/components/ui/tabs';
 import axios from 'axios';
 import { clientSignInUrl } from '@/lib/clientSignIn';
+import { combinedNav, hasSeveralRoles, heldRoles } from '@/lib/roles';
 import { useTheme } from '../hooks/useTheme';
 import USBLookupBar from './USBLookupBar';
 import AttendanceClock from './AttendanceClock';
@@ -208,7 +209,8 @@ const NAV_ICONS = {
   'Work Orders': ClipboardList, 'User Management': UserCog, 'Materials': Boxes, 'Expenses': Receipt,
   'Indirect Costs': PieChart,
   'Client Relations': Headset, 'Project Management': LayoutDashboard, 'Site Engineer': HardHat,
-  'Quality Check': ShieldCheck, 'Architect': DraftingCompass,
+  'Quality Check': ShieldCheck, 'Architect': DraftingCompass, 'Workflow Master': SlidersHorizontal,
+  'Marketing Projects': Megaphone,
 };
 // Pages that pass `customNav` name each item's icon as a string, or pass the
 // icon component itself.
@@ -307,7 +309,11 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
   const unreadCount = unreadNotifs ?? fetchedUnread;
   const unreadLabel = unreadCount > 99 ? '99+' : unreadCount;
   const role = effectiveUser?.role;
-  const navItems = role ? (ROLE_NAV[role] || []) : [];
+  const severalRoles = hasSeveralRoles(effectiveUser);
+  const navItems = severalRoles ? combinedNav(effectiveUser, ROLE_NAV) : (ROLE_NAV[role] || []);
+  // The badge names the main role; the others show as a count, listed on hover.
+  const roleSuffix = severalRoles ? ` +${heldRoles(effectiveUser).length - 1}` : '';
+  const allRoles = heldRoles(effectiveUser).map(displayRole).join(', ');
   const currentPath = location.pathname;
   const currentSearch = location.search || '';
   const moduleKey = getModuleKey(currentPath, role);
@@ -327,7 +333,10 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
     }
     // If current URL has a query string but nav item doesn't, this nav is NOT active
     // (prevents e.g. /accounts-board from matching when user is on /accounts-board?tab=approvals)
-    if (currentSearch && path === currentPath) return false;
+    // With several roles the board has one entry, so it stays active on the board's own tabs.
+    if (currentSearch && path === currentPath) {
+      return severalRoles && !navItems.some((i) => i.path === currentPath + currentSearch);
+    }
     if (path === currentPath) return true;
     if (path !== '/' && currentPath.startsWith(path)) return true;
     return false;
@@ -338,8 +347,9 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
   // For super_admin, never let a page's customNav replace the main top nav.
   // Instead, render the customNav as a sub-strip below — this way Super Admin's
   // shell (Finance Board · Planning · Marketing · HR · Users · …) is always
-  // visible no matter which inner page they're on.
-  const customNavAsSub = role === 'super_admin' && hasCustomNav;
+  // visible no matter which inner page they're on. Same for a person with several
+  // roles: their sidebar is the way to their other boards.
+  const customNavAsSub = (role === 'super_admin' || severalRoles) && hasCustomNav;
   const showMainNav = !hasCustomNav || customNavAsSub;
 
   // Sidebar entries: a page's customNav replaces the role nav (except for
@@ -479,7 +489,7 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
     <div className="px-3 pb-2">
       <div className="flex items-center gap-2.5 rounded-xl bg-sidebar-accent px-3 py-2">
         <span className="live-dot h-1.5 w-1.5 bg-brand-400" />
-        <span className="truncate text-[11px] font-semibold uppercase tracking-[0.1em] text-sidebar-accent-foreground">{roleLabel(role)}</span>
+        <span className="truncate text-[11px] font-semibold uppercase tracking-[0.1em] text-sidebar-accent-foreground" title={allRoles}>{roleLabel(role)}{roleSuffix}</span>
       </div>
     </div>
   );
@@ -637,7 +647,7 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
             {avatar}
             <div className="min-w-0 flex-1 leading-tight">
               <p className="truncate text-sm font-semibold text-sidebar-strong" data-testid={inDrawer ? 'drawer-username' : 'header-username'}>{userName}</p>
-              <p className="truncate text-[11px] capitalize text-sidebar-muted">{displayRole(role)}</p>
+              <p className="truncate text-[11px] capitalize text-sidebar-muted" title={allRoles}>{displayRole(role)}{roleSuffix}</p>
             </div>
             {logout}
           </div>
@@ -706,7 +716,7 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
                 <div className={`leading-tight ${backTo ? 'hidden min-w-0 sm:block' : 'min-w-[3.25rem] flex-1'}`}>
                   <span className="block max-w-[11rem] truncate text-[15px] font-bold tracking-tight text-foreground sm:max-w-[18rem]" title={appName}>{appName}</span>
                   <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-primary-strong">
-                    {roleLabel(role)}
+                    {roleLabel(role)}{roleSuffix}
                   </span>
                 </div>
               </div>
@@ -788,7 +798,7 @@ export function AppHeader({ user, unreadNotifs, customNav, activeCustomNav, onCu
                   </span>
                   <span className="min-w-0 max-w-[10rem] leading-tight">
                     <span className="block truncate text-sm font-semibold text-foreground" data-testid="header-username">{userName}</span>
-                    <span className="block truncate text-[11px] capitalize text-muted-foreground">{displayRole(role)}</span>
+                    <span className="block truncate text-[11px] capitalize text-muted-foreground" title={allRoles}>{displayRole(role)}{roleSuffix}</span>
                   </span>
                 </button>
                 <button

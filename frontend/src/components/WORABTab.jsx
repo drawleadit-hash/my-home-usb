@@ -10,6 +10,7 @@ import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Eye, Loader2, FileText, Clock, CheckCircle2, Search, X, ShieldCheck, Wallet, AlertCircle, RotateCcw, ClipboardCheck, Pencil } from 'lucide-react';
+import { hasRole, heldRoles } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -54,13 +55,11 @@ export default function WORABTab({ projectId, workOrder, onOpenRabView, stageIdF
   // object so SE/PM mounts pick up the right value without extra wiring.
   const effectiveRole = userRole || (() => {
     try {
-      const a = JSON.parse(sessionStorage.getItem('mhu_user_cache') || '{}').role;
-      if (a) return a;
-      const b = JSON.parse(localStorage.getItem('user') || '{}').role;
-      return b || null;
+      const cached = JSON.parse(sessionStorage.getItem('mhu_user_cache') || '{}');
+      return heldRoles(cached.role ? cached : JSON.parse(localStorage.getItem('user') || '{}'));
     } catch { return null; }
   })();
-  const canReset = ['super_admin', 'project_manager', 'planning', 'planning_person', 'site_engineer', 'sr_site_engineer'].includes(effectiveRole);
+  const canReset = hasRole(effectiveRole, ['super_admin', 'project_manager', 'planning', 'planning_person', 'site_engineer', 'sr_site_engineer']);
 
   const handleReset = async () => {
     setResetBusy(true);

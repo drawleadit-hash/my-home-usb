@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Textarea } from '../components/ui/textarea';
 import { Plus, Users, Loader2, Clock, UserCircle, RefreshCw, ArrowRight, Trash2 } from 'lucide-react';
 import { tabChipClass } from '../components/ui/tabs';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -145,7 +146,7 @@ export default function SlotManagement() {
 
   const userOptions = useMemo(() => {
     if (!assignDialog.slot) return users;
-    return users.filter(u => u.role === assignDialog.slot.role && u.is_active !== false);
+    return users.filter(u => hasRole(u, assignDialog.slot.role) && u.is_active !== false);
   }, [users, assignDialog.slot]);
 
   if (loading) {

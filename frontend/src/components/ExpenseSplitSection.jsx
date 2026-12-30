@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from './ui/select';
 import { Badge } from './ui/badge';
 import { accountLabel } from '../lib/paymentModes';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -278,7 +279,7 @@ export function ExpenseSplitSection({ userRole }) {
   const [subDialogOpen, setSubDialogOpen] = useState(false);
   const [subDialogCtx, setSubDialogCtx] = useState({ top_category_id: null, parent_sub_category_id: null, parent_sub_name: null });
 
-  const canManage = ['super_admin', 'accountant', 'general_manager'].includes(userRole);
+  const canManage = hasRole(userRole, ['super_admin', 'accountant', 'general_manager']);
 
   const load = useCallback(async () => {
     setLoading(true);

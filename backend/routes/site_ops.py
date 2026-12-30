@@ -26,6 +26,7 @@ except ImportError:
 SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "noreply@myhomeusb.com")
 
 from core.database import db, fs
+from core.roles import holding, roles_of
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
 from core.counters import next_seq
@@ -394,7 +395,7 @@ async def create_site_engineer_assignment(
     
     # Check if user is a site engineer
     target_user = await db.users.find_one({"user_id": data.user_id}, {"_id": 0})
-    if not target_user or target_user.get("role") != "site_engineer":
+    if not target_user or roles_of(target_user) != "site_engineer":
         raise HTTPException(status_code=400, detail="Target user must be a Site Engineer")
     
     # Check if already assigned
@@ -440,7 +441,7 @@ async def get_site_engineer_assignments(
     """Get site engineer assignments"""
     query = {"is_active": True}
     
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER):
         query["user_id"] = user.user_id
     elif project_id:
         query["project_id"] = project_id
@@ -1106,7 +1107,7 @@ async def _planning_project_name_map(user: User) -> Dict[str, str]:
         "planning_status": {"$in": ["new", "active", "delivered"]},
         "name": {"$nin": ["Swathi 60LG+2", "Swathi 60L G+2", "Swathi 60LG +2", "Mr. Joseph Vijay", "Mr. Joseph Vijay ", "Mr Joseph Vijay", "Mr Joseph Vijay ", "RE - Mr. Joseph Vijay", "RE - Mr. Joseph Vijay ", "RE-Mr. Joseph Vijay", "Mani Demo Project - Onbording", "Mani Demo Project - Onbording ", "Mani Demo Project - Onboarding"]},
     }
-    if user.role == UserRole.PLANNING_PERSON:
+    if user.limited_to(UserRole.PLANNING_PERSON, wider=[UserRole.PLANNING]):
         query["assigned_planning_person_id"] = user.user_id
     projects = await db.projects.find(query, {"_id": 0, "project_id": 1, "name": 1}).to_list(1000)
     return {p["project_id"]: p.get("name", "") for p in projects}
@@ -1356,7 +1357,8 @@ async def get_site_engineer_project_detail(
         raise HTTPException(status_code=403, detail="You don't have access to this view")
 
     # PM and Super Admin see every project; SE roles must be assigned to the project.
-    if user.role in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
+    site_team_only = user.limited_to(UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM, wider=[UserRole.PROJECT_MANAGER])
+    if site_team_only:
         assignment = await db.site_engineer_assignments.find_one({
             "user_id": user.user_id,
             "project_id": project_id,
@@ -1383,7 +1385,7 @@ async def get_site_engineer_project_detail(
     se_filter = {}
     petty_filter = (
         {"requested_by": user.user_id}
-        if user.role in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]
+        if site_team_only
         else {}
     )
 
@@ -1443,7 +1445,7 @@ async def get_project_approved_materials(
         raise HTTPException(status_code=403, detail="Permission denied")
 
     # For Site Engineers, verify assignment
-    if user.role in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
+    if user.limited_to(UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM, wider=allowed_roles):
         assignment = await db.site_engineer_assignments.find_one({
             "user_id": user.user_id,
             "project_id": project_id,
@@ -1754,7 +1756,7 @@ async def create_material_request(
     req_dict.pop("_id", None)
     
     # Notify Planning first (new flow), plus PM/Procurement for awareness.
-    pm_users = await db.users.find({"role": {"$in": ["planning", "planning_person", "project_manager", "procurement"]}}, {"_id": 0}).to_list(100)
+    pm_users = await db.users.find(holding(["planning", "planning_person", "project_manager", "procurement"]), {"_id": 0}).to_list(100)
     for p in pm_users:
         await create_notification(p["user_id"], f"New material request awaiting Planning approval: {mat_name} x {data.quantity}")
     
@@ -1824,7 +1826,7 @@ async def update_material_request(
     if allowed_updates.get("status") == "planning_initial_pending" and request.get("status") == "planning_initial_rejected":
         try:
             planning_users = await db.users.find(
-                {"role": {"$in": ["planning", "planning_person", "super_admin"]}, "is_active": {"$ne": False}},
+                {**holding(["planning", "planning_person", "super_admin"]), "is_active": {"$ne": False}},
                 {"_id": 0, "user_id": 1},
             ).to_list(50)
             for p in planning_users:
@@ -1902,18 +1904,18 @@ async def get_material_requests(
     # Role gate: only roles that legitimately interact with material requests can list them.
     # Vendor / Sales / HR / Pre-Sales / Architect / Marketing / Client must NOT see internal
     # material requests across projects (competitive / privacy concern).
-    allowed_roles = {
+    allowed_roles = [
         UserRole.SUPER_ADMIN, UserRole.GENERAL_MANAGER,
         UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM,
         UserRole.PROJECT_MANAGER, UserRole.PLANNING, UserRole.PLANNING_PERSON, UserRole.PROCUREMENT,
         UserRole.ACCOUNTANT, UserRole.CRE,
-    }
+    ]
     if user.role not in allowed_roles:
         raise HTTPException(status_code=403, detail="Permission denied")
 
     query = {}
 
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER, wider=allowed_roles):
         query["site_engineer_id"] = user.user_id
 
     if project_id:
@@ -1980,7 +1982,7 @@ async def approve_material_request(
             "pm_approved_at": datetime.now(timezone.utc).isoformat()
         }
         # Notify planning
-        planning_users = await db.users.find({"role": "planning"}, {"_id": 0}).to_list(100)
+        planning_users = await db.users.find(holding("planning"), {"_id": 0}).to_list(100)
         for p in planning_users:
             await create_notification(p["user_id"], f"Material request needs planning approval: {request['material_name']}")
     
@@ -2025,14 +2027,14 @@ async def approve_material_request(
                 update_data["status"] = MaterialRequestStatus.PENDING_ACCOUNTS_APPROVAL.value
 
             # Notify accountant about pending payment
-            acc_users = await db.users.find({"role": "accountant"}, {"_id": 0}).to_list(100)
+            acc_users = await db.users.find(holding("accountant"), {"_id": 0}).to_list(100)
             for a in acc_users:
                 await create_notification(
                     a["user_id"],
                     f"Material payment pending approval: {request['material_name']} → Vendor: {vendor_match.get('vendor_name')}. PO auto-generated."
                 )
             # Also notify procurement
-            proc_users = await db.users.find({"role": "procurement"}, {"_id": 0}).to_list(100)
+            proc_users = await db.users.find(holding("procurement"), {"_id": 0}).to_list(100)
             for p in proc_users:
                 await create_notification(
                     p["user_id"],
@@ -2040,7 +2042,7 @@ async def approve_material_request(
                 )
         else:
             # No vendor assigned — notify procurement to manually assign
-            proc_users = await db.users.find({"role": "procurement"}, {"_id": 0}).to_list(100)
+            proc_users = await db.users.find(holding("procurement"), {"_id": 0}).to_list(100)
             for p in proc_users:
                 await create_notification(p["user_id"], f"Material request ready for vendor assignment: {request['material_name']}")
     
@@ -2070,7 +2072,7 @@ async def approve_material_request(
         
         # If advance payment type, notify accountant
         if vendor_payment_type == "advance":
-            acc_users = await db.users.find({"role": "accountant"}, {"_id": 0}).to_list(100)
+            acc_users = await db.users.find(holding("accountant"), {"_id": 0}).to_list(100)
             for a in acc_users:
                 await create_notification(a["user_id"], f"Advance payment required for: {request['material_name']} - ₹{pricing or 0}")
             update_data["status"] = MaterialRequestStatus.WAITING_PAYMENT.value
@@ -2180,7 +2182,7 @@ async def create_labour_request(
     req_dict.pop("_id", None)
     
     # Notify PM
-    pm_users = await db.users.find({"role": "project_manager"}, {"_id": 0}).to_list(100)
+    pm_users = await db.users.find(holding("project_manager"), {"_id": 0}).to_list(100)
     for p in pm_users:
         await create_notification(p["user_id"], f"New labour request: {data.labour_type} x {data.num_workers} workers")
     
@@ -2205,7 +2207,7 @@ async def get_labour_requests(
     """Get labour requests"""
     query = {}
     
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER):
         query["site_engineer_id"] = user.user_id
     
     if project_id:
@@ -2254,7 +2256,7 @@ async def approve_labour_request(
             "planning_approved_at": datetime.now(timezone.utc).isoformat()
         }
         # Notify accountant
-        acc_users = await db.users.find({"role": "accountant"}, {"_id": 0}).to_list(100)
+        acc_users = await db.users.find(holding("accountant"), {"_id": 0}).to_list(100)
         for a in acc_users:
             await create_notification(a["user_id"], f"Labour request ready for approval: {request.get('labour_type', request.get('description', 'Labour'))}")
     
@@ -2393,10 +2395,10 @@ async def planning_action_material_request(
         
         # Notify accountant if auto-PO, otherwise notify procurement
         if vendor_match:
-            acc_users = await db.users.find({"role": "accountant"}, {"_id": 0}).to_list(100)
+            acc_users = await db.users.find(holding("accountant"), {"_id": 0}).to_list(100)
             for a in acc_users:
                 await create_notification(a["user_id"], f"Material payment pending approval: {request['material_name']} → Vendor: {vendor_match.get('vendor_name')}. PO auto-generated.")
-        proc_users = await db.users.find({"role": "procurement"}, {"_id": 0}).to_list(100)
+        proc_users = await db.users.find(holding("procurement"), {"_id": 0}).to_list(100)
         for p in proc_users:
             msg = f"Auto PO generated for {request['material_name']} → Vendor: {vendor_match.get('vendor_name')}. Review PO." if vendor_match else f"Material request approved by Planning: {request['material_name']} x {request['quantity']}"
             await create_notification(p["user_id"], msg)
@@ -2478,7 +2480,7 @@ async def planning_action_labour_expense(
         await db.labour_expenses.update_one({id_field: expense_id}, {"$set": update_data})
         
         # Notify accountant
-        acc_users = await db.users.find({"role": "accountant"}, {"_id": 0}).to_list(100)
+        acc_users = await db.users.find(holding("accountant"), {"_id": 0}).to_list(100)
         for a in acc_users:
             await create_notification(a["user_id"], f"Labour payment pending approval: {request.get('labour_type', request.get('description', 'Labour'))}")
         
@@ -2545,7 +2547,7 @@ async def mark_material_collected(request_id: str, user: User = Depends(get_curr
     if not request:
         raise HTTPException(status_code=404, detail="Material request not found")
 
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER, wider=[UserRole.SR_SITE_ENGINEER]):
         if request["site_engineer_id"] != user.user_id:
             raise HTTPException(status_code=403, detail="You can only collect materials for your own requests")
     else:  # SR_SITE_ENGINEER
@@ -2589,7 +2591,7 @@ async def se_reject_verification_to_procurement(request_id: str, data: dict = No
     if not request:
         raise HTTPException(status_code=404, detail="Material request not found")
 
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER, wider=[UserRole.SR_SITE_ENGINEER]):
         if request["site_engineer_id"] != user.user_id:
             raise HTTPException(status_code=403, detail="You can only act on your own requests")
     else:  # SR_SITE_ENGINEER
@@ -2618,7 +2620,7 @@ async def se_reject_verification_to_procurement(request_id: str, data: dict = No
         }}
     )
     proc_users = await db.users.find(
-        {"role": {"$in": ["procurement", "super_admin"]}, "is_active": {"$ne": False}},
+        {**holding(["procurement", "super_admin"]), "is_active": {"$ne": False}},
         {"_id": 0, "user_id": 1},
     ).to_list(50)
     for p in proc_users:
@@ -2656,7 +2658,7 @@ async def initiate_material_receipt(
     #  • SITE_ENGINEER can only receive their own requests.
     #  • SR_SITE_ENGINEER can receive for any request under a project where they are
     #    listed as the sr_site_engineer (or the requesting SE).
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER, wider=[UserRole.SR_SITE_ENGINEER]):
         if request["site_engineer_id"] != user.user_id:
             raise HTTPException(status_code=403, detail="You can only receive materials for your own requests")
     else:  # SR_SITE_ENGINEER
@@ -2808,7 +2810,7 @@ async def initiate_material_receipt(
         # Notify Procurement — a delivery is awaiting their verification (qty/invoice/price)
         try:
             procs = await db.users.find(
-                {"role": {"$in": ["procurement", "super_admin"]}, "is_active": {"$ne": False}},
+                {**holding(["procurement", "super_admin"]), "is_active": {"$ne": False}},
                 {"_id": 0, "user_id": 1},
             ).to_list(50)
             for p in procs:
@@ -3034,7 +3036,7 @@ async def get_material_receipts(
     """Get material receipts"""
     query = {}
     
-    if user.role == UserRole.SITE_ENGINEER:
+    if user.limited_to(UserRole.SITE_ENGINEER):
         query["site_engineer_id"] = user.user_id
     
     if request_id:
@@ -3053,7 +3055,7 @@ async def get_received_stock(
     user: User = Depends(get_current_user)
 ):
     """Get aggregated received materials for stock management view"""
-    if user.role in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
+    if user.limited_to(UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM):
         assignment = await db.site_engineer_assignments.find_one({
             "user_id": user.user_id, "project_id": project_id, "is_active": True
         }, {"_id": 0})
@@ -3178,7 +3180,7 @@ async def create_daily_progress(
         )
 
     # Notify PM
-    pm_users = await db.users.find({"role": {"$in": ["project_manager", "general_manager"]}}, {"_id": 0}).to_list(20)
+    pm_users = await db.users.find(holding(["project_manager", "general_manager"]), {"_id": 0}).to_list(20)
     for p in pm_users:
         await create_notification(p["user_id"], f"Daily progress: {project['name'] if project else project_id} - {today}")
 
@@ -3265,7 +3267,7 @@ async def request_petty_cash(data: PettyCashRequestCreate, user: User = Depends(
     
     # Notify all PMs. Older accounts have no is_active field; login treats those
     # as active, so only skip users explicitly switched off.
-    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    pms = await db.users.find({**holding(["project_manager", "associate_pm"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for pm in pms:
         if pm["user_id"] == user.user_id:
             continue
@@ -3303,7 +3305,7 @@ async def get_my_petty_cash(project_id: Optional[str] = None, user: User = Depen
         raise HTTPException(status_code=403, detail="Access denied")
     
     query = {}
-    if user.role in [UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM]:
+    if user.limited_to(UserRole.SITE_ENGINEER, UserRole.SR_SITE_ENGINEER, UserRole.ASSOCIATE_PM, wider=[UserRole.PROJECT_MANAGER]):
         query["requested_by"] = user.user_id
     if project_id:
         query["project_id"] = project_id
@@ -3452,7 +3454,7 @@ async def submit_petty_cash_for_settlement(petty_cash_id: str, user: User = Depe
     )
     
     # Notify accountant
-    accountants = await db.users.find({"role": "accountant"}, {"_id": 0, "user_id": 1}).to_list(10)
+    accountants = await db.users.find(holding("accountant"), {"_id": 0, "user_id": 1}).to_list(10)
     for acc in accountants:
         await create_notification(acc["user_id"], f"Petty cash settlement: {petty_cash['project_name']} - ₹{petty_cash['amount_spent']} spent")
     
@@ -3779,7 +3781,7 @@ async def pm_approve_petty_cash(petty_cash_id: str, request: Request, user: User
         }}
     )
     # Notify accountants
-    accountants = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    accountants = await db.users.find({**holding("accountant"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for acc in accountants:
         await create_notification(acc["user_id"], f"Petty cash approved by PM: ₹{pc['amount_requested']:,.0f} for {pc.get('project_name', '')}")
     await create_notification(pc["requested_by"], f"Petty cash approved by PM {user.name}")
@@ -3858,7 +3860,7 @@ async def planning_approve_petty_cash(petty_cash_id: str, request: Request, user
             "planning_remarks": data.get("remarks", ""),
         }}
     )
-    accountants = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    accountants = await db.users.find({**holding("accountant"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for acc in accountants:
         await create_notification(acc["user_id"], f"Petty cash approved by Planning: ₹{pc.get('amount_requested', 0):,.0f} for {pc.get('project_name', '')}")
     await create_notification(pc["requested_by"], f"Petty cash approved by Planning ({user.name})")
@@ -4107,8 +4109,8 @@ async def _notify_pms_of_expense(record: Dict[str, Any]) -> None:
     of their teams, plus PMs with no engineers mapped (they see every expense).
     """
     pms = await db.users.find(
-        {"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}},
-        {"_id": 0, "user_id": 1, "role": 1},
+        {**holding(["project_manager", "associate_pm"]), "is_active": {"$ne": False}},
+        {"_id": 0, "user_id": 1, "role": 1, "extra_roles": 1},
     ).to_list(100)
     message = f"₹{record['total_amount']:,.0f} expense recorded by {record['recorded_by_name']}"
     if record.get("project_name"):
@@ -4117,7 +4119,7 @@ async def _notify_pms_of_expense(record: Dict[str, Any]) -> None:
     for pm in pms:
         if pm["user_id"] == record["recorded_by"]:
             continue
-        _, engineers = await _pm_review_scope(pm["user_id"], pm["role"])
+        _, engineers = await _pm_review_scope(pm["user_id"], roles_of(pm))
         if engineers and record["recorded_by"] not in engineers:
             continue
         link = "/pm-dashboard?tab=requests&sub=petty_cash&view=record_expense"
@@ -4135,7 +4137,7 @@ async def _notify_expense_reviewed(expense: Dict[str, Any], outcome: str, to_acc
         where = f" for {expense['project_name']}" if expense.get("project_name") else ""
         if to_accountants:
             accountants = await db.users.find(
-                {"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}
+                {**holding("accountant"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}
             ).to_list(100)
             by = f" by {expense['recorded_by_name']}" if expense.get("recorded_by_name") else ""
             for acc in accountants:
@@ -4143,9 +4145,9 @@ async def _notify_expense_reviewed(expense: Dict[str, Any], outcome: str, to_acc
                     acc["user_id"], f"{what}{by}{where} was approved by the PM and is waiting for your approval",
                     title="Petty Cash Expense", link="/accounts-board?tab=approvals&queue=record_expense",
                 )
-        recorder = await db.users.find_one({"user_id": expense.get("recorded_by")}, {"_id": 0, "user_id": 1, "role": 1})
+        recorder = await db.users.find_one({"user_id": expense.get("recorded_by")}, {"_id": 0, "user_id": 1, "role": 1, "extra_roles": 1})
         if recorder:
-            link = "/site-engineer?tab=pettycash" if recorder.get("role") in ("site_engineer", "sr_site_engineer") else None
+            link = "/site-engineer?tab=pettycash" if roles_of(recorder) in ("site_engineer", "sr_site_engineer") else None
             await create_notification(
                 recorder["user_id"], f"Your {what}{where} was {outcome}", title="Petty Cash Expense", link=link,
             )
@@ -4571,7 +4573,7 @@ async def accountant_approve_material_request(request_id: str, action: str = "ap
             }}
         )
         # Notify procurement
-        proc_users = await db.users.find({"role": "procurement"}, {"_id": 0, "user_id": 1}).to_list(10)
+        proc_users = await db.users.find(holding("procurement"), {"_id": 0, "user_id": 1}).to_list(10)
         for p in proc_users:
             await create_notification(p["user_id"], f"Material request approved by accounts: {request.get('material_name', 'Unknown')}")
         return {"message": "Approved by accounts"}
@@ -4615,7 +4617,7 @@ async def accountant_reject_material_request(request_id: str, reason: str = "", 
             }}
         )
         proc_users = await db.users.find(
-            {"role": {"$in": ["procurement", "super_admin"]}, "is_active": {"$ne": False}},
+            {**holding(["procurement", "super_admin"]), "is_active": {"$ne": False}},
             {"_id": 0, "user_id": 1},
         ).to_list(50)
         verb = "re-assignment (New Request)" if target_status == "procurement_revision" else "re-verification"
@@ -5054,7 +5056,7 @@ async def get_pm_dashboard(user: User = Depends(get_current_user)):
     
     # Team members count
     team_members = await db.users.count_documents({
-        "role": {"$in": ["associate_pm", "sr_site_engineer", "site_engineer"]}
+        **holding(["associate_pm", "sr_site_engineer", "site_engineer"])
     })
     
     return {
@@ -5220,7 +5222,7 @@ async def pm_verify_labour_request(
             }}
         )
         # Notify Accountant
-        acc_users = await db.users.find({"role": "accountant"}, {"_id": 0}).to_list(10)
+        acc_users = await db.users.find(holding("accountant"), {"_id": 0}).to_list(10)
         for a in acc_users:
             await create_notification(a["user_id"], f"Labour request needs payment approval: {request.get('description', request.get('labour_type', 'Labour payment'))}")
         return {"message": "Labour request verified by PM, sent to Accountant for approval"}
@@ -5257,7 +5259,9 @@ async def assign_team_to_project(data: TeamAssignmentCreate, user: User = Depend
     if not team_member:
         raise HTTPException(status_code=404, detail="User not found")
     
-    if team_member["role"] not in ["associate_pm", "sr_site_engineer", "site_engineer"]:
+    held = roles_of(team_member)
+    site_role = next((r for r in ("site_engineer", "sr_site_engineer", "associate_pm") if held == r), None)
+    if not site_role:
         raise HTTPException(status_code=400, detail="User must be Associate PM, Sr. Site Engineer, or Site Engineer")
     
     # Check if already assigned
@@ -5273,7 +5277,7 @@ async def assign_team_to_project(data: TeamAssignmentCreate, user: User = Depend
         "assignment_id": f"sea_{secrets.token_hex(6)}",
         "user_id": data.user_id,
         "user_name": team_member["name"],
-        "user_role": team_member["role"],
+        "user_role": site_role,
         "project_id": data.project_id,
         "project_name": project["name"],
         "assigned_by": user.user_id,
@@ -5287,7 +5291,7 @@ async def assign_team_to_project(data: TeamAssignmentCreate, user: User = Depend
     
     # Update project with assigned engineer
     update_fields = {}
-    if team_member["role"] == "site_engineer":
+    if site_role == "site_engineer":
         update_fields["assigned_se"] = data.user_id
         update_fields["assigned_se_name"] = team_member["name"]
     
@@ -5331,7 +5335,7 @@ async def get_team_members(user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Access denied")
     
     team = await db.users.find({
-        "role": {"$in": ["associate_pm", "sr_site_engineer", "site_engineer"]}
+        **holding(["associate_pm", "sr_site_engineer", "site_engineer"])
     }, {"_id": 0, "password": 0, "password_hash": 0}).to_list(100)
     
     # Add current project assignments
@@ -5402,6 +5406,8 @@ async def pm_remove_team_member(user_id: str, user: User = Depends(get_current_u
         raise HTTPException(status_code=404, detail="User not found")
     if member["role"] not in ["site_engineer", "sr_site_engineer"]:
         raise HTTPException(status_code=400, detail="Can only manage site engineers")
+    if any(r not in ("site_engineer", "sr_site_engineer") for r in member.get("extra_roles") or []):
+        raise HTTPException(status_code=400, detail="This person also has other roles. Ask Super Admin to change the account.")
     
     await db.users.update_one({"user_id": user_id}, {"$set": {"is_active": False}})
     await db.site_engineer_assignments.update_many({"user_id": user_id, "is_active": True}, {"$set": {"is_active": False}})
@@ -6164,7 +6170,7 @@ async def request_petrol_allowance(request: Request, user: User = Depends(get_cu
     record.pop("_id", None)
 
     # Notify accountants
-    accountants = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+    accountants = await db.users.find({**holding("accountant"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
     for acc in accountants:
         await create_notification(
             acc["user_id"], f"Petrol allowance request: ₹{float(amount):,.0f} ({float(km)} km) by {user.name}",
@@ -6288,7 +6294,7 @@ async def create_labour_advance(data: LabourAdvanceCreate, user: User = Depends(
     }
     await db.labour_advance_requests.insert_one(req)
     # Notify PMs
-    pms = await db.users.find({"role": {"$in": ["project_manager", "associate_pm"]}, "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
+    pms = await db.users.find({**holding(["project_manager", "associate_pm"]), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(20)
     for pm in pms:
         await create_notification(pm["user_id"], f"New labour advance ₹{req['amount']:,.0f} pending your approval — {req['project_name']}")
     req.pop("_id", None)
@@ -6303,15 +6309,14 @@ async def list_labour_advance_requests(status: Optional[str] = None, user: User 
     - GM: sees status=pending_gm
     - ACCOUNTANT: sees status=pending_accountant
     """
-    role = user.role
     if status:
         q = {"status": status}
-    elif role in (UserRole.PROJECT_MANAGER, UserRole.ASSOCIATE_PM):
-        q = {"status": {"$in": ["pending_pm", "pending_gm", "pending_accountant", "approved", "rejected"]}}
-    elif role == UserRole.GENERAL_MANAGER:
-        q = {"status": {"$in": ["pending_gm", "pending_accountant", "approved", "rejected"]}}
-    elif role == UserRole.ACCOUNTANT:
+    elif user.limited_to(UserRole.ACCOUNTANT):
         q = {"status": {"$in": ["pending_accountant", "approved", "rejected"]}}
+    elif user.limited_to(UserRole.GENERAL_MANAGER):
+        q = {"status": {"$in": ["pending_gm", "pending_accountant", "approved", "rejected"]}}
+    elif user.limited_to(UserRole.PROJECT_MANAGER, UserRole.ASSOCIATE_PM, UserRole.ACCOUNTANT):
+        q = {"status": {"$in": ["pending_pm", "pending_gm", "pending_accountant", "approved", "rejected"]}}
     else:
         q = {}
     docs = await db.labour_advance_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
@@ -6345,7 +6350,7 @@ async def approve_labour_advance(request_id: str, data: LabourAdvanceApprovalBod
         return {"message": "Approved by PM, awaiting GM", "status": "pending_gm"}
     if status == "pending_gm" and role in (UserRole.GENERAL_MANAGER, UserRole.SUPER_ADMIN):
         await _advance_to_next_status(request_id, status, "pending_accountant", user, data.remarks, "gm")
-        accs = await db.users.find({"role": "accountant", "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
+        accs = await db.users.find({**holding("accountant"), "is_active": {"$ne": False}}, {"_id": 0, "user_id": 1}).to_list(100)
         for acc in accs:
             await create_notification(acc["user_id"], f"Labour advance ₹{req['amount']:,.0f} awaiting accountant approval — {req['project_name']}")
         return {"message": "Approved by GM, awaiting Accountant", "status": "pending_accountant"}

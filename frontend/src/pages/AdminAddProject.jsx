@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ArrowLeft, ArrowRight, Check, FolderPlus, User, Building2, Briefcase, CheckCircle2 } from 'lucide-react';
 import { accountLabel } from '../lib/paymentModes';
+import { hasRole } from '@/lib/roles';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmt = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(v || 0);
@@ -66,8 +67,7 @@ export default function AdminAddProject() {
     (async () => {
       try {
         const me = await axios.get(`${API}/auth/me`);
-        const role = me.data?.role;
-        if (!['super_admin', 'planning', 'sales'].includes(role)) {
+        if (!hasRole(me.data, ['super_admin', 'planning', 'sales'])) {
           toast.error('You do not have permission to access this page');
           navigate('/dashboard');
           return;
