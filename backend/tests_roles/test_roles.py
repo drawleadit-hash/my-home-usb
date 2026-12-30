@@ -255,3 +255,56 @@ def test_audit_rows_store_a_plain_role():
                 for v in n.values:
                     if isinstance(v, ast.Attribute) and v.attr == "role" and getattr(v.value, "id", "") in ("user", "current_user"):
                         pytest.fail(f"{path.name}:{v.lineno} stores user.role")
+
+
+# ---------- an admin sets the password ----------
+
+def sign_in(email, password):
+    from security import rate_limiter
+    rate_limiter.login_attempts.clear()
+    return http.post("/api/auth/login", json={"email": email, "password": password})
+
+
+def test_admin_sets_a_password_and_the_person_signs_in():
+    boss, person = make_user("super_admin", uid="pw_boss"), make_user("pre_sales", "sales", uid="pw_person")
+    listed = lambda: next(u for u in http.get("/api/users", headers=boss).json() if u["user_id"] == "pw_person")
+    assert listed()["has_password"] is False
+    assert sign_in("pw_person@example.com", "Site-pass-1").status_code == 401
+
+    patch = lambda who, **body: http.patch("/api/users/pw_person", headers=who, json=body)
+    assert patch(boss, password="short").status_code == 400
+    saved = patch(boss, name="Santhosh", password="Site-pass-1")
+    assert saved.status_code == 200 and "password_hash" not in saved.json()
+    assert listed()["has_password"] is True and "password_hash" not in listed()
+    assert http.get("/api/auth/me", headers=person).status_code == 401  # signed out by the new password
+    assert sign_in("pw_person@example.com", "Site-pass-1").json()["name"] == "Santhosh"
+
+    patch(boss, name="Santhosh K")  # no password sent: it stays
+    assert sign_in("PW_Person@example.com", "Site-pass-1").status_code == 200
+    assert "Site-pass-1" not in str(run(db.audit_logs.find({}).to_list(None)))
+    assert "$2b$" not in str(run(db.audit_logs.find({}).to_list(None)))
+
+
+def test_only_the_admin_sets_a_password_this_way():
+    make_user("super_admin", uid="pw_boss2")
+    person = make_user("sales", uid="pw_self")
+    assert http.patch("/api/users/pw_boss2", headers=person, json={"password": "Taken-over-1"}).status_code == 403
+    http.patch("/api/users/pw_self", headers=person, json={"password": "Without-old-1"})
+    assert not run(db.users.find_one({"user_id": "pw_self"})).get("password_hash")
+
+
+def test_a_new_user_with_a_password_needs_no_invitation():
+    boss = make_user("super_admin", uid="pw_boss3")
+    add = lambda **body: http.post("/api/auth/invite-user", headers=boss, json={"role": "sales", "name": "New", **body})
+    assert add(email="weak@example.com", password="short").status_code == 400
+    assert not run(db.users.find_one({"email": "weak@example.com"}))
+    assert add(email="New.One@example.com", password="Site-pass-2").json()["password_set"] is True
+    assert sign_in("new.one@example.com", "Site-pass-2").status_code == 200
+    assert not run(db.user_invitations.find_one({"email": "new.one@example.com"}))
+
+    add(email="later@example.com")  # invited first, then the admin sets the password
+    uid = run(db.users.find_one({"email": "later@example.com"}))["user_id"]
+    assert http.patch(f"/api/users/{uid}", headers=boss, json={"password": "Site-pass-3"}).status_code == 200
+    assert run(db.users.find_one({"user_id": uid}))["status"] == "active"
+    assert run(db.user_invitations.find_one({"email": "later@example.com"}))["status"] == "accepted"
+    assert sign_in("later@example.com", "Site-pass-3").status_code == 200

@@ -21,6 +21,7 @@ from core.database import db, fs
 from core.roles import check_extra_roles, clean_extra_roles, holding
 from core.deps import get_current_user, create_notification, create_audit_log, send_notification_email
 from core.models import *
+from routes.auth import password_fields
 from security import InputValidator
 
 logger = logging.getLogger(__name__)
@@ -5894,6 +5895,9 @@ class UserCreate(BaseModel):
     department: Optional[str] = None
 
 
+NO_SECRETS = {"_id": 0, "password_hash": 0, "totp_secret": 0, "totp_secret_pending": 0}
+
+
 class UserUpdate(BaseModel):
     name: Optional[str] = None
     phone: Optional[str] = None
@@ -5901,6 +5905,7 @@ class UserUpdate(BaseModel):
     department: Optional[str] = None
     is_active: Optional[bool] = None
     extra_roles: Optional[List[str]] = None
+    password: Optional[str] = None
 
 
 @router.get("/users/{user_id}")
@@ -5909,7 +5914,7 @@ async def get_user_by_id(user_id: str, current_user: User = Depends(get_current_
     if current_user.role != UserRole.SUPER_ADMIN and current_user.user_id != user_id:
         raise HTTPException(status_code=403, detail="Permission denied")
     
-    user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    user_doc = await db.users.find_one({"user_id": user_id}, NO_SECRETS)
     if not user_doc:
         raise HTTPException(status_code=404, detail="User not found")
     return user_doc
@@ -5938,12 +5943,22 @@ async def update_user(
         update_data["extra_roles"] = check_extra_roles(update_data.get("role") or target_user.get("role"), update_data["extra_roles"])
     elif "role" in update_data:
         update_data["extra_roles"] = clean_extra_roles(update_data["role"], target_user.get("extra_roles"))
-    if update_data:
+    password = update_data.pop("password", None)
+    if update_data or password:
         update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
-        await db.users.update_one({"user_id": user_id}, {"$set": update_data})
-        await create_audit_log(current_user.user_id, "update", "user", user_id, update_data)
+        secret = await password_fields(password) if password else {}
+        await db.users.update_one({"user_id": user_id}, {"$set": {**update_data, **secret}})
+        if password:
+            # The new password replaces every other way in: a waiting invitation, a reset link, open sessions.
+            email = target_user.get("email")
+            await db.user_invitations.update_many({"email": email, "status": "pending"}, {"$set": {"status": "accepted"}})
+            await db.password_resets.delete_many({"email": email})
+            if user_id != current_user.user_id:
+                await db.user_sessions.delete_many({"user_id": user_id})
+        # The log says that the password changed, never what it is.
+        await create_audit_log(current_user.user_id, "update", "user", user_id, {**update_data, **({"password_set": True} if password else {})})
     
-    return await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    return await db.users.find_one({"user_id": user_id}, NO_SECRETS)
 
 
 @router.delete("/users/{user_id}")

@@ -47,6 +47,14 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password[:72], hashed_password)
 
 
+async def password_fields(password: str) -> dict:
+    """What to store on a user whose password an admin sets. They can sign in with it right away."""
+    if len(password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    return {"password_hash": await asyncio.to_thread(hash_password, password), "status": "active",
+            "password_changed_at": datetime.now(timezone.utc).isoformat()}
+
+
 # ==================== FIRST-TIME SETUP (models + status check) ====================
 
 class InitialSetupRequest(BaseModel):
@@ -549,11 +557,12 @@ class InviteUserRequest(BaseModel):
     role: UserRole
     extra_roles: List[str] = Field(default_factory=list)
     name: Optional[str] = None
+    password: Optional[str] = None
 
 
 @router.post("/auth/invite-user")
 async def invite_user(invite: InviteUserRequest, user: User = Depends(get_current_user)):
-    """Super Admin invites a new user by email"""
+    """Super Admin adds a new user: with a password they can sign in at once, without one they are invited by email"""
     if user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="Only Super Admin can invite users")
 
@@ -563,6 +572,22 @@ async def invite_user(invite: InviteUserRequest, user: User = Depends(get_curren
     existing_user = await db.users.find_one({"email": email}, {"_id": 0})
     if existing_user:
         raise HTTPException(status_code=400, detail="User with this email already exists")
+
+    if invite.password:
+        user_id = f"user_{uuid.uuid4().hex[:12]}"
+        await db.users.insert_one({
+            "user_id": user_id,
+            "email": email,
+            "name": invite.name or "",
+            "role": invite.role,
+            "extra_roles": extra_roles,
+            "is_active": True,
+            "invited_by": user.user_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            **await password_fields(invite.password)
+        })
+        await create_audit_log(user.user_id, "create", "user", user_id, {"email": email, "password_set": True})
+        return {"message": "User created", "email": email, "role": invite.role, "email_sent": False, "password_set": True}
 
     # Create invitation
     invitation = UserInvitation(

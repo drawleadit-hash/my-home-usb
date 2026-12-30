@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Building2, LogOut, Plus, Users, Shield, Edit, Trash2, Search } from 'lucide-react';
+import { Building2, LogOut, Plus, Users, Shield, Edit, Trash2, Search, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { SummaryCard } from '../components/SummaryCard';
@@ -47,6 +47,8 @@ const STAFF_ROLES = ROLES.filter(r => !SINGLE_ROLES.includes(r.value));
 const LONE_ROLES = ROLES.filter(r => SINGLE_ROLES.includes(r.value));
 const MAX_ROLES = MAX_EXTRA_ROLES + 1;
 
+const MIN_PASSWORD = 8;
+
 const DEPARTMENTS = [
   'Administration',
   'Finance',
@@ -69,9 +71,11 @@ export default function UserManagement() {
   // Card-driven category filter — 'all' | 'admin' | 'staff' | 'client' | 'vendor'
   const [categoryFilter, setCategoryFilter] = useState('all');
   
+  const [showPassword, setShowPassword] = useState(false);
   const [formData, setFormData] = useState({
     email: '',
     name: '',
+    password: '',
     roles: [], // main role first
     phone: '',
     department: ''
@@ -108,11 +112,13 @@ export default function UserManagement() {
   };
 
   const handleOpenDialog = (userToEdit = null) => {
+    setShowPassword(false);
     if (userToEdit) {
       setEditingUser(userToEdit);
       setFormData({
         email: userToEdit.email,
         name: userToEdit.name,
+        password: '',
         roles: heldRoles(userToEdit),
         phone: userToEdit.phone || '',
         department: userToEdit.department || ''
@@ -122,6 +128,7 @@ export default function UserManagement() {
       setFormData({
         email: '',
         name: '',
+        password: '',
         roles: [],
         phone: '',
         department: ''
@@ -136,6 +143,11 @@ export default function UserManagement() {
       toast.error('Tick at least one role');
       return;
     }
+    if (formData.password && formData.password.length < MIN_PASSWORD) {
+      toast.error(`Password must be at least ${MIN_PASSWORD} characters`);
+      return;
+    }
+    const password = formData.password || undefined; // left out: nothing changes
     const [role, ...extra_roles] = formData.roles;
     try {
       if (editingUser) {
@@ -145,18 +157,22 @@ export default function UserManagement() {
           phone: formData.phone || null,
           role,
           extra_roles,
-          department: formData.department || null
+          department: formData.department || null,
+          password
         });
-        toast.success('User updated successfully');
+        toast.success(password ? `Password saved. ${formData.name} can sign in with ${editingUser.email}` : 'User updated successfully');
       } else {
         // Invite new user via the invitation system
         const res = await axios.post(`${API}/auth/invite-user`, {
           email: formData.email.toLowerCase(),
           name: formData.name || null,
           role,
-          extra_roles
+          extra_roles,
+          password
         });
-        if (res.data.email_sent) {
+        if (res.data.password_set) {
+          toast.success(`User created. They can sign in with ${res.data.email} and the password you set`);
+        } else if (res.data.email_sent) {
           toast.success('Invitation email sent successfully!');
         } else {
           toast.warning('User created but email delivery failed. Please resend the invitation.', { duration: 8000 });
@@ -299,6 +315,37 @@ export default function UserManagement() {
                       placeholder="John Doe"
                       required
                     />
+                  </div>
+                  <div>
+                    <Label htmlFor="user-password">{editingUser?.has_password ? 'New Password' : 'Password'}</Label>
+                    <div className="relative">
+                      <Input
+                        id="user-password"
+                        data-testid="user-password-input"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={formData.password}
+                        onChange={(e) => setFormData({...formData, password: e.target.value})}
+                        placeholder={`Min ${MIN_PASSWORD} characters`}
+                        className="pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(s => !s)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-700"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        data-testid="toggle-user-password"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1" data-testid="user-password-hint">
+                      {!editingUser
+                        ? 'They sign in with their email and this password. Leave empty to email them a link to set their own.'
+                        : editingUser.has_password
+                          ? 'Leave empty to keep their current password. A new one signs them out everywhere.'
+                          : 'No password yet. Set one so they can sign in with their email and password.'}
+                    </p>
                   </div>
                   <div data-testid="user-roles">
                     <div className="flex items-center justify-between">

@@ -1814,8 +1814,9 @@ async def get_users(user: User = Depends(get_current_user)):
     if user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="Permission denied")
     
-    users = await db.users.find({}, {"_id": 0}).to_list(1000)
+    users = await db.users.find({}, {"_id": 0, "totp_secret": 0, "totp_secret_pending": 0}).to_list(1000)
     for u in users:
+        u["has_password"] = bool(u.pop("password_hash", None))
         if isinstance(u.get("created_at"), str):
             u["created_at"] = datetime.fromisoformat(u["created_at"])
     return users
