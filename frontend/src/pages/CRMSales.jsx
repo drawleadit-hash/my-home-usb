@@ -13,6 +13,8 @@ import MobileBottomNav from '../components/MobileBottomNav';
 import { MultiPaymentInput, chequeDetailsError, paymentDateError } from '../components/MultiPaymentInput';
 import { NumericInput } from '../components/NumericInput';
 import CreateProspectUserDialog from '../components/CreateProspectUserDialog';
+import AddSalesLeadDialog from '../components/AddSalesLeadDialog';
+import SalesTour from '../components/SalesTour';
 import {
   Target,
   LogOut,
@@ -48,7 +50,8 @@ import {
   Users,
   Smartphone,
   AlertCircle,
-  ArrowUpDown
+  ArrowUpDown,
+  GraduationCap
 } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
 import { Tabs, TabsList, TabsTrigger, TabsContent, tabChipClass } from '../components/ui/tabs';
@@ -56,6 +59,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popove
 import { DayPicker } from 'react-day-picker';
 import { generateREPDF } from '../utils/pdfGenerator';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
+import { useTour } from '../hooks/useTour';
 import { accountLabel } from '../lib/paymentModes';
 import { hasRole, limitedTo } from '@/lib/roles';
 
@@ -298,6 +302,24 @@ export default function CRMSales() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Add Lead, and the tutorial that opens by itself for people in Sales
+  const [addLeadDialog, setAddLeadDialog] = useState(false);
+  const [savedLeadName, setSavedLeadName] = useState('');
+  const canAddLead = hasRole(user, ['super_admin', 'cre', 'sales']);
+  const tour = useTour('sales_crm', !loading && stages.length > 0 && hasRole(user, 'sales'));
+
+  const startTour = () => {
+    // The tutorial points at the newest lead in the full list
+    setViewMode('list');
+    setActiveStage('all');
+    setSortOrder('desc');
+    setSearchQuery('');
+    setDateFilter('');
+    setDateFilterEnd('');
+    setSavedLeadName('');
+    tour.start();
+  };
 
   const fetchData = async (showLoader = true) => {
     try {
@@ -1289,6 +1311,17 @@ export default function CRMSales() {
             />
           </div>
 
+          {canAddLead && (
+            <>
+              <Button size="sm" className="h-9 gap-1.5 text-xs" onClick={() => setAddLeadDialog(true)} data-testid="add-sales-lead-btn">
+                <Plus className="h-3.5 w-3.5" /> Add Lead
+              </Button>
+              <Button variant="outline" size="sm" className="h-9 gap-1.5 text-xs" onClick={startTour} data-testid="sales-tutorial-btn">
+                <GraduationCap className="h-3.5 w-3.5" /> Tutorial
+              </Button>
+            </>
+          )}
+
           {/* Sort: newest/oldest first */}
           <Button
             variant="outline"
@@ -1415,7 +1448,7 @@ export default function CRMSales() {
 
         {/* List View */}
         {viewMode === 'list' && (
-          <div className="bg-white rounded-lg border shadow-sm">
+          <div className="bg-white rounded-lg border shadow-sm" data-testid="sales-leads-list">
             {/* Stage Tabs */}
             <div className="border-b overflow-x-auto pb-1.5 crm-scroll-tabs">
               <div className="flex min-w-max gap-2 p-2">
@@ -1457,9 +1490,10 @@ export default function CRMSales() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {(activeStage === 'all' ? filteredLeads : getLeadsByStage(activeStage)).map(lead => (
+                  {(activeStage === 'all' ? filteredLeads : getLeadsByStage(activeStage)).map((lead, i) => (
                     <tr 
                       key={lead.lead_id} 
+                      data-tour={i === 0 ? 'first-lead' : undefined}
                       className="hover:bg-gray-50 cursor-pointer transition-colors"
                       onClick={() => openLeadDetail(lead)}
                     >
@@ -2523,7 +2557,7 @@ export default function CRMSales() {
           
           {/* Sticky Footer - Move to Stage */}
           {selectedLead && (
-          <div className="border-t bg-white px-6 py-3 shrink-0">
+          <div className="border-t bg-white px-6 py-3 shrink-0" data-tour="move-to-stage">
             <div className="flex items-center gap-2 mb-2">
               <span className="text-xs font-medium text-gray-500">Move to Stage:</span>
             </div>
@@ -3866,6 +3900,27 @@ export default function CRMSales() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AddSalesLeadDialog
+        open={addLeadDialog}
+        onOpenChange={setAddLeadDialog}
+        onSaved={async (name) => { await fetchData(false); setSavedLeadName(name); }}
+      />
+
+      {tour.open && (
+        <SalesTour
+          onClose={tour.close}
+          userName={user?.name}
+          stages={stages}
+          savedName={savedLeadName}
+          hasLead={filteredLeads.length > 0}
+          addOpen={addLeadDialog}
+          onAddOpen={setAddLeadDialog}
+          leadOpen={viewLeadDialog}
+          onOpenLead={() => openLeadDetail(filteredLeads[0])}
+          onCloseLead={() => setViewLeadDialog(false)}
+        />
+      )}
     </div>
   );
 }

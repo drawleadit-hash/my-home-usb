@@ -106,9 +106,9 @@ class Erp:
 @pytest.fixture(scope="module")
 def erp():
     from core import database
-    from routes import crm, financial, home_packages, operations, quote_links
+    from routes import auth, crm, financial, home_packages, operations, quote_links
     app = FastAPI()
-    for module in (financial, operations, crm, quote_links, home_packages):
+    for module in (auth, financial, operations, crm, quote_links, home_packages):
         app.include_router(module.router, prefix="/api")
     database.client._io_loop = None  # made outside the test client's loop
     mongo = pymongo.MongoClient(MONGO)
@@ -352,3 +352,21 @@ def test_reject_in_approvals_sends_the_lead_back(erp, with_re, old_record):
     assert erp.ok("accountant", "POST", f"/approvals/income/{income}/reject?reason=Wrong")["lead_bounced"]
     assert erp.stage(lead) == "stg_payment_collect"
     assert erp.get(lead)["onboarding_status"] == "accountant_rejected"
+
+
+# ---------- 11: Add Lead and the tutorial on the Sales page
+def test_sales_adds_a_lead_of_their_own(erp):
+    lead = erp.ok("sales", "POST", "/crm/leads", {"name": "Meena", "phone": "9000000002", "sqft": 1200, "stage_type": "sales"})["lead_id"]
+    saved = erp.get(lead)
+    assert (saved["stage_type"], saved["current_stage_id"], saved["assigned_to"]) == ("sales", "stg_new_appt", "u_sales")
+    assert lead in [x["lead_id"] for x in erp.ok("sales", "GET", "/crm/sales/leads")]
+
+
+def test_tutorial_is_remembered_for_each_login(erp):
+    assert "tours" not in erp.ok("sales", "GET", "/auth/profile")
+    erp.ok("sales", "PUT", "/auth/tours/sales_crm", {"status": "skipped"})
+    assert erp.ok("sales", "GET", "/auth/profile")["tours"]["sales_crm"]["status"] == "skipped"
+    assert "tours" not in erp.ok("pre_sales", "GET", "/auth/profile")
+    assert erp.call("sales", "PUT", "/auth/tours/role", {"status": "done"}).status_code == 404
+    assert erp.call("sales", "PUT", "/auth/tours/sales_crm", {"status": "later"}).status_code == 422
+    assert erp.call(None, "PUT", "/auth/tours/sales_crm", {"status": "done"}).status_code == 401

@@ -4,7 +4,7 @@ Includes: Real password login, forgot/reset password, user invitation, demo logi
 """
 from fastapi import APIRouter, HTTPException, Request, Response, Depends
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Literal
 from datetime import datetime, timezone, timedelta
 from enum import Enum
 import uuid
@@ -936,6 +936,25 @@ async def update_profile(data: UpdateProfileRequest, user: User = Depends(get_cu
     updates["updated_at"] = datetime.now(timezone.utc).isoformat()
     await db.users.update_one({"user_id": user.user_id}, {"$set": updates})
     return {"message": "Profile updated", **updates}
+
+
+# Tutorials that open by themselves until the person finishes or skips them.
+# They are kept on the login, so another computer does not show them again.
+TOURS = ("sales_crm",)
+
+
+class TourSeenRequest(BaseModel):
+    status: Literal["done", "skipped"]
+
+
+@router.put("/auth/tours/{tour}")
+async def save_tour(tour: str, data: TourSeenRequest, user: User = Depends(get_current_user)):
+    """The person finished or skipped a tutorial. Read back as `tours` in /auth/profile."""
+    if tour not in TOURS:
+        raise HTTPException(status_code=404, detail="Tutorial not found")
+    seen = {"status": data.status, "at": datetime.now(timezone.utc).isoformat()}
+    await db.users.update_one({"user_id": user.user_id}, {"$set": {f"tours.{tour}": seen}})
+    return {"tour": tour, **seen}
 
 
 class TwoFactorSetupRequest(BaseModel):
