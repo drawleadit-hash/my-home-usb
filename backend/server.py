@@ -148,7 +148,7 @@ install_presale(app)
 from cre import install as install_cre
 install_cre(app)
 
-# SaaS Super Admin at /saas-admin: Drawlead's view of the SaaS products and their companies.
+# Drawlead Super Admin at /saas-admin: the companies of every product, and their users.
 from saas_admin import install as install_saas_admin
 install_saas_admin(app)
 

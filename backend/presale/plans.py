@@ -3,10 +3,10 @@ The three plans, the 30-day free trial, and each company's own address.
 
 A company that signs up chooses a plan first; that starts its trial. When the trial
 ends, its people can still sign in but see only the "trial ended" page until Drawlead
-marks the company as paid (in SaaS Super Admin). Companies opened by hand
+marks the company as paid (in Drawlead Super Admin). Companies opened by hand
 (create_company.py) have no plan and no trial, as before.
 
-Change prices and login limits here: the sign-up page and SaaS Super Admin read them.
+Change prices and login limits here: the sign-up page and Drawlead Super Admin read them.
 """
 import re
 from datetime import datetime, timedelta

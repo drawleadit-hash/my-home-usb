@@ -290,9 +290,9 @@ async def find_login(given: str) -> tuple:
 
 # ==================== A new company ====================
 
-async def open_company(name: str, admin: dict) -> dict:
+async def open_company(name: str, admin: dict, source: str = "signup") -> dict:
     """The company, its own database, and its Super Admin. `admin`: name, email, phone, password_hash.
-    Leaves the request working in the new company."""
+    `source`: "signup", or "manual" when Drawlead opened it. Leaves the request working in the new company."""
     from core.prepare import prepare_database
 
     phone = phone_login(admin["phone"])
@@ -301,7 +301,7 @@ async def open_company(name: str, admin: dict) -> dict:
     key, now = secrets.token_hex(6), _now()
     company = {
         "company_id": f"cmp_{uuid.uuid4().hex[:16]}", "key": key, "db_name": f"erp_{key}", "name": name, "status": "active",
-        "source": "signup", "plan_status": "trial", "trial_started_at": now.isoformat(),
+        "source": source, "plan_status": "trial", "trial_started_at": now.isoformat(),
         "trial_ends_at": (now + timedelta(days=TRIAL_DAYS)).isoformat(), "created_at": now.isoformat(),
     }
     user = {

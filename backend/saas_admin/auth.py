@@ -1,4 +1,4 @@
-"""Sign-in for SaaS Super Admin: email and password, a cookie of its own, 12-hour sessions."""
+"""Sign-in for Drawlead Super Admin: email and password, a cookie of its own, 12-hour sessions."""
 import hashlib
 import secrets
 from datetime import timedelta

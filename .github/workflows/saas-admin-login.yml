@@ -1,7 +1,7 @@
-# Makes a SaaS Super Admin login on the live server, or gives it a new password, by hand only:
-# Actions > Make a SaaS Super Admin login. The password comes from the repository secret
+# Makes a Drawlead Super Admin login on the live server, or gives it a new password, by hand only:
+# Actions > Make a Drawlead Super Admin login. The password comes from the repository secret
 # SAAS_ADMIN_PASSWORD. This log is public, so it never shows the password. Delete the secret afterwards.
-name: Make a SaaS Super Admin login
+name: Make a Drawlead Super Admin login
 
 on:
   workflow_dispatch:

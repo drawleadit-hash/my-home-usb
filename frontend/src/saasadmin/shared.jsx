@@ -1,20 +1,14 @@
 /**
- * What every page of SaaS Super Admin shares: the API, formats, who is signed in, the
- * products and the business numbers, and the frame with the menu on the left.
- *
- * The menu: Dashboard; Modules (only the SaaS products that are live, so a product shows
- * once companies can sign up for it); Operations (Subscriptions, Payments, Activity log);
- * Growth (Sales, Marketing).
+ * What every page of Drawlead Super Admin shares: the API, formats, who is signed in, the
+ * numbers of the dashboard, the states of a company, and the frame with the menu on the left.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import axios from 'axios';
-import {
-  Blocks, Boxes, BriefcaseBusiness, Building2, CalendarClock, ChevronDown, ClipboardList, History, LayoutDashboard, LogOut,
-  Megaphone, Menu, TrendingUp, Users, Wallet,
-} from 'lucide-react';
+import { Boxes, Building2, History, LayoutDashboard, LogOut, Menu, Users, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { Pill } from '@/presale/ui';
 import { cn } from '@/lib/utils';
 
 window.posthog?.set_config?.({ autocapture: false, disable_session_recording: true, capture_pageleave: false });
@@ -41,7 +35,6 @@ export function shortMoney(n) {
 const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 export const dateText = (moment) => (moment ? day.format(new Date(moment.length === 10 ? `${moment}T12:00:00+05:30` : moment)) : '');
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-export const percent = (part, whole) => (whole ? `${Math.round((part * 100) / whole)}%` : '–');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-03" as "Mar" or "Mar 2026". */
 export const monthName = (key, long) => `${MONTHS[Number(key.slice(5)) - 1]}${long ? ` ${key.slice(0, 4)}` : ''}`;
@@ -62,7 +55,7 @@ export function useLoad(url, params) {
 }
 
 export function useTitle(title) {
-  useEffect(() => { document.title = `${title} | SaaS Super Admin`; }, [title]);
+  useEffect(() => { document.title = `${title} | Drawlead Super Admin`; }, [title]);
 }
 
 // ==================== Who is signed in ====================
@@ -95,21 +88,31 @@ export function SessionProvider({ children }) {
   return <Session.Provider value={value}>{children}</Session.Provider>;
 }
 
-// ==================== The products and the numbers, shared by the menu and the pages ====================
+// ==================== The numbers, shared by the menu and the dashboard ====================
 
-const Data = createContext(null);
-/** { products, overview, reloadAll } — each a useLoad state. */
-export const useData = () => useContext(Data);
-export const ICONS = { erp: Building2, 'pre-sale': ClipboardList, sale: BriefcaseBusiness, hr: Users };
-
-export function DataProvider({ children }) {
-  const products = useLoad('/products');
+const Overview = createContext(null);
+/** { data, error, reload } of the dashboard numbers. Call reload after a change. */
+export const useOverview = () => useContext(Overview);
+export function OverviewProvider({ children }) {
   const overview = useLoad('/overview');
-  const reloadProducts = products.reload;
-  const reloadOverview = overview.reload;
-  const reloadAll = useCallback(() => { reloadProducts(); reloadOverview(); }, [reloadProducts, reloadOverview]);
-  const value = useMemo(() => ({ products, overview, reloadAll }), [products, overview, reloadAll]);
-  return <Data.Provider value={value}>{children}</Data.Provider>;
+  return <Overview.Provider value={overview}>{children}</Overview.Provider>;
+}
+
+// ==================== A company ====================
+
+export const STATES = {
+  trial: ['On trial', 'wait'], paid: ['Paid', 'good'], trial_over: ['Trial ended', 'bad'], choose: ['Choosing a plan', 'info'],
+  none: ['No plan', 'quiet'], off: ['Switched off', 'quiet'],
+};
+export const StatePill = ({ state }) => <Pill tone={STATES[state][1]}>{STATES[state][0]}</Pill>;
+export const companyPath = (c, tab) => `/companies/${c.product}/${c.company_id}${tab ? `?tab=${tab}` : ''}`;
+
+/** What a search box holds, a moment after the last key. */
+export function useSearch(start = '') {
+  const [text, setText] = useState(start);
+  const [query, setQuery] = useState(start);
+  useEffect(() => { const t = setTimeout(() => setQuery(text.trim()), 300); return () => clearTimeout(t); }, [text]);
+  return [text, setText, query];
 }
 
 // ==================== Frame: the menu on the left, the page on the right ====================
@@ -117,7 +120,7 @@ export function DataProvider({ children }) {
 const LINE = 'flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 const testId = (label) => `menu-${label.toLowerCase().replace(/\W+/g, '-')}`;
 
-function MenuLink({ to, label, icon: Icon, end, onGo, count, child }) {
+function MenuLink({ to, label, icon: Icon, end, onGo, count }) {
   return (
     <NavLink
       to={to}
@@ -126,81 +129,34 @@ function MenuLink({ to, label, icon: Icon, end, onGo, count, child }) {
       data-testid={testId(label)}
       className={({ isActive }) => cn(
         LINE,
-        child && 'py-1.5',
         isActive ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground' : 'font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong',
       )}
     >
-      <Icon className={cn('shrink-0', child ? 'h-4 w-4' : 'h-[18px] w-[18px]')} /><span className="flex-1 truncate">{label}</span>
+      <Icon className="h-[18px] w-[18px] shrink-0" /><span className="flex-1 truncate">{label}</span>
       {count ? <span className="rounded-full bg-[#B14E2F] px-1.5 text-[11px] font-semibold leading-5 text-white" aria-label={`${count} need attention`}>{count}</span> : null}
     </NavLink>
   );
 }
 
-const Heading = ({ children }) => <p className="px-3 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted">{children}</p>;
-
-/** "Modules": a parent line that opens and closes, with one line for each live product. */
-function Modules({ onGo }) {
-  const { products } = useData();
-  const { pathname } = useLocation();
-  const live = (products.data || []).filter((p) => p.live);
-  const inside = pathname.startsWith('/modules');
-  const [open, setOpen] = useState(true);
-  useEffect(() => { if (inside) setOpen(true); }, [inside]);
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        aria-controls="menu-modules"
-        data-testid="menu-modules"
-        className={cn(LINE, 'w-full font-medium hover:bg-sidebar-hover hover:text-sidebar-strong', inside ? 'text-sidebar-strong' : 'text-sidebar-foreground')}
-      >
-        <Blocks className="h-[18px] w-[18px] shrink-0" />
-        <span className="flex-1 text-left">Modules</span>
-        <span className="rounded-full bg-sidebar-hover px-1.5 text-[11px] font-semibold leading-5">{live.length}</span>
-        <ChevronDown className={cn('h-4 w-4 transition-transform', !open && '-rotate-90')} aria-hidden="true" />
-      </button>
-      {open && (
-        <div id="menu-modules" className="ml-5 mt-0.5 space-y-0.5 border-l border-sidebar-border pl-2">
-          {live.map((p) => <MenuLink key={p.key} child to={`/modules/${p.key}`} label={p.name} icon={ICONS[p.key] || Boxes} onGo={onGo} />)}
-          {products.data && !live.length && <p className="px-3 py-1.5 text-xs text-sidebar-muted">No module is live yet</p>}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function SideMenu({ onGo }) {
   const { signOut } = useSession();
-  const { overview } = useData();
-  const a = overview.data?.attention;
-  const due = a ? a.renewals_due.length + a.trials_ending.length + a.trials_over.length + a.unpaid_records.length : 0;
+  const a = useOverview().data?.attention;
+  const due = a ? Object.values(a).reduce((sum, rows) => sum + rows.length, 0) : 0;
   return (
     <div className="presale-menu flex h-full flex-col bg-sidebar">
       <Link to="/" onClick={onGo} className="flex items-center gap-3 px-5 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sidebar-accent text-sidebar-accent-foreground"><Boxes className="h-5 w-5" /></span>
         <span className="min-w-0 leading-tight">
-          <span className="block text-[15px] font-semibold text-sidebar-strong">SaaS Super Admin</span>
+          <span className="block text-[15px] font-semibold text-sidebar-strong">Super Admin</span>
           <span className="block text-xs text-sidebar-muted">Drawlead</span>
         </span>
       </Link>
-      <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
-        <div className="space-y-0.5">
-          <MenuLink to="/" end label="Dashboard" icon={LayoutDashboard} onGo={onGo} />
-          <Modules onGo={onGo} />
-        </div>
-        <div className="space-y-0.5">
-          <Heading>Operations</Heading>
-          <MenuLink to="/subscriptions" label="Subscriptions" icon={CalendarClock} onGo={onGo} count={due} />
-          <MenuLink to="/payments" label="Payments" icon={Wallet} onGo={onGo} />
-          <MenuLink to="/activity" label="Activity log" icon={History} onGo={onGo} />
-        </div>
-        <div className="space-y-0.5">
-          <Heading>Growth</Heading>
-          <MenuLink to="/sales" label="Sales" icon={TrendingUp} onGo={onGo} />
-          <MenuLink to="/marketing" label="Marketing" icon={Megaphone} onGo={onGo} />
-        </div>
+      <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4" aria-label="Menu" data-testid="side-menu">
+        <MenuLink to="/" end label="Dashboard" icon={LayoutDashboard} onGo={onGo} count={due} />
+        <MenuLink to="/companies" label="Companies" icon={Building2} onGo={onGo} />
+        <MenuLink to="/users" label="Users" icon={Users} onGo={onGo} />
+        <MenuLink to="/payments" label="Payments" icon={Wallet} onGo={onGo} />
+        <MenuLink to="/activity" label="Activity log" icon={History} onGo={onGo} />
       </nav>
       <div className="border-t border-sidebar-border p-3">
         <button type="button" onClick={signOut} data-testid="sign-out" className={cn(LINE, 'w-full font-medium text-sidebar-foreground hover:bg-sidebar-hover hover:text-sidebar-strong')}>
@@ -227,7 +183,7 @@ export function Frame({ title, about, actions, children }) {
       </Sheet>
       <header className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3 sm:px-6 lg:px-8">
         <Button variant="ghost" size="icon" onClick={() => setOpen(true)} className="lg:hidden" aria-label="Open the menu" data-testid="open-menu"><Menu /></Button>
-        <span className="text-sm font-semibold lg:hidden">SaaS Super Admin</span>
+        <span className="text-sm font-semibold lg:hidden">Super Admin</span>
         <span className="ml-auto flex items-center gap-2 truncate text-sm text-muted-foreground">
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-card text-xs font-semibold text-foreground shadow-sm" aria-hidden="true">{(admin.name || '?').slice(0, 1).toUpperCase()}</span>
           {admin.name}

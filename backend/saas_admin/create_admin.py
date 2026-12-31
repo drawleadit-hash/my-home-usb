@@ -1,5 +1,5 @@
 """
-Make a SaaS Super Admin login, or give an existing one a new password.
+Make a Drawlead Super Admin login, or give an existing one a new password.
 
     cd backend && venv/bin/python -m saas_admin.create_admin admin@drawlead.com "Your name"
 
@@ -31,7 +31,7 @@ async def run(args):
     else:
         await db.admins.insert_one({"admin_id": new_id("adm"), "email": email, "name": args.name, "is_active": True,
                                     "password_hash": await hashed(password), "created_at": now().isoformat()})
-    print(f"SaaS Super Admin {'password changed' if found else 'login made'}\nSign in: /saas-admin\nEmail: {email}\n"
+    print(f"Drawlead Super Admin {'password changed' if found else 'login made'}\nSign in: /saas-admin\nEmail: {email}\n"
           + ("Password: the one you set" if given else f"Password: {password}"))
 
 

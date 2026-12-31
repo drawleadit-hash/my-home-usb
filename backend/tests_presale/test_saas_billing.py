@@ -1,16 +1,16 @@
-"""SaaS Super Admin: payments, the paid period, and the numbers of the dashboard, Sales and Marketing."""
+"""Drawlead Super Admin: payments, the paid period, and the numbers of the dashboard."""
 from datetime import date, timedelta
 
-from tests_presale.test_saas_admin import admin, find  # noqa: F401  (the admin fixture)
+from tests_presale.test_saas_admin import address, admin, find  # noqa: F401  (the admin fixture)
 
 
 def _today():
-    from saas_admin.business import _today as today
+    from saas_admin.billing import _today as today
     return today()
 
 
 def test_add_months_keeps_the_day_or_the_last_day():
-    from saas_admin.business import add_months, paid_until
+    from saas_admin.billing import add_months, paid_until
     assert add_months(date(2026, 1, 31), 1) == date(2026, 2, 28)
     assert add_months(date(2026, 11, 15), 3) == date(2027, 2, 15)
     pays = [{"paid_on": "2026-01-10", "at": "1", "months": 1}, {"paid_on": "2026-01-20", "at": "2", "months": 2},
@@ -20,11 +20,11 @@ def test_add_months_keeps_the_day_or_the_last_day():
     assert paid_until([]) is None
 
 
-def test_payments_make_a_company_paid_and_count_as_sales(world, admin):
+def test_payments_make_a_company_paid_and_count(world, admin):
     before = admin.ok("GET", "/overview")
     _, business, _ = world.signup(plan="growth")
     row = find(admin, business)
-    url = f"/products/pre-sale/companies/{row['company_id']}/payments"
+    url = f"{address(row)}/payments"
     today = _today()
 
     first = admin.ok("POST", url, {"amount": 2499, "months": 1, "method": "upi", "reference": "UTR123"})
@@ -38,11 +38,10 @@ def test_payments_make_a_company_paid_and_count_as_sales(world, admin):
     after = admin.ok("GET", "/overview")
     assert after["cash"]["all_time"] - before["cash"]["all_time"] == 2499 + 7497
     assert after["cash"]["this_month"] - before["cash"]["this_month"] == 2499 + 7497
-    assert after["sales"]["this_month"] == before["sales"]["this_month"] + 1
-    assert after["sales"]["renewals_this_month"] == before["sales"]["renewals_this_month"] + 1
+    assert after["customers"]["this_month"] == before["customers"]["this_month"] + 1
+    assert after["users"] == before["users"] + 1
     assert after["signups"]["this_month"] == before["signups"]["this_month"] + 1
     assert after["mrr"] == before["mrr"] + 2499 and after["states"]["paid"] == before["states"]["paid"] + 1
-    assert after["funnel"]["paid"] == before["funnel"]["paid"] + 1
     assert after["months"][-1]["cash"] == after["cash"]["this_month"] and len(after["months"]) == 12
 
     listed = admin.ok("GET", "/payments", params={"search": business})
@@ -61,7 +60,7 @@ def test_payments_make_a_company_paid_and_count_as_sales(world, admin):
 
 def test_payment_needs_a_plan_and_sane_values(world, admin):
     _, business, _ = world.signup(plan=None)
-    url = f"/products/pre-sale/companies/{find(admin, business)['company_id']}/payments"
+    url = f"{address(find(admin, business))}/payments"
     assert admin.call("POST", url, {"amount": 999}).status_code == 400  # no plan yet
     admin.ok("PATCH", url.rsplit("/", 1)[0], {"plan": "starter"})
     assert admin.call("POST", url, {"amount": 0}).status_code == 422
@@ -69,7 +68,7 @@ def test_payment_needs_a_plan_and_sane_values(world, admin):
     assert admin.call("POST", url, {"amount": 999, "method": "gold"}).status_code == 422
     tomorrow = (_today() + timedelta(days=1)).isoformat()
     assert admin.call("POST", url, {"amount": 999, "paid_on": tomorrow}).status_code == 400
-    assert admin.call("POST", "/products/pre-sale/companies/cmp_nothere/payments", {"amount": 999}).status_code == 404
+    assert admin.call("POST", "/companies/pre-sale/cmp_nothere/payments", {"amount": 999}).status_code == 404
     assert admin.call("POST", "/payments/pay_nothere/void", {"reason": "Nothing"}).status_code == 404
 
 
@@ -79,11 +78,11 @@ def test_overview_lists_what_needs_attention(world, admin):
     _, marked, _ = world.signup(plan="business")
     _, due, _ = world.signup(plan="growth")
     soon = (_today() + timedelta(days=3)).isoformat()
-    admin.ok("PATCH", f"/products/pre-sale/companies/{find(admin, ending)['company_id']}", {"trial_ends_on": soon})
-    admin.ok("PATCH", f"/products/pre-sale/companies/{find(admin, over)['company_id']}", {"trial_ends_on": "2020-01-01"})
-    admin.ok("PATCH", f"/products/pre-sale/companies/{find(admin, marked)['company_id']}", {"paid": True})
+    admin.ok("PATCH", address(find(admin, ending)), {"trial_ends_on": soon})
+    admin.ok("PATCH", address(find(admin, over)), {"trial_ends_on": "2020-01-01"})
+    admin.ok("PATCH", address(find(admin, marked)), {"paid": True})
     long_ago = (_today() - timedelta(days=40)).isoformat()
-    admin.ok("POST", f"/products/pre-sale/companies/{find(admin, due)['company_id']}/payments",
+    admin.ok("POST", f"{address(find(admin, due))}/payments",
              {"amount": 2499, "months": 1, "paid_on": long_ago})
 
     a = admin.ok("GET", "/overview")["attention"]

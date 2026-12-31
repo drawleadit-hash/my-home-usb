@@ -26,27 +26,11 @@ Pre-Sales takes no new companies: `/pre-sale/signup` opens `/login/signup`, wher
 Plans, prices, login limits and the trial length are in `backend/presale/plans.py`. A login limit counts active
 logins: Starter 3, Growth 10, Business no limit. Companies opened by hand (below) have no plan and no limit.
 An owner who signed up by phone has no email, so "forgot password" cannot reach them: give them a new password in
-SaaS Super Admin.
+Drawlead Super Admin.
 
-## SaaS Super Admin (`/saas-admin`)
+## Drawlead Super Admin (`/saas-admin`)
 
-Drawlead's page for all its SaaS products: the ERP companies ([COMPANIES.md](COMPANIES.md)) and Pre-Sales. It shows every Pre-Sales company with its owner, phone number,
-plan, trial days left, logins and number of leads. There you can change the plan, add days to a trial or set its end
-date, mark a company as paid, switch it off or on, and make a new password for its owner. Every change is listed
-under "Recent changes".
-
-The catalog also lists these planned products, which do not accept sign-ups yet: Sale, HR, Project Delivery,
-Procurement, Finance, Inventory, Vendor Management, Customer Portal and Site Operations. Their entries are
-roadmap placeholders; each will need its own live account, company list and plan handling before launch.
-
-- Code: `backend/saas_admin/` (API `/api/saas-admin`) and `frontend/src/saasadmin/`
-- Its own logins and cookie, in its own database `drawlead_saas_admin` (`SAAS_ADMIN_DB_NAME`). The ERP Super Admin
-  login does not open it, and the ERP Super Admin is unchanged.
-- Make a login, or a new password for one (prints the password when `SAAS_ADMIN_PASSWORD` is not set):
-
-      venv/bin/python -m saas_admin.create_admin admin@drawlead.com "Your name"
-
-  Or in GitHub, under Actions: "Make a SaaS Super Admin login", with the password in the secret `SAAS_ADMIN_PASSWORD`.
+Drawlead manages the Pre-Sales companies, their users, plans and payments there: see [SUPER_ADMIN.md](SUPER_ADMIN.md).
 
 ## Settings on the server (`backend/.env`, all optional)
 
@@ -55,7 +39,7 @@ roadmap placeholders; each will need its own live account, company list and plan
 | `RESEND_API_KEY`, `SENDER_EMAIL` | Sends the "forgot password" emails. Sign-up does not need email. |
 | `PRESALE_PUBLIC_URL` | Address in emails. Standard: `https://construction.drawlead.com/pre-sale` |
 | `PRESALE_DB_NAME` | Accounts database. Standard: `drawlead_presale` |
-| `SAAS_ADMIN_DB_NAME` | SaaS Super Admin logins. Standard: `drawlead_saas_admin` |
+| `SAAS_ADMIN_DB_NAME` | Drawlead Super Admin logins. Standard: `drawlead_saas_admin` |
 
 The MongoDB user must be allowed to create databases. The backup must include `drawlead_presale`,
 `drawlead_saas_admin` and all `ps_*` databases.

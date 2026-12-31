@@ -7,7 +7,8 @@ name, logo and public links. No company can see another one, or the ERP's first 
    signed up is its Super Admin. They add their team under Users.
 2. Everyone signs in at `/login`, with their email or phone number. An email or phone number belongs to one company only.
 3. The free trial is 30 days. After that nobody can work until Drawlead records a payment or marks the company as paid
-   in `/saas-admin` (Modules, Construction ERP). Nothing is deleted.
+   in `/saas-admin` ([SUPER_ADMIN.md](SUPER_ADMIN.md)). Nothing is deleted.
+4. Drawlead can also open a company for someone in `/saas-admin`, and manage the users of every company there.
 
 ## How it works
 

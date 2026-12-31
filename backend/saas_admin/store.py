@@ -1,4 +1,4 @@
-"""The admins of SaaS Super Admin, their sessions, and the record of what they changed."""
+"""The admins of Drawlead Super Admin, their sessions, payments, notes, and the record of what they changed."""
 import os
 import uuid
 from datetime import datetime, timezone
@@ -28,6 +28,8 @@ async def prepare():
     await db.sessions.create_index("admin_id")
     await db.sessions.create_index("expires_at", expireAfterSeconds=0)
     await db.audit.create_index([("at", -1)])
+    for name in ("audit", "notes"):
+        await db[name].create_index([("company_id", 1), ("at", -1)])
     await db.payments.create_index("payment_id", unique=True)
     await db.payments.create_index([("company_id", 1), ("paid_on", 1)])
 

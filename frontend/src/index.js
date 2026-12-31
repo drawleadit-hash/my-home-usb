@@ -2,7 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "@/index.css";
 
-// Pre-Sales at /pre-sale and SaaS Super Admin at /saas-admin are apps of their own, each
+// Pre-Sales at /pre-sale and Drawlead Super Admin at /saas-admin are apps of their own, each
 // with its own login: there the code of the ERP is not started at all. So is the Client Portal
 // of Client Relations at /client-relations/portal.
 // The public site of the Sales product, at /landingpage.

@@ -273,17 +273,17 @@ def admin(world):
     assert r.status_code == 200, r.text
     cookie = "; ".join(f"{k}={v}" for k, v in r.cookies.items())
 
-    def call(method, path, json=None):
+    def call(method, path, json=None, status=200):
         world.http.cookies.clear()
         r = world.http.request(method, f"/api/saas-admin{path}", json=json, headers={"cookie": cookie})
-        assert r.status_code == 200, r.text
+        assert r.status_code == status, r.text
         return r.json()
     return call
 
 
 def test_work_locks_after_the_trial_until_paid(world, admin):
     who = world.signup()
-    url = f"/products/erp/companies/{who.record['company_id']}"
+    url = f"/companies/erp/{who.record['company_id']}"
     link = who.ok("GET", "/home-packages/generic-link")["token"]
     world.companies.update_one({"key": who.record["key"]}, {"$set": {"trial_ends_at": soon(days=-1)}})
     r = who.call("GET", "/projects")
@@ -303,18 +303,75 @@ def test_work_locks_after_the_trial_until_paid(world, admin):
     who.refused(401, "GET", "/auth/me")  # signed out
     world.nobody.refused(403, "POST", "/auth/login", {"email": who.body["email"], "password": PASSWORD})
     admin("PATCH", url, {"active": True})
-    made = admin("POST", f"{url}/owner-password")
-    assert world.login(made["login"], made["password"]).user["role"] == "super_admin"
+    made = admin("POST", f"{url}/users/{who.user['user_id']}/password")
+    assert world.login(made["user"]["login"], made["password"]).user["role"] == "super_admin"
 
 
-def test_saas_admin_lists_the_companies(world, admin, acme, zeta):
-    rows = admin("GET", "/products/erp/companies?search=acme")["rows"]
-    assert [(r["name"], r["owner"]["email"], r["state"]) for r in rows] == [("Acme Builders", acme.body["email"], "trial")]
-    assert admin("GET", f"/products/erp/companies?search={zeta.body['phone']}")["rows"][0]["name"] == "Zeta Homes"
-    product = next(p for p in admin("GET", "/products") if p["key"] == "erp")
-    assert product["counts"]["companies"] == world.companies.count_documents({}) and product["signup"] == "/login/signup"
+def test_drawlead_lists_the_companies(world, admin, acme, zeta):
+    listed = lambda search: admin("GET", f"/companies?search={search}")["rows"]  # noqa: E731
+    assert [(r["name"], r["owner"]["email"], r["state"]) for r in listed("acme")] == [("Acme Builders", acme.body["email"], "trial")]
+    assert [r["name"] for r in listed(zeta.body["phone"])] == ["Zeta Homes"]
+    assert listed("email:") == [] and admin("GET", "/companies")["counts"]["all"] == world.companies.count_documents({})
     over = admin("GET", "/overview")
-    assert over["signups"]["this_month"] >= 2 and {"erp"} == {c["product"] for c in over["recent_signups"]}
+    assert over["signups"]["this_month"] >= 2 and {"erp"} == {c["product"] for c in over["newest"]}
+
+
+def test_drawlead_opens_a_company_by_hand(world, admin):
+    body = {"business_name": "Hand Made Homes", "owner_name": "Hari Hand", "phone": "9222222222", "email": "Hari@hand.example.com"}
+    made = admin("POST", "/companies", body)
+    assert made["company"]["state"] == "trial" and made["company"]["source"] == "manual" and made["login"] == "hari@hand.example.com"
+    hari = world.login(made["login"], made["password"])
+    assert hari.user["role"] == "super_admin" and hari.ok("GET", "/projects") == []
+    before = world.companies.count_documents({})
+    for again in ({**body, "email": "other@hand.example.com"}, {**body, "phone": "9333333333"}):  # the phone, then the email, is taken
+        admin("POST", "/companies", again, status=409)
+    admin("POST", "/companies", {**body, "phone": "12345678", "email": "x@hand.example.com"}, status=400)
+    assert world.companies.count_documents({}) == before
+
+
+def test_drawlead_manages_the_users_of_an_erp_company(world, admin, acme, zeta, drawlead):
+    who = world.signup()
+    url = f"/companies/erp/{who.record['company_id']}/users"
+    tag = who.record["key"]
+    made = admin("POST", url, {"name": "Pavan PM", "email": f"Pavan@{tag}.example.com", "phone": "9444444444", "role": "project_manager"})
+    assert made["user"]["role_name"] == "Project Manager" and "password_hash" not in str(made["user"])
+    pavan = world.login(f"pavan@{tag}.example.com", made["password"])
+    assert pavan.user["role"] == "project_manager" and world.login("9444444444", made["password"])
+    assert who.db.users.count_documents({}) == 2 and world.main_db.users.count_documents({"name": "Pavan PM"}) == 0
+
+    rows = admin("GET", url)["rows"]
+    assert [(u["name"], u["owner"]) for u in rows] == [("Olivia Owner", True), ("Pavan PM", False)] and all(u["last_login_at"] for u in rows)
+    one = f"{url}/{made['user']['user_id']}"
+
+    # A new phone number signs in, the old one is free again; other roles the person holds are kept
+    who.db.users.update_one({"user_id": made["user"]["user_id"]}, {"$set": {"extra_roles": ["planning", "sales"]}})
+    changed = admin("PATCH", one, {"phone": "9555555555", "role": "planning"})
+    assert changed["role"] == "planning" and changed["extra_roles"] == ["Sales"]
+    assert world.login("9555555555", made["password"])
+    world.nobody.refused(401, "POST", "/auth/login", {"email": "9444444444", "password": made["password"]})
+
+    fresh = admin("POST", f"{one}/password")
+    pavan.refused(401, "GET", "/auth/me")
+    pavan = world.login(f"pavan@{tag}.example.com", fresh["password"])
+    assert admin("POST", f"{one}/sign-out")["ended"] == 1
+    pavan.refused(401, "GET", "/auth/me")
+    admin("PATCH", one, {"active": False})
+    world.nobody.refused(403, "POST", "/auth/login", {"email": f"pavan@{tag}.example.com", "password": fresh["password"]})
+    admin("PATCH", one, {"active": True})
+    world.login(f"pavan@{tag}.example.com", fresh["password"])
+
+    # Never the last Super Admin, an email of another company or of the ERP itself, or someone else's user
+    owner = f"{url}/{who.user['user_id']}"
+    admin("PATCH", owner, {"active": False}, status=409)
+    admin("PATCH", owner, {"role": "sales"}, status=409)
+    for email in (acme.body["email"], "admin@main.example.com"):
+        admin("POST", url, {"name": "Copy Cat", "email": email, "role": "sales"}, status=409)
+    admin("POST", url, {"name": "Wrong Role", "email": f"w@{tag}.example.com", "role": "prospect"}, status=400)
+    admin("PATCH", f"{url}/{zeta.user['user_id']}", {"active": False}, status=404)
+    admin("POST", f"{url}/{drawlead.user['user_id']}/password", status=404)
+
+    found = admin("GET", "/users?search=95555 55555")["rows"]
+    assert [(u["name"], u["company"]["company_id"]) for u in found] == [("Pavan PM", who.record["company_id"])]
 
 
 def test_no_page_breaks_for_a_brand_new_company(world):
