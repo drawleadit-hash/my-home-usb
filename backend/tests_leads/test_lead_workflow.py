@@ -370,3 +370,26 @@ def test_tutorial_is_remembered_for_each_login(erp):
     assert erp.call("sales", "PUT", "/auth/tours/role", {"status": "done"}).status_code == 404
     assert erp.call("sales", "PUT", "/auth/tours/sales_crm", {"status": "later"}).status_code == 422
     assert erp.call(None, "PUT", "/auth/tours/sales_crm", {"status": "done"}).status_code == 401
+
+
+@pytest.mark.parametrize("how", ["demo", "password"])
+def test_demo_account_sees_the_tutorial_at_every_sign_in(erp, monkeypatch, how):
+    from routes import auth, demo_gate
+
+    async def gate_open(request):
+        return None
+
+    monkeypatch.setattr(auth, "DEMO_MODE", True)
+    monkeypatch.setattr(demo_gate, "require_gate_session", gate_open)
+    seen = {"tours": {"sales_crm": {"status": "done"}}, "password_hash": auth.pwd_context.hash("Test-pass-123")}
+    for name, email in (("demo", "sales@constructionos.com"), ("real", "real.sales@example.com")):
+        erp.db.users.replace_one({"user_id": f"u_{name}_sales"}, {
+            "user_id": f"u_{name}_sales", "email": email, "name": name, "role": "sales", "is_active": True,
+            "created_at": datetime.now(timezone.utc), **seen}, upsert=True)
+    if how == "demo":
+        assert "tours" not in erp.ok(None, "POST", "/auth/demo-login", {"email": "sales@constructionos.com"})
+    else:
+        erp.ok(None, "POST", "/auth/login", {"email": "sales@constructionos.com", "password": "Test-pass-123"})
+    assert "tours" not in erp.db.users.find_one({"user_id": "u_demo_sales"})
+    erp.ok(None, "POST", "/auth/login", {"email": "real.sales@example.com", "password": "Test-pass-123"})
+    assert erp.db.users.find_one({"user_id": "u_real_sales"})["tours"]["sales_crm"]["status"] == "done"

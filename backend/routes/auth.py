@@ -112,6 +112,11 @@ async def _create_session_and_respond(user_doc: dict, request: Request, response
     session_dict["user_agent"] = request.headers.get("User-Agent", "")[:500]
     await db.user_sessions.insert_one(session_dict)
 
+    # A demo account is shared: every visitor who signs in sees the tutorials from the start.
+    if DEMO_MODE and user_doc.get("tours") and user_doc.get("email", "").lower() in DEMO_LOGIN_EMAILS:
+        await db.users.update_one({"user_id": user_doc["user_id"]}, {"$unset": {"tours": ""}})
+        user_doc.pop("tours")
+
     audit_entry = AuditLogger.create_audit_entry(
         user_id=user_doc["user_id"],
         action=AuditAction.LOGIN,
@@ -939,7 +944,8 @@ async def update_profile(data: UpdateProfileRequest, user: User = Depends(get_cu
 
 
 # Tutorials that open by themselves until the person finishes or skips them.
-# They are kept on the login, so another computer does not show them again.
+# They are kept on the login, so another computer does not show them again. Demo accounts
+# see them at every sign-in (_create_session_and_respond).
 TOURS = ("sales_crm",)
 
 
